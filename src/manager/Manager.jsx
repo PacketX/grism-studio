@@ -818,21 +818,21 @@ function HostUpdateCard({ t, call }) {
   useEffect(() => {
     if (!from) return undefined;
     let stop = false;
+    const done = (to) => { setWait((w) => w && { ...w, phase: "done", to }); setTimeout(() => location.reload(), 1500); };
     const tick = async () => {
       if (stop) return;
       try {
         const r = await fetch("/api/v1/version", { credentials: "same-origin", cache: "no-store" });
         if (r.ok) {
           const v = await r.json();
-          if (v.manager && v.manager !== from) {
-            setWait((w) => w && { ...w, phase: "done", to: v.manager });
-            setTimeout(() => location.reload(), 1500);
-            return;
-          }
+          // another manager version, or another Studio in the same manager version (a pages-only release)
+          if (v.manager && (v.manager !== from.manager || (v.studio && from.studio && v.studio !== from.studio))) { done(v.manager); return; }
           try {
             const s = await call("/api/v1/host/update", { background: true });
-            if (s.status && s.status.phase === "failed") { setWait(null); setD(s); setErr(s.status.error || t("fw.hostPhase.failed")); return; }
-            if (s.status) setWait((w) => w && { ...w, phase: s.status.phase });
+            const st = s.status && (s.status.started || 0) >= from.at - 5 ? s.status : null;    // this request's, not an older one's
+            if (st && st.phase === "failed") { setWait(null); setD(s); setErr(st.error || t("fw.hostPhase.failed")); return; }
+            if (st && st.phase === "done") { done(v.manager); return; }       // root is through and the manager is back: the same version
+            if (st) setWait((w) => w && { ...w, phase: st.phase });
           } catch { /* the session may be gone with the restart: keep watching the version */ }
         } else setWait((w) => w && { ...w, phase: "restarting" });
       } catch { setWait((w) => w && { ...w, phase: "restarting" }); }
@@ -853,8 +853,10 @@ function HostUpdateCard({ t, call }) {
   };
   const go = async () => {
     setAsk(false); setErr("");
-    try { await call("/api/v1/host/update/install", { method: "POST", body: {} }); setWait({ from: d.version, phase: "requested" }); }
-    catch (e) { setErr(e.message); }
+    try {
+      await call("/api/v1/host/update/install", { method: "POST", body: {} });
+      setWait({ from: { manager: d.version, studio: (d.running || {}).studio || "", at: Date.now() / 1000 }, phase: "requested" });
+    } catch (e) { setErr(e.message); }
   };
   const discard = async () => {
     try { await call("/api/v1/host/update", { method: "DELETE" }); } catch (e) { setErr(e.message); }
@@ -2062,6 +2064,7 @@ function HostSettingsCards({ t, call }) {
   const [form, setForm] = useState(null);
   const [saved, setSaved] = useState(null);
   const [mg, setMg] = useState([]);
+  const [cards, setCards] = useState([]);         // the cards' PCIe links: listed read-only, the cards depend on them
   const [nat, setNat] = useState(null);
   const [bmc, setBmc] = useState(null);           // {lan: what it is now, mode, address, gateway}
   const [now, setNow] = useState(Date.now() / 1000);
@@ -2074,7 +2077,7 @@ function HostSettingsCards({ t, call }) {
   useEffect(() => {
     fetchHost().then((r) => {
       setForm(M.hostSettingsToForm(r.settings)); setSaved(r.settings); setStatus(r.status); setYou(r.you || "");
-      setMg(M.mgmtToForm(r.interfaces || [], r.settings.mgmt || {})); setNat(r.card_nat || null);
+      setMg(M.mgmtToForm(r.interfaces || [], r.settings.mgmt || {})); setCards((r.interfaces || []).filter((x) => x.card)); setNat(r.card_nat || null);
       setBmc(M.bmcToForm(r.bmc_lan, r.settings.bmc));
     }).catch((e) => setErr({ load: e.message }));
   }, [fetchHost]);
@@ -2094,7 +2097,7 @@ function HostSettingsCards({ t, call }) {
       setSaved(r.settings); setStatus(r.status); setNat(r.card_nat || null);
       const fresh = M.hostSettingsToForm(r.settings);
       if (part in fresh) setForm((f) => ({ ...f, [part]: fresh[part] }));
-      if (part === "mgmt") setMg(M.mgmtToForm(r.interfaces || [], r.settings.mgmt || {}));
+      if (part === "mgmt") { setMg(M.mgmtToForm(r.interfaces || [], r.settings.mgmt || {})); setCards((r.interfaces || []).filter((x) => x.card)); }
       if (part === "bmc") setBmc((b) => ({ ...(M.bmcToForm(r.bmc_lan || b?.lan, r.settings.bmc) || {}), lan: r.bmc_lan || b?.lan }));
       const failed = r.status && r.status.applied > Date.now() / 1000 - 30 && !r.status.ok;
       if (failed) setErr((e) => ({ ...e, [part]: (r.status.errors || []).join("; ") }));
@@ -2152,6 +2155,13 @@ function HostSettingsCards({ t, call }) {
                 <td><input className="mono" disabled={x.mode !== "static"} value={x.address} placeholder="a.b.c.d/nn" onChange={(e) => mrow(i, { address: e.target.value })} /></td>
                 <td><input className="mono" disabled={x.mode !== "static"} value={x.gateway} onChange={(e) => mrow(i, { gateway: e.target.value })} /></td>
                 <td><input className="mono" disabled={x.mode !== "static"} value={x.dns} onChange={(e) => mrow(i, { dns: e.target.value })} /></td>
+              </tr>
+            ))}
+            {cards.map((x) => (
+              <tr key={x.iface} className="mgr-dim mgr-cardlink">
+                <td className="mono"><b>{x.iface}</b> <span className={"mgr-badge" + (x.state === "UP" ? "" : " warn")}>{x.state || "?"}</span> <span className="mgr-badge">{t("host.cardLink")}</span></td>
+                <td className="mono">{(x.addresses || []).join(", ") || "-"}{x.gateway ? ` via ${x.gateway}` : ""}</td>
+                <td colSpan={3}>{t("host.modeCard")}</td>
               </tr>
             ))}
           </tbody>
