@@ -799,6 +799,118 @@ function uploadFile(url, file, onProgress) {
   });
 }
 
+/* ---- the manager itself: a signed release package uploaded here, root installs it (selfupdate.py) ----
+   The install restarts the manager, so this page watches /api/v1/version: the manager goes away, comes
+   back with another version, and the page reloads onto it. */
+function HostUpdateCard({ t, call }) {
+  const [d, setD] = useState(null);
+  const [up, setUp] = useState(null);             // {name, pct, check} while a package goes up
+  const [ask, setAsk] = useState(false);
+  const [wait, setWait] = useState(null);         // {from, phase, to} from the install request to the reload
+  const [err, setErr] = useState("");
+  const fileRef = useRef(null);
+  const load = useCallback(async (background) => {
+    try { setD(await call("/api/v1/host/update", { background })); setErr(""); }
+    catch (e) { if (e.status !== 401) setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(false); }, [load]);
+  const from = wait && wait.from;
+  useEffect(() => {
+    if (!from) return undefined;
+    let stop = false;
+    const tick = async () => {
+      if (stop) return;
+      try {
+        const r = await fetch("/api/v1/version", { credentials: "same-origin", cache: "no-store" });
+        if (r.ok) {
+          const v = await r.json();
+          if (v.manager && v.manager !== from) {
+            setWait((w) => w && { ...w, phase: "done", to: v.manager });
+            setTimeout(() => location.reload(), 1500);
+            return;
+          }
+          try {
+            const s = await call("/api/v1/host/update", { background: true });
+            if (s.status && s.status.phase === "failed") { setWait(null); setD(s); setErr(s.status.error || t("fw.hostPhase.failed")); return; }
+            if (s.status) setWait((w) => w && { ...w, phase: s.status.phase });
+          } catch { /* the session may be gone with the restart: keep watching the version */ }
+        } else setWait((w) => w && { ...w, phase: "restarting" });
+      } catch { setWait((w) => w && { ...w, phase: "restarting" }); }
+      if (!stop) setTimeout(tick, 3000);
+    };
+    const id = setTimeout(tick, 3000);
+    return () => { stop = true; clearTimeout(id); };
+  }, [from, call, t]);
+  const pick = async (file) => {
+    if (!file) return;
+    setErr(""); setUp({ name: file.name, pct: 0, check: false });
+    try {
+      await uploadFile("/api/v1/host/update/upload?filename=" + encodeURIComponent(file.name), file,
+        (f) => setUp({ name: file.name, pct: Math.round(f * 100), check: f >= 1 }));
+    } catch (e) { setErr(e.message); }
+    setUp(null); load(true);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+  const go = async () => {
+    setAsk(false); setErr("");
+    try { await call("/api/v1/host/update/install", { method: "POST", body: {} }); setWait({ from: d.version, phase: "requested" }); }
+    catch (e) { setErr(e.message); }
+  };
+  const discard = async () => {
+    try { await call("/api/v1/host/update", { method: "DELETE" }); } catch (e) { setErr(e.message); }
+    load(true);
+  };
+  const st = d && d.status, sg = d && d.staged, run = (d && d.running) || {};
+  const busyPhase = st && ["requested", "verifying", "installing"].includes(st.phase) && Date.now() / 1000 - (st.started || 0) < 1800;
+  return (
+    <div className="sys-card">
+      <div className="mgr-toolbar">
+        <h3 className="sys-card-title">{t("fw.host")}</h3>
+        <span className="mgr-spacer" />
+        <input ref={fileRef} type="file" accept=".tgz,.tar.gz,application/gzip" hidden onChange={(e) => pick(e.target.files[0])} />
+        <button className="sys-refresh" disabled={!!up || !!wait} onClick={() => fileRef.current?.click()}>{t("fw.hostUpload")}</button>
+      </div>
+      <p className="set-hint">{t("fw.hostLead")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      {d && <p className="mgr-dim">{t("fw.hostRunning")}: <b className="mono">{d.version}</b>
+        {run.revision ? <span className="mono"> ({run.revision})</span> : null}
+        {run.studio ? ` · Studio ${run.studio}` : ""}{run.packaged ? ` · ${t("fw.hostPackaged")} ${run.packaged}` : ""}</p>}
+      {up && <p><span className="mgr-bar wide"><i style={{ width: up.pct + "%" }} />
+        <b>{up.name} · {up.check ? t("fw.checking") : up.pct + "%"}</b></span></p>}
+      {sg && !wait && (
+        <div className="mgr-staged">
+          <p><b>{t("fw.hostStaged")}</b>: <span className="mono">grism-manager {sg.version}</span>
+            {sg.revision ? <span className="mono"> ({sg.revision})</span> : null}
+            {sg.studio ? ` · Studio ${sg.studio}` : ""} · {fmtBytes(sg.size)} · {sg.signer ? t("fw.hostSigned").replace("{k}", sg.signer) : t("fw.hostUnsigned")}
+            <span className="mgr-dim"> · {sg.filename} · {M.fmtTime(sg.at)} · {sg.by}</span></p>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={discard}>{t("fw.hostDiscard")}</button>
+            <button className="sys-refresh" disabled={busyPhase || d.busy} onClick={() => setAsk(true)}>{t("fw.hostGo").replace("{v}", sg.version)}</button>
+            {d.busy && <span className="mgr-dim">{t("fw.hostBusy")}</span>}
+          </div>
+        </div>
+      )}
+      {wait && <p className="set-hint mgr-wait">{t("fw.hostPhase." + wait.phase).replace("{v}", wait.to || "")}</p>}
+      {st && !wait && (
+        <details className="mgr-details">
+          <summary>{t("fw.hostLast").replace("{v}", st.version || "").replace("{s}", t("fw.hostPhase." + st.phase).replace("{v}", st.version || ""))}
+            {st.finished ? ` · ${M.fmtTime(st.finished)}` : ""}{st.error ? ` · ${st.error}` : ""}</summary>
+          <pre className="mgr-log">{st.log_tail || ""}</pre>
+        </details>
+      )}
+      {ask && sg && (
+        <Modal title={t("fw.hostConfirmTitle").replace("{v}", sg.version)} onClose={() => setAsk(false)} warn>
+          <div className="modal-body"><p>{t("fw.hostConfirmBody")}</p></div>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={() => setAsk(false)}>{t("common.cancel")}</button>
+            <button className="del" onClick={go}>{t("fw.go")}</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 function FirmwareView({ t, call }) {
   const [images, setImages] = useState(null);
   const [nodes, setNodes] = useState([]);
@@ -850,6 +962,8 @@ function FirmwareView({ t, call }) {
     <section className="mgr-pane mgr-stack">
       {err && <p className="set-hint err">{err}</p>}
       {job && <JobPanel key={job} t={t} call={call} id={job} onClose={() => setJob(null)} onEnded={() => load()} />}
+
+      <HostUpdateCard t={t} call={call} />
 
       <div className="sys-card">
         <div className="mgr-toolbar">
