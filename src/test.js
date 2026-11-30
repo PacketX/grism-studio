@@ -1073,7 +1073,8 @@ group("settings builders");
       kept: false, max: 8, min_password: 8 });
     check("v3: rows parsed with empty password fields", p.users.length === 2 && p.users.every((u) => u.authPass === "" && u.privPass === "" && u.authSet));
     check("v3: the shipped users unsaved are flagged", C.snmpV3OnDefaults(p) && !C.snmpV3OnDefaults({ ...p, kept: true }));
-    check("v3: the device's list as it is has no problem and no change", C.snmpV3Problems(p.users).length === 0 && !C.snmpV3Changed(p.users, p.users));
+    check("v3: the device's list as it is has no problem, and read-only users alone no change", C.snmpV3Problems(p.users).length === 0
+      && !C.snmpV3Changed([p.users[0]], [p.users[0]]));
     const n = { ...C.mkSnmpV3User(), name: "nms" };
     check("v3: a new row starts read-only and encrypted", n.access === "ro" && n.level === "priv" && n.priv === "AES");
     check("v3: a new row needs both passwords", C.snmpV3Problems([n]).map((x) => x.key).join() === "snmp.v3NeedAuthPass,snmp.v3NeedPrivPass");
@@ -1088,6 +1089,10 @@ group("settings builders");
     const body = C.buildSnmpV3Body([p.users[0], { ...n, authPass: "Abcdefgh1", privPass: "Abcdefgh2" }, { ...p.users[1], priv: "" }]);
     check("v3: the body carries a password only where typed", !("auth_pass" in body.users[0]) && body.users[1].auth_pass === "Abcdefgh1"
       && body.users[1].priv_pass === "Abcdefgh2" && body.users[2].priv === "" && !("priv_pass" in body.users[2]));
+    check("v3: every user is saved read-only (write access is off)", C.buildSnmpV3Body([p.users[1]]).users[0].access === "ro");
+    check("v3: a read-write user left on the box counts as a change to save", C.snmpV3Changed([p.users[1]], [p.users[1]])
+      && !C.snmpV3Changed([p.users[0]], [p.users[0]]));
+    check("v3: the page offers no read-write choice", !readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8").includes('<option value="rw">'));
     check("v3: the list call is config level, the set call too", C.minPrivForRequest("/grism/get_snmp_v3_users") === C.PRIV.CONFIG
       && C.minPrivForRequest("/grism/set_snmp_v3_users", "POST") === C.PRIV.CONFIG);
     const jsx = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8");
@@ -1097,7 +1102,7 @@ group("settings builders");
       "snmp.v3None", "snmp.v3Name", "snmp.v3Access", "snmp.v3Level", "snmp.v3Auth", "snmp.v3AuthPass", "snmp.v3Priv", "snmp.v3PrivPass",
       "snmp.v3Ro", "snmp.v3Rw", "snmp.v3LevelAuth", "snmp.v3LevelPriv", "snmp.v3Keep", "snmp.v3Required", "snmp.v3PrivNone", "snmp.v3Remove",
       "snmp.v3Add", "snmp.v3Saved", "snmp.v3Rules", "snmp.v3TooMany", "snmp.v3BadName", "snmp.v3Twice", "snmp.v3PrivNeeded", "snmp.v3BadPass",
-      "snmp.v3NeedAuthPass", "snmp.v3NeedPrivPass", "set.snmpV3Title", "set.snmpV3Body"].every((k) => !!I18N[l][k])));
+      "snmp.v3NeedAuthPass", "snmp.v3NeedPrivPass", "set.snmpV3Title", "set.snmpV3Body", "snmp.v3RwToRo"].every((k) => !!I18N[l][k])));
   }
 
   const tun = C.buildInTunnelsConfigSet({ GTP: false, GRE: true, VXLAN: false });

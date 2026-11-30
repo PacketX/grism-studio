@@ -5857,9 +5857,9 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                               <tr key={i} className={rowBad(i) ? "bad" : ""}>
                                 <td><input className="snmp-v3-name" value={u.name} maxLength={32} autoComplete="off"
                                   onChange={(e) => patch(i, { name: e.target.value })} /></td>
-                                <td><select value={u.access} onChange={(e) => patch(i, { access: e.target.value })}>
-                                  <option value="ro">{tr("snmp.v3Ro")}</option><option value="rw">{tr("snmp.v3Rw")}</option>
-                                </select></td>
+                                {/* SNMP write access is off: every user reads only, and one a
+                                    box still has as read-write is saved read-only */}
+                                <td className={u.access === "rw" ? "snmp-v3-rw" : ""}>{u.access === "rw" ? tr("snmp.v3RwToRo") : tr("snmp.v3Ro")}</td>
                                 <td><select value={u.level} onChange={(e) => patch(i, { level: e.target.value, ...(e.target.value === "priv" && !u.priv ? { priv: "AES" } : {}) })}>
                                   <option value="auth">{tr("snmp.v3LevelAuth")}</option><option value="priv">{tr("snmp.v3LevelPriv")}</option>
                                 </select></td>
@@ -6138,7 +6138,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               : confirm.kind === "ports" ? [tr("set.confirmPortsBody"), portEnableChanged ? tr("set.portsNeedReboot") : "", sideChangedPorts(portsBase, ports).length > 0 ? tr("set.portsSideReload") : ""].filter(Boolean).join(" ") : confirm.kind === "raw" ? tr("set.confirmXmlBody") : confirm.kind === "reboot" ? tr("set.confirmRebootBody") : confirm.kind === "halt" ? tr("set.confirmHaltBody") : confirm.kind === "template" ? `${confirm.label} — ${tr("set.tplConfirmBody")}` : confirm.kind === "vport" ? `${vpAdds.map((a) => "+" + a.name).concat(vpDeletes.map((n) => "−" + n)).join(" ")} — ${tr("set.vportConfirmBody")}` : confirm.kind === "speed" ? `${spChanged.map((g) => `${g.ports.join(" · ")} → ${formatPortSpeed(spDraft[g.qlm])}`).join("; ")} — ${tr("set.speedConfirmBody")}` : confirm.kind === "portMode" ? `${pmWant ? pmWant.label : ""} — ${tr(pmWant && pmWant.mode === portMode.mode ? "set.portModeFecConfirmBody" : "set.portModeConfirmBody")}` : confirm.kind === "bypass" ? `${confirm.pair.ports.join(" · ")} — ${confirm.on ? tr("set.bypassConfirmOff") : tr("set.bypassConfirmOn")}` : confirm.kind === "delUser" ? `${tr("set.acctConfirmDeleteBody")} (${confirm.name})` : confirm.kind === "services" && changedServices(svcBase, svc).some((x) => x.name === "pyhttpd" && !x.enable)
               ? `${tr("set.confirmApplyBody")} ${tr("set.svcWebWarn")}`
               : confirm.kind === "upload" ? `${tr("set.uploadBody")} (${confirm.target} · ${confirm.name})` : ["fwUpload","fwOnline"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body" + (firmwareRestartsOnly(fw.version) ? "R" : "")) : confirm.kind === "factory" ? tr(factoryKeepIp ? "set.factoryBodyKeep" : "set.factoryBody") : ["restoreFile","changePw"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body")
-              : confirm.kind === "snmpV3" ? tr("set.snmpV3Body").replace("{list}", v3Users.map((u) => `${u.name.trim()} (${u.access === "rw" ? tr("snmp.v3Rw") : tr("snmp.v3Ro")})`).join(", ") || tr("snmp.v3None"))
+              : confirm.kind === "snmpV3" ? tr("set.snmpV3Body").replace("{list}", v3Users.map((u) => `${u.name.trim()} (${tr("snmp.v3Ro")})`).join(", ") || tr("snmp.v3None"))
               : confirm.kind === "mgmtAccess" ? (confirm.entries.length
                 ? tr("set.mgmtAccessBody").replace("{list}", confirm.entries.join(", "))
                 : tr("set.mgmtAccessBodyOpen")) : tr("set.confirmApplyBody")}</p>

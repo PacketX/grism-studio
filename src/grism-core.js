@@ -3732,11 +3732,14 @@ export function snmpV3Problems(users, max = 8) {
   return out;
 }
 
-/* The body set_snmp_v3_users takes: a password only where one was typed. */
+/* The body set_snmp_v3_users takes: a password only where one was typed, and
+   every user read-only -- SNMP write access is off (pywww 1.50.32 / 1.48.37
+   refuses a read-write user), so one the box still has as read-write is saved
+   read-only. */
 export function buildSnmpV3Body(users) {
   return {
     users: users.map((u) => {
-      const o = { name: u.name.trim(), access: u.access, level: u.level, auth: u.auth, priv: u.priv || "" };
+      const o = { name: u.name.trim(), access: "ro", level: u.level, auth: u.auth, priv: u.priv || "" };
       if (u.authPass) o.auth_pass = u.authPass;
       if (u.priv && u.privPass) o.priv_pass = u.privPass;
       return o;
@@ -3745,6 +3748,8 @@ export function buildSnmpV3Body(users) {
 }
 
 export function snmpV3Changed(users, base) {
+  // a read-write user left on the box is a change to save: it goes read-only
+  if ((users ?? []).some((u) => u.access === "rw")) return true;
   const strip = (l) => (l ?? []).map((u) => [u.name.trim(), u.access, u.level, u.auth, u.priv || "", u.authPass, u.privPass]);
   return JSON.stringify(strip(users)) !== JSON.stringify(strip(base));
 }

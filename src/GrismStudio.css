@@ -2003,6 +2003,7 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .snmp-v3-table input, .snmp-v3-table select{width:100%; min-width:0; box-sizing:border-box;}
 .snmp-v3-table td:first-child{min-width:130px;}
 .snmp-v3-table tr.bad td{background:rgba(251,113,133,.06);}
+.snmp-v3-table td.snmp-v3-rw{color:var(--warn, #d97706); white-space:nowrap;}
 .snmp-oid{font-size:12px; white-space:nowrap;}
 .snmp-copy{text-align:right; width:1%;}
 .snmp-sample{overflow-x:auto; white-space:nowrap;}

@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.326.0";
+export const STUDIO_VERSION = "2.327.0";
 
 export const I18N = {
   en: {
@@ -634,9 +634,10 @@ export const I18N = {
     "snmp.exSessionsV6": "Concurrent sessions (IPv6)",
     "snmp.exIndexNote": "<index> is the row in the table, counted from 0 — not the port number. On a device whose first port is P0 they happen to line up; on one starting at P1 they do not. Walk the name column and read the index off it.",
     "snmp.v3Title": "SNMPv3 users",
-    "snmp.v3Note": "SNMPv3 signs in with a user name and password, and can encrypt what it sends. The read community above stays in effect for v1/v2c.",
+    "snmp.v3Note": "SNMPv3 signs in with a user name and password, and can encrypt what it sends. Every user reads only: SNMP write access is off. The read community above stays in effect for v1/v2c.",
     "snmp.v3Defaults": "These are the factory users: their passwords are the same on every device. Set your own before the device is reachable from untrusted networks.",
-    "snmp.v3RwWarn": "A read-write user can change the SNMP agent's own tables — net-snmp 5.5 even lets it make the agent run commands as root (the EXTEND MIB). Nothing in GRISM can be set over SNMP, so give a read-write user only to a manager that needs one.",
+    "snmp.v3RwWarn": "SNMP write access is off: a read-write user could make the agent run commands as root (net-snmp 5.5's EXTEND MIB), and nothing in GRISM can be set over SNMP. The read-write user here is saved read-only; the device also turns it read-only by itself when its web service restarts.",
+    "snmp.v3RwToRo": "read-write → read-only",
     "snmp.v3None": "No v3 users: only v1/v2c answer.",
     "snmp.v3Name": "User", "snmp.v3Access": "Access", "snmp.v3Level": "Least security",
     "snmp.v3Auth": "Authentication", "snmp.v3AuthPass": "Auth password",
@@ -1825,9 +1826,10 @@ export const I18N = {
     "snmp.exSessionsV6": "同時連線數(IPv6)",
     "snmp.exIndexNote": "<index> 是表格的列號,從 0 開始算 — 不是埠號。第一個埠是 P0 的機型剛好對得上,從 P1 開始的就不會。請先 walk 名稱欄位,對照出正確的列號。",
     "snmp.v3Title": "SNMPv3 帳號",
-    "snmp.v3Note": "SNMPv3 以帳號密碼驗證,並可加密傳輸內容。上方的讀取社群字串仍供 v1/v2c 使用。",
+    "snmp.v3Note": "SNMPv3 以帳號密碼驗證,並可加密傳輸內容。所有帳號都是唯讀:SNMP 寫入功能已關閉。上方的讀取社群字串仍供 v1/v2c 使用。",
     "snmp.v3Defaults": "目前是出廠帳號,每台設備的密碼都相同。設備若可能被不受信任的網路存取,請先設定自己的密碼。",
-    "snmp.v3RwWarn": "讀寫帳號可以修改 SNMP 代理程式本身的表格;net-snmp 5.5 甚至能藉此讓代理程式以 root 執行指令(EXTEND MIB)。GRISM 沒有任何項目能透過 SNMP 設定,除非網管系統確實需要,請只給唯讀帳號。",
+    "snmp.v3RwWarn": "SNMP 寫入功能已關閉:讀寫帳號能讓代理程式以 root 執行指令(net-snmp 5.5 的 EXTEND MIB),而 GRISM 沒有任何項目能透過 SNMP 設定。這裡的讀寫帳號儲存後會改為唯讀;設備的網頁服務重新啟動時也會自動改為唯讀。",
+    "snmp.v3RwToRo": "讀寫 → 唯讀",
     "snmp.v3None": "沒有 v3 帳號:只回應 v1/v2c。",
     "snmp.v3Name": "帳號", "snmp.v3Access": "權限", "snmp.v3Level": "最低安全等級",
     "snmp.v3Auth": "認證", "snmp.v3AuthPass": "認證密碼",
