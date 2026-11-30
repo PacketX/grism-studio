@@ -3227,6 +3227,7 @@ const ADMIN_PATHS = [
 ];
 const CONFIG_PATHS = [
   /^\/grism\/task\/submit_config/, /^\/grism\/set_/,
+  /^\/grism\/get_snmp_v3_users/,                                  // the v3 user list (no passwords, still config's)
   /^\/grism\/task\/(get_webhooks|set_webhooks|test_webhook)/,
   /^\/grism\/task\/set_(alert_rules|service_state|im_speed|t12s_speed|debug_core)/,
   /^\/grism\/task\/(reboot|clear_log|restart_grism|test_alert_trap|get_core_file|del_core_file)/,
@@ -3665,6 +3666,92 @@ export const snmpCommand = (ex, host, community) => {
   const h = host || "<device>";
   return `${ex.walk ? "snmpwalk" : "snmpget"} -v2c -c ${c} ${h} ${ex.oid}${ex.row ? ".<index>" : ""}`;
 };
+
+/* ===================== SNMPv3 users =====================
+   pywww 1.50.31 / 1.48.36: /grism/get_snmp_v3_users and set_snmp_v3_users
+   read and write the rouser / rwuser / createuser lines of snmpd.conf. The
+   device never hands a password out, only whether one is set, so a row's
+   password fields start empty and stay empty to keep what is there. The rules
+   are the device's own (pywww snmpv3.py): net-snmp 5.5.2.1 knows SHA / MD5 and
+   AES-128 / DES, takes 8 characters at least, and its createuser line is split
+   on blanks -- so no blanks, quotes, backslash or '#'. */
+export const SNMPV3_DEFAULT_USERS = ["packetxsnmp-r", "packetxsnmp-w"];
+const SNMPV3_NAME_RE = /^[A-Za-z0-9_.-]{1,32}$/;
+const SNMPV3_PASS_RE = /^[!$-&(-[\]-~]{8,64}$/;
+
+export function parseSnmpV3(payload) {
+  const users = (Array.isArray(payload?.users) ? payload.users : []).map((u) => ({
+    name: String(u?.name ?? ""), orig: String(u?.name ?? ""),
+    access: u?.access === "rw" ? "rw" : "ro",
+    level: u?.level === "priv" ? "priv" : "auth",
+    auth: String(u?.auth ?? "SHA").toUpperCase(),
+    priv: String(u?.priv ?? "").toUpperCase(),
+    authSet: !!u?.auth_set, privSet: !!u?.priv_set,
+    authPass: "", privPass: "",
+  }));
+  return {
+    users,
+    kept: payload?.kept === true,
+    max: Number(payload?.max) || 8,
+    minPassword: Number(payload?.min_password) || 8,
+    authProtocols: Array.isArray(payload?.auth_protocols) ? payload.auth_protocols : ["SHA", "MD5"],
+    privProtocols: Array.isArray(payload?.priv_protocols) ? payload.priv_protocols : ["AES", "DES"],
+  };
+}
+
+/* A row added on the page: read-only, and encrypted, which is what a
+   management station should use when it can. */
+export const mkSnmpV3User = () => ({
+  name: "", orig: "", access: "ro", level: "priv", auth: "SHA", priv: "AES",
+  authSet: false, privSet: false, authPass: "", privPass: "",
+});
+
+/* A password is kept only for the user it belonged to: a renamed row is a
+   new user as far as the device is concerned. */
+const snmpV3Keeps = (u, field) => u.orig !== "" && u.orig === u.name.trim() && (field === "auth" ? u.authSet : u.privSet);
+
+/* What stops the list from being applied, one entry per problem:
+   {row (1-based, 0 for the list), key (i18n), detail}. */
+export function snmpV3Problems(users, max = 8) {
+  const out = [];
+  if (users.length > max) out.push({ row: 0, key: "snmp.v3TooMany", detail: String(max) });
+  const seen = new Set();
+  users.forEach((u, i) => {
+    const row = i + 1, name = u.name.trim();
+    if (!SNMPV3_NAME_RE.test(name)) out.push({ row, key: "snmp.v3BadName" });
+    else if (seen.has(name)) out.push({ row, key: "snmp.v3Twice", detail: name });
+    seen.add(name);
+    if (u.level === "priv" && !u.priv) out.push({ row, key: "snmp.v3PrivNeeded" });
+    if (u.authPass) { if (!SNMPV3_PASS_RE.test(u.authPass)) out.push({ row, key: "snmp.v3BadPass" }); }
+    else if (!snmpV3Keeps(u, "auth")) out.push({ row, key: "snmp.v3NeedAuthPass" });
+    if (u.priv) {
+      if (u.privPass) { if (!SNMPV3_PASS_RE.test(u.privPass)) out.push({ row, key: "snmp.v3BadPass" }); }
+      else if (!snmpV3Keeps(u, "priv")) out.push({ row, key: "snmp.v3NeedPrivPass" });
+    }
+  });
+  return out;
+}
+
+/* The body set_snmp_v3_users takes: a password only where one was typed. */
+export function buildSnmpV3Body(users) {
+  return {
+    users: users.map((u) => {
+      const o = { name: u.name.trim(), access: u.access, level: u.level, auth: u.auth, priv: u.priv || "" };
+      if (u.authPass) o.auth_pass = u.authPass;
+      if (u.priv && u.privPass) o.priv_pass = u.privPass;
+      return o;
+    }),
+  };
+}
+
+export function snmpV3Changed(users, base) {
+  const strip = (l) => (l ?? []).map((u) => [u.name.trim(), u.access, u.level, u.auth, u.priv || "", u.authPass, u.privPass]);
+  return JSON.stringify(strip(users)) !== JSON.stringify(strip(base));
+}
+
+/* The shipped users are on the box with the shipped passwords as long as the
+   page never set them: the same on every box, and written in the firmware. */
+export const snmpV3OnDefaults = (v3) => !!v3 && !v3.kept && v3.users.some((u) => SNMPV3_DEFAULT_USERS.includes(u.orig));
 
 /* The XML-RPC interface is grism's own, not a daemon beside it, and the port
    is fixed in the firmware rather than configurable: src/main.c and

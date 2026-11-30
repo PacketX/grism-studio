@@ -55,6 +55,7 @@ import {
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
   parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, firmwareRestartsOnly,
   XMLRPC_PORT, SNMP_EXAMPLES, snmpCommand, parseFirmwareVersion,
+  parseSnmpV3, mkSnmpV3User, snmpV3Problems, buildSnmpV3Body, snmpV3Changed, snmpV3OnDefaults,
   FIRMWARE_RESTART_HOLD_SECONDS, firmwareHoldLeft,
   SWITCH_MODES, SWITCH_RESTART_SECONDS,
   parseS1apItems, s1apPageCount, s1apClampPage, s1apWindow, s1apPageList, s1apParsePage, fmtIdle,
@@ -2395,6 +2396,35 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   const [sysl, setSysl] = React.useState(null);
   const [syslFilters, setSyslFilters] = React.useState(null);
   const [community, setCommunity] = React.useState("");
+  /* SNMPv3 users (pywww 1.50.31 / 1.48.36): v3 is what the device answered,
+     v3Users the rows being edited. A row's password fields are empty unless
+     something is typed -- the device never hands a password out. */
+  const [v3, setV3] = React.useState(null);
+  const [v3Users, setV3Users] = React.useState([]);
+  const [v3State, setV3State] = React.useState({ state: "idle", msg: "" });
+  const loadV3 = React.useCallback(async () => {
+    try {
+      const res = await fetch("/grism/get_snmp_v3_users", { credentials: "include" });
+      // 404: a device whose pywww predates the call -- the card just leaves the table out
+      if (!res.ok) { setV3(res.status === 404 ? { unavailable: true } : null); return; }
+      const p = parseSnmpV3(await res.json());
+      setV3(p); setV3Users(p.users);
+    } catch (e) { warnFetch("SNMPv3 users", e); setV3(null); }
+  }, []);
+  const saveV3 = async () => {
+    setV3State({ state: "sending", msg: "" });
+    try {
+      const res = await fetch("/grism/set_snmp_v3_users", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(buildSnmpV3Body(v3Users)) });
+      // the device says which row and why in a line of text
+      if (!res.ok) throw new Error((await res.text()).trim().slice(0, 200) || "HTTP " + res.status);
+      const p = parseSnmpV3({ ...(await res.json()), max: v3?.max, min_password: v3?.minPassword,
+        auth_protocols: v3?.authProtocols, priv_protocols: v3?.privProtocols });
+      setV3(p); setV3Users(p.users);
+      setV3State({ state: "ok", msg: "" });
+      setTimeout(() => setV3State({ state: "idle", msg: "" }), 2500);
+    } catch (e) { setV3State({ state: "error", msg: String(e.message || e) }); }
+  };
   /* Management access: the allow list pywww enforces with iptables. mgmt is
      what the device answered (null before), mgmtText what is being typed. */
   const [mgmt, setMgmt] = React.useState(null);
@@ -2821,8 +2851,9 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       const res = await fetch("/grism/get_snmp_read_community", { credentials: "include" });
       if (res.ok) { const v = (await res.text()).trim(); setCommunity(v); setCommunityBase(v); }
     } catch (e) { warnFetch("SNMP community", e); }
+    if (!readOnly) loadV3();          // the v3 users are a config-level setting
     if (isAdmin) loadMgmt();          // the allow list is an administrator's
-  }, [loadMgmt, isAdmin]);
+  }, [loadMgmt, loadV3, isAdmin, readOnly]);
   React.useEffect(() => {
     if (!loggedIn) return;
     if ((section === "system" || section === "packet") && !sys) loadSys();
@@ -5797,6 +5828,80 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                   onClick={() => setConfirm({ kind: "snmp" })}>{tr("set.apply")}</button>
               </div>
 
+              {/* SNMPv3: users with their own passwords, optionally encrypted.
+                  The shipped two have the same passwords on every box, so the
+                  page says so until they have been set here once. */}
+              {v3 && !v3.unavailable && (() => {
+                const probs = snmpV3Problems(v3Users, v3.max);
+                const changed = snmpV3Changed(v3Users, v3.users);
+                const patch = (i, p) => setV3Users((l) => l.map((u, k) => (k === i ? { ...u, ...p } : u)));
+                const rowBad = (i) => probs.some((x) => x.row === i + 1);
+                return (<div className="snmp-v3" id="sec-snmpv3">
+                  <div className="oattr-subhead">{tr("snmp.v3Title")}</div>
+                  <p className="set-hint">{tr("snmp.v3Note")}</p>
+                  {snmpV3OnDefaults(v3) && <p className="set-hint warn">{tr("snmp.v3Defaults")}</p>}
+                  {v3Users.some((u) => u.access === "rw") && <p className="set-hint warn">{tr("snmp.v3RwWarn")}</p>}
+                  {v3Users.length === 0 ? <p className="out-empty">{tr("snmp.v3None")}</p> : (
+                    <div className="tf-table-wrap">
+                      <table className="tf-table snmp-v3-table">
+                        <thead><tr>
+                          <th>{tr("snmp.v3Name")}</th><th>{tr("snmp.v3Access")}</th><th>{tr("snmp.v3Level")}</th>
+                          <th>{tr("snmp.v3Auth")}</th><th>{tr("snmp.v3AuthPass")}</th>
+                          <th>{tr("snmp.v3Priv")}</th><th>{tr("snmp.v3PrivPass")}</th><th />
+                        </tr></thead>
+                        <tbody>
+                          {v3Users.map((u, i) => {
+                            const keepsAuth = u.orig !== "" && u.orig === u.name.trim() && u.authSet;
+                            const keepsPriv = u.orig !== "" && u.orig === u.name.trim() && u.privSet;
+                            return (
+                              <tr key={i} className={rowBad(i) ? "bad" : ""}>
+                                <td><input className="snmp-v3-name" value={u.name} maxLength={32} autoComplete="off"
+                                  onChange={(e) => patch(i, { name: e.target.value })} /></td>
+                                <td><select value={u.access} onChange={(e) => patch(i, { access: e.target.value })}>
+                                  <option value="ro">{tr("snmp.v3Ro")}</option><option value="rw">{tr("snmp.v3Rw")}</option>
+                                </select></td>
+                                <td><select value={u.level} onChange={(e) => patch(i, { level: e.target.value, ...(e.target.value === "priv" && !u.priv ? { priv: "AES" } : {}) })}>
+                                  <option value="auth">{tr("snmp.v3LevelAuth")}</option><option value="priv">{tr("snmp.v3LevelPriv")}</option>
+                                </select></td>
+                                <td><select value={u.auth} onChange={(e) => patch(i, { auth: e.target.value })}>
+                                  {v3.authProtocols.map((a) => <option key={a} value={a}>{a}</option>)}
+                                </select></td>
+                                <td><input type="password" autoComplete="new-password" value={u.authPass}
+                                  placeholder={keepsAuth ? tr("snmp.v3Keep") : tr("snmp.v3Required")}
+                                  onChange={(e) => patch(i, { authPass: e.target.value })} /></td>
+                                <td><select value={u.priv} onChange={(e) => patch(i, { priv: e.target.value, ...(e.target.value === "" ? { level: "auth", privPass: "" } : {}) })}>
+                                  {v3.privProtocols.map((a) => <option key={a} value={a}>{a}</option>)}
+                                  <option value="">{tr("snmp.v3PrivNone")}</option>
+                                </select></td>
+                                <td><input type="password" autoComplete="new-password" value={u.privPass} disabled={!u.priv}
+                                  placeholder={!u.priv ? "" : keepsPriv ? tr("snmp.v3Keep") : tr("snmp.v3Required")}
+                                  onChange={(e) => patch(i, { privPass: e.target.value })} /></td>
+                                <td><button className="copy-btn" onClick={() => setV3Users((l) => l.filter((_, k) => k !== i))}>{tr("snmp.v3Remove")}</button></td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {probs.length > 0 && (
+                    <ul className="problem-list">
+                      {probs.map((p, k) => <li key={k}>{p.row ? <code>#{p.row}</code> : null} {tr(p.key).replace("{x}", p.detail ?? "")}</li>)}
+                    </ul>
+                  )}
+                  <p className="set-hint">{tr("snmp.v3Rules").replace("{n}", String(v3.minPassword))}</p>
+                  {v3State.state === "error" && <p className="set-hint err">{v3State.msg}</p>}
+                  {v3State.state === "ok" && <p className="set-hint ok">{tr("snmp.v3Saved")}</p>}
+                  <div className="set-actions">
+                    <button className="add-btn" disabled={v3Users.length >= v3.max}
+                      onClick={() => setV3Users((l) => [...l, mkSnmpV3User()])}>{tr("snmp.v3Add")}</button>
+                    <button className="copy-btn" disabled={!changed} onClick={() => setV3Users(v3.users)}>{tr("set.revert")}</button>
+                    <button className="sys-refresh" disabled={!changed || probs.length > 0 || v3State.state === "sending"}
+                      onClick={() => setConfirm({ kind: "snmpV3" })}>{tr("set.apply")}</button>
+                  </div>
+                </div>);
+              })()}
+
               {/* A MIB file answers "what exists"; it does not answer "what do I
                   type to see this port's traffic". These are the OIDs for that,
                   with the device's own address and community filled in. */}
@@ -6026,13 +6131,14 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           {/* data-kind so the read-only rule can single one out: this dialog is
               shared by every write on the tab, and changePw is the exception. */}
           <div className="modal modal-warn" data-kind={confirm.kind} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title">{confirm.kind === "ip" ? tr("set.confirmTitle") : confirm.kind === "ports" ? tr("set.confirmPortsTitle") : confirm.kind === "raw" ? tr("set.confirmXmlTitle") : confirm.kind === "reboot" ? tr("set.confirmRebootTitle") : confirm.kind === "halt" ? tr("set.confirmHaltTitle") : confirm.kind === "template" ? tr("set.tplConfirmTitle") : confirm.kind === "vport" ? tr("set.vportConfirmTitle") : confirm.kind === "speed" ? tr("set.speedConfirmTitle") : confirm.kind === "portMode" ? tr("set.portModeConfirmTitle") : confirm.kind === "bypass" ? tr("set.bypassConfirmTitle") : confirm.kind === "delUser" ? tr("set.acctConfirmDeleteTitle") : ["restoreFile","factory","fwUpload","fwOnline","switchMode","switchRows","switchCustom","cpssRestart","changePw","upload","mgmtAccess","syslogd"].includes(confirm.kind) ? tr("set." + confirm.kind + "Title") : tr("set.confirmApplyTitle")}</div>
+            <div className="modal-title">{confirm.kind === "ip" ? tr("set.confirmTitle") : confirm.kind === "ports" ? tr("set.confirmPortsTitle") : confirm.kind === "raw" ? tr("set.confirmXmlTitle") : confirm.kind === "reboot" ? tr("set.confirmRebootTitle") : confirm.kind === "halt" ? tr("set.confirmHaltTitle") : confirm.kind === "template" ? tr("set.tplConfirmTitle") : confirm.kind === "vport" ? tr("set.vportConfirmTitle") : confirm.kind === "speed" ? tr("set.speedConfirmTitle") : confirm.kind === "portMode" ? tr("set.portModeConfirmTitle") : confirm.kind === "bypass" ? tr("set.bypassConfirmTitle") : confirm.kind === "delUser" ? tr("set.acctConfirmDeleteTitle") : ["restoreFile","factory","fwUpload","fwOnline","switchMode","switchRows","switchCustom","cpssRestart","changePw","upload","mgmtAccess","syslogd","snmpV3"].includes(confirm.kind) ? tr("set." + confirm.kind + "Title") : tr("set.confirmApplyTitle")}</div>
             <p className="modal-body">{confirm.kind === "ip" ? `${confirm.iface.fields.name || confirm.iface.role} (${confirm.iface.fields.ip || "—"}) — ${tr("set.confirmBody")}`
               : ["switchMode", "switchRows", "switchCustom", "cpssRestart"].includes(confirm.kind)
               ? `${tr("set." + confirm.kind + "Body")} ${tr("set.switchRestartNote").replace("{n}", String(SWITCH_RESTART_SECONDS))}`
               : confirm.kind === "ports" ? [tr("set.confirmPortsBody"), portEnableChanged ? tr("set.portsNeedReboot") : "", sideChangedPorts(portsBase, ports).length > 0 ? tr("set.portsSideReload") : ""].filter(Boolean).join(" ") : confirm.kind === "raw" ? tr("set.confirmXmlBody") : confirm.kind === "reboot" ? tr("set.confirmRebootBody") : confirm.kind === "halt" ? tr("set.confirmHaltBody") : confirm.kind === "template" ? `${confirm.label} — ${tr("set.tplConfirmBody")}` : confirm.kind === "vport" ? `${vpAdds.map((a) => "+" + a.name).concat(vpDeletes.map((n) => "−" + n)).join(" ")} — ${tr("set.vportConfirmBody")}` : confirm.kind === "speed" ? `${spChanged.map((g) => `${g.ports.join(" · ")} → ${formatPortSpeed(spDraft[g.qlm])}`).join("; ")} — ${tr("set.speedConfirmBody")}` : confirm.kind === "portMode" ? `${pmWant ? pmWant.label : ""} — ${tr(pmWant && pmWant.mode === portMode.mode ? "set.portModeFecConfirmBody" : "set.portModeConfirmBody")}` : confirm.kind === "bypass" ? `${confirm.pair.ports.join(" · ")} — ${confirm.on ? tr("set.bypassConfirmOff") : tr("set.bypassConfirmOn")}` : confirm.kind === "delUser" ? `${tr("set.acctConfirmDeleteBody")} (${confirm.name})` : confirm.kind === "services" && changedServices(svcBase, svc).some((x) => x.name === "pyhttpd" && !x.enable)
               ? `${tr("set.confirmApplyBody")} ${tr("set.svcWebWarn")}`
               : confirm.kind === "upload" ? `${tr("set.uploadBody")} (${confirm.target} · ${confirm.name})` : ["fwUpload","fwOnline"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body" + (firmwareRestartsOnly(fw.version) ? "R" : "")) : confirm.kind === "factory" ? tr(factoryKeepIp ? "set.factoryBodyKeep" : "set.factoryBody") : ["restoreFile","changePw"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body")
+              : confirm.kind === "snmpV3" ? tr("set.snmpV3Body").replace("{list}", v3Users.map((u) => `${u.name.trim()} (${u.access === "rw" ? tr("snmp.v3Rw") : tr("snmp.v3Ro")})`).join(", ") || tr("snmp.v3None"))
               : confirm.kind === "mgmtAccess" ? (confirm.entries.length
                 ? tr("set.mgmtAccessBody").replace("{list}", confirm.entries.join(", "))
                 : tr("set.mgmtAccessBodyOpen")) : tr("set.confirmApplyBody")}</p>
@@ -6066,6 +6172,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               if (k === "switchRows") { applySwitchRows(); return; }
               if (k === "switchCustom") { applySwitchCustom(); return; }
               if (k === "cpssRestart") { restartCpss(); return; }
+              if (k === "snmpV3") { saveV3(); return; }
               if (k === "vport") { submitVports(); return; }
               if (k === "speed") { submitSpeed(); return; }
               if (k === "portMode") { submitPortMode(); return; }

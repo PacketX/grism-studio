@@ -1062,6 +1062,44 @@ group("settings builders");
       ["set.lgMatchedOpts", "set.mlogDedupOn", "set.mlogInterval", "set.mlogIntervalBad", "set.mlogBlockedOn", "set.mlogBlockedNote"].every((k) => !!I18N[l][k])));
   }
 
+  // SNMPv3 users (2.326.0): the device never hands a password out, so an empty
+  // field keeps the user's current one -- unless the row is new or renamed --
+  // and the body carries a password only where one was typed. The rules match
+  // pywww's snmpv3.py.
+  {
+    const p = C.parseSnmpV3({ users: [
+      { name: "packetxsnmp-r", access: "ro", level: "auth", auth: "SHA", priv: "DES", auth_set: true, priv_set: true },
+      { name: "packetxsnmp-w", access: "rw", level: "auth", auth: "SHA", priv: "DES", auth_set: true, priv_set: true }],
+      kept: false, max: 8, min_password: 8 });
+    check("v3: rows parsed with empty password fields", p.users.length === 2 && p.users.every((u) => u.authPass === "" && u.privPass === "" && u.authSet));
+    check("v3: the shipped users unsaved are flagged", C.snmpV3OnDefaults(p) && !C.snmpV3OnDefaults({ ...p, kept: true }));
+    check("v3: the device's list as it is has no problem and no change", C.snmpV3Problems(p.users).length === 0 && !C.snmpV3Changed(p.users, p.users));
+    const n = { ...C.mkSnmpV3User(), name: "nms" };
+    check("v3: a new row starts read-only and encrypted", n.access === "ro" && n.level === "priv" && n.priv === "AES");
+    check("v3: a new row needs both passwords", C.snmpV3Problems([n]).map((x) => x.key).join() === "snmp.v3NeedAuthPass,snmp.v3NeedPrivPass");
+    check("v3: a renamed row is a new user", C.snmpV3Problems([{ ...p.users[0], name: "other" }]).length === 2);
+    check("v3: short, blank, quote, backslash and # passwords refused", ["short1", "has space1", 'quo"te123', "back\\slash", "hash#1234"].every((pw) =>
+      C.snmpV3Problems([{ ...n, authPass: pw, privPass: "Abcdefgh9" }]).some((x) => x.key === "snmp.v3BadPass")));
+    check("v3: a good pair passes", C.snmpV3Problems([{ ...n, authPass: "Ab!$%&()*+", privPass: "Abcdefgh9" }]).length === 0);
+    check("v3: priv level without a protocol is refused", C.snmpV3Problems([{ ...p.users[0], level: "priv", priv: "" }]).some((x) => x.key === "snmp.v3PrivNeeded"));
+    check("v3: names checked and not twice", C.snmpV3Problems([{ ...n, name: "a b", authPass: "Abcdefgh1", privPass: "Abcdefgh2" }]).some((x) => x.key === "snmp.v3BadName")
+      && C.snmpV3Problems([p.users[0], { ...p.users[1], name: "packetxsnmp-r" }]).some((x) => x.key === "snmp.v3Twice"));
+    check("v3: more than max refused", C.snmpV3Problems(Array.from({ length: 9 }, (_, i) => ({ ...p.users[0], name: "u" + i, orig: "u" + i })), 8).some((x) => x.key === "snmp.v3TooMany"));
+    const body = C.buildSnmpV3Body([p.users[0], { ...n, authPass: "Abcdefgh1", privPass: "Abcdefgh2" }, { ...p.users[1], priv: "" }]);
+    check("v3: the body carries a password only where typed", !("auth_pass" in body.users[0]) && body.users[1].auth_pass === "Abcdefgh1"
+      && body.users[1].priv_pass === "Abcdefgh2" && body.users[2].priv === "" && !("priv_pass" in body.users[2]));
+    check("v3: the list call is config level, the set call too", C.minPrivForRequest("/grism/get_snmp_v3_users") === C.PRIV.CONFIG
+      && C.minPrivForRequest("/grism/set_snmp_v3_users", "POST") === C.PRIV.CONFIG);
+    const jsx = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8");
+    check("v3: the table sits in the SNMP card and confirms before saving", jsx.includes('id="sec-snmpv3"') && jsx.includes('setConfirm({ kind: "snmpV3" })')
+      && jsx.includes('if (k === "snmpV3") { saveV3(); return; }'));
+    check("v3: every label in both languages", ["en", "zh-TW"].every((l) => ["snmp.v3Title", "snmp.v3Note", "snmp.v3Defaults", "snmp.v3RwWarn",
+      "snmp.v3None", "snmp.v3Name", "snmp.v3Access", "snmp.v3Level", "snmp.v3Auth", "snmp.v3AuthPass", "snmp.v3Priv", "snmp.v3PrivPass",
+      "snmp.v3Ro", "snmp.v3Rw", "snmp.v3LevelAuth", "snmp.v3LevelPriv", "snmp.v3Keep", "snmp.v3Required", "snmp.v3PrivNone", "snmp.v3Remove",
+      "snmp.v3Add", "snmp.v3Saved", "snmp.v3Rules", "snmp.v3TooMany", "snmp.v3BadName", "snmp.v3Twice", "snmp.v3PrivNeeded", "snmp.v3BadPass",
+      "snmp.v3NeedAuthPass", "snmp.v3NeedPrivPass", "set.snmpV3Title", "set.snmpV3Body"].every((k) => !!I18N[l][k])));
+  }
+
   const tun = C.buildInTunnelsConfigSet({ GTP: false, GRE: true, VXLAN: false });
   check("in-tunnels nested under filters", tun.includes("<filters>") && tun.includes("<in-tunnels>"));
   check("tunnel flags written", tun.includes("<GTP>False</GTP>") && tun.includes("<GRE>True</GRE>"));

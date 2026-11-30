@@ -1997,6 +1997,12 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 
 /* the OID examples on the SNMP card */
 .snmp-ex td{vertical-align:middle;}
+/* SNMPv3 users: a row per user, the inputs as wide as their cell */
+.snmp-v3{margin-top:6px;}
+.snmp-v3-table td{vertical-align:middle;}
+.snmp-v3-table input, .snmp-v3-table select{width:100%; min-width:0; box-sizing:border-box;}
+.snmp-v3-table td:first-child{min-width:130px;}
+.snmp-v3-table tr.bad td{background:rgba(251,113,133,.06);}
 .snmp-oid{font-size:12px; white-space:nowrap;}
 .snmp-copy{text-align:right; width:1%;}
 .snmp-sample{overflow-x:auto; white-space:nowrap;}
