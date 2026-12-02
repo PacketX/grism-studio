@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.335.0";
+export const STUDIO_VERSION = "2.336.0";
 
 export const I18N = {
   en: {
@@ -813,11 +813,11 @@ export const I18N = {
     "ov.editFilters": "edit filters →", "ov.editChains": "edit chains →",
     // the rules table (the filters and chains read as an ACL)
     "ov.rules": "Rules", "ov.unit.rules": "rules", "ov.expandAll": "expand all", "ov.collapseAll": "collapse all",
-    "ov.rulesNote": "What the device does with a packet that comes in on each port: read top to bottom, the first row that matches decides. A row's actions are everything it sends to; a row with no action means the packet is not forwarded. Hover a filter for its conditions.",
+    "ov.rulesNote": "Per ingress port, top to bottom: the first row that matches decides; no action means not forwarded.",
     "ov.ingress": "in on", "ov.chainsOn": "{n} chains, all evaluated", "ov.chainsOnTip": "Several chains take this port: every one of them runs, so their rows can fire together.",
     "ov.pre": "at ingress", "ov.preTip": "Done to every packet of this port before any rule sees it.", "ov.preVlan": "add VLAN {v}",
     "ov.col.cond": "Conditions", "ov.col.act": "Action", "ov.col.note": "Note",
-    "ov.noteSrcTip": "Where a note comes from: the alt attribute of the row's last passed <fid>, else the XML comment right after (or before) that <fid>, else the note of the step above it; a bare <out>'s own preceding comment. \"else\" and the like count as nothing. Comments inside a chain are read for this column only; the editor does not write them back.",
+    "ov.noteSrcTip": "Source, in order: the alt of the row's last passed <fid>, else the XML comment beside it, else the step above. Hover a note for its own source.",
     "ov.noteFromAlt": "from the alt attribute of <fid>{f}</fid>", "ov.noteFromComment": "from the XML comment beside <fid>{f}</fid>",
     "ov.noteFromOut": "from the XML comment before this <out>", "ov.noteInherited": "inherited from the step above:",
     "ov.noteNone": "no note: the steps of this row have no alt attribute and no comment beside them",
@@ -2026,11 +2026,11 @@ export const I18N = {
     "ov.editFilters": "編輯篩選器 →", "ov.editChains": "編輯鏈結 →",
     // the rules table (the filters and chains read as an ACL)
     "ov.rules": "規則表", "ov.unit.rules": "列", "ov.expandAll": "全部展開", "ov.collapseAll": "全部收合",
-    "ov.rulesNote": "每個埠進來的封包會怎麼處理:由上往下讀,第一列命中生效。動作欄是這一列會送往的所有地方;沒有動作表示不轉送。滑鼠停在篩選器上可看它的條件。",
+    "ov.rulesNote": "每個入口由上往下讀,第一列命中生效;沒有動作表示不轉送。",
     "ov.ingress": "入口", "ov.chainsOn": "{n} 條鏈結同時評估", "ov.chainsOnTip": "這個埠有多條鏈結,每一條都會跑,所以它們的列可能同時命中。",
     "ov.pre": "入口前處理", "ov.preTip": "這個埠的每個封包在任何規則之前先做的事。", "ov.preVlan": "加 VLAN {v}",
     "ov.col.cond": "條件", "ov.col.act": "動作", "ov.col.note": "說明",
-    "ov.noteSrcTip": "說明的來源:這一列最後通過的 <fid> 的 alt 屬性;沒有就取緊接在那個 <fid> 後面(或前面)的 XML 註解;再沒有就沿用上一層步驟的說明;單獨的 <out> 取它前面的註解。「不是的話」之類不算。鏈結裡的註解只用來顯示這一欄,編輯器儲存時不會寫回。",
+    "ov.noteSrcTip": "來源依序:這列最後通過的 <fid> 的 alt;沒有就取它旁邊的 XML 註解;再沒有就沿用上一層。滑鼠停在說明上可看該列的來源。",
     "ov.noteFromAlt": "來自 <fid>{f}</fid> 的 alt 屬性", "ov.noteFromComment": "來自 <fid>{f}</fid> 旁邊的 XML 註解",
     "ov.noteFromOut": "來自這個 <out> 前面的 XML 註解", "ov.noteInherited": "沿用上一層步驟的說明:",
     "ov.noteNone": "沒有說明:這一列的步驟沒有 alt 屬性,旁邊也沒有註解",

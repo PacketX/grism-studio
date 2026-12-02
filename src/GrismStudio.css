@@ -326,6 +326,10 @@
 .canvas-wrap{overflow:auto; padding:24px; border:1px solid var(--line); border-radius:12px; background:radial-gradient(circle at 1px 1px, var(--canvas-dot) 1px, transparent 0) 0 0/22px 22px; position:relative;}
 .topbar-undo{display:flex; gap:4px; flex:0 0 auto;}
 .add-filter-group{margin-top:8px; padding:10px; background:var(--panel); border:1px solid var(--line-2); border-radius:8px;}
+/* the step's note field sits flush with the cards under it, not indented like a meta row */
+.filter-meta.step-note{padding:0 0 12px; border-bottom:none; margin-bottom:2px;}
+.filter-meta.step-note .ml{flex:1; min-width:0;}
+.filter-meta.step-note input{width:100%; box-sizing:border-box;}
 .add-filter-label{display:block; font-size:10.5px; color:var(--txt-dim); margin-bottom:7px;}
 .add-filter-btns{display:flex; flex-direction:column; gap:6px;}
 .add-filter-btns .primary, .add-filter-btns .danger{width:100%; font-size:11.5px; font-weight:600;}
