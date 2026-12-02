@@ -1413,6 +1413,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
       <button className="ov-rules-head" onClick={onToggle} aria-expanded={open}>
         <span className="ov-rules-caret">{open ? "▾" : "▸"}</span>
         <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>
+        {g.desc && <span className="ov-rules-desc" title={g.desc}>{g.desc}</span>}
         {g.chains > 1 && <span className="ov-count" title={tr("ov.chainsOnTip")}>{tr("ov.chainsOn").replace("{n}", String(g.chains))}</span>}
         <span className="ov-count">{g.rows.length} {tr("ov.unit.rules")}</span>
         {g.pre.length > 0 && <span className="ov-rules-pre" title={tr("ov.preTip")}>{tr("ov.pre")}: {g.pre.map((p, i) => (
@@ -1445,7 +1446,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
   const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
-  const [openTables, setOpenTables] = React.useState({}); // Overview: which ingress tables are open (the first four by default)
+  const [openTables, setOpenTables] = React.useState({}); // Overview: the ingress tables the reader folded (all open by default)
 
   /* templateName holds the English title -- it is the key the gallery is looked
      up by -- so anything shown to the reader goes through tmplText. */
@@ -1541,9 +1542,10 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
         <section className="ov-section">
           <h3 className="ov-h3">{tr("ov.rules")} <span className="ov-count">{rules.rows}</span></h3>
           <p className="ov-rules-note">{tr("ov.rulesNote")}</p>
-          {rules.groups.map((g, i) => (
+          {/* every table open until the reader folds one (2.331.0; the user: 登入後全部展開應該沒關係) */}
+          {rules.groups.map((g) => (
             <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs}
-              open={openTables[g.ingress] ?? (i < 4)} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? (i < 4)) }))} />
+              open={openTables[g.ingress] ?? true} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? true) }))} />
           ))}
           {rules.unusedFilters.length > 0 && (
             <p className="ov-rules-unused">{tr("ov.unusedFilters")}: {rules.unusedFilters.map((f) => (

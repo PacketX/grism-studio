@@ -703,6 +703,7 @@ export function isStateFilter(f) {
   return any && all;
 }
 const RULE_STATE_LIMIT = 10;   // state filters a chain may use before the reachability check is skipped (2^10 passes)
+const RULE_NOTE_GENERIC = new Set(["不是的話", "否則", "其他", "else", "otherwise", "not matched", "no match", "default"]);
 
 function fidTokens(fids) {
   return String(fids || "").split(",").map((s) => s.trim()).filter(Boolean).map((tok) => ({ neg: tok.startsWith("!"), id: tok.replace(/^!/, "") }));
@@ -742,7 +743,11 @@ export function chainRules(chain, ctx) {
     w(n.match); w(n.notmatch);
   })(chain.tree);
   const reached = reachableLeaves(chain.tree, stateIds);
-  const step = (node) => ({ fids: node.fids || "", op: node.fidOp || "or", alt: node.fidAlt || "",
+  /* A row's note: the alt of the last filter step it passed, else the comment
+     beside that step, else what it inherited from the steps above; a bare
+     <out>'s own comment on its row. "else" and its kin say nothing. */
+  const noteOf = (...cands) => cands.map((c) => String(c || "").trim()).find((c) => c && !RULE_NOTE_GENERIC.has(c.toLowerCase())) || "";
+  const step = (node) => ({ fids: node.fids || "", op: node.fidOp || "or", alt: node.fidAlt || "", note: noteOf(node.fidAlt, node.fidNote),
     toks: branchConditions(node.fids, filters, t, hbTargets, deviceFilters).map((x) => ({ ...x, state: !!byId.get(x.id) && isStateFilter(byId.get(x.id)),
       session: byId.get(x.id)?.sessionBase === "yes" })) });
   const act = (node) => {
@@ -757,9 +762,9 @@ export function chainRules(chain, ctx) {
   const rows = [];
   const walk = (node, key, conds, implied, acts, note) => {
     if (!node || node.t === "__unset__") { rows.push({ key, conds, implied, acts, note }); return; }
-    if (node.t === "out") { rows.push({ key, conds, implied, acts: acts.concat([act(node)]), note }); return; }
+    if (node.t === "out") { rows.push({ key, conds, implied, acts: acts.concat([act(node)]), note: noteOf(node.note) || note }); return; }
     const s = step(node);
-    walk(node.match, key + "m", conds.concat([s]), implied, acts, s.alt || note);
+    walk(node.match, key + "m", conds.concat([s]), implied, acts, s.note || note);
     walk(node.notmatch, key + "n", conds, implied.concat([s]), acts, note);
   };
   walk(chain.tree, "", [], [], [], "");
@@ -784,8 +789,11 @@ export function docRules(doc, ctx = {}) {
   (doc?.chains ?? []).forEach((c, i) => {
     const ingress = String(c.ports || "P0").split(",").map((s) => s.trim()).filter(Boolean).join(", ");
     let g = groups.find((x) => x.ingress === ingress);
-    if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, pre: [], rows: [] }; groups.push(g); }
+    if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, pre: [], rows: [], desc: "" }; groups.push(g); }
     g.chains++;
+    // the comment above the <chain> ("packets from V101 (Left UG_1)") names the table
+    const desc = String(c._comment || "").trim();
+    if (desc && !g.desc.includes(desc)) g.desc = g.desc ? g.desc + " / " + desc : desc;
     chainRules(c, { ...ctx, filters, outputs }).forEach((r) => g.rows.push({ ...r, chain: i + 1 }));
   });
   groups.forEach((g) => {
@@ -2088,25 +2096,51 @@ export function parseRun(xmlText) {
       lb: el.getAttribute("lbtype") || "5thash" };
     return parseVlan(el, n);
   }
-  // parse the body (a list of sibling elements at one level) into a node
-  function parseBody(els) {
+  /* A comment beside a step is the only human label the hand-written files
+     carry (`<fid>F3</fid><!-- LACP, ARP or VRRP --><out>O102</out>`), so a
+     chain's body is walked by raw child nodes: the comment right after a
+     <fid> -- or, failing that, right before it -- rides on the branch as
+     `fidNote`, the one before a bare <out> on the out node as `note`, both
+     only when there is one. The Overview's rules table shows them; the
+     serialiser does not write them back (as before: a comment inside a chain
+     never survived the editor). */
+  const skipBlank = (n) => n.nodeType === 3 && !String(n.nodeValue || "").trim();
+  const commentAt = (nodes, i, dir) => {
+    for (let j = i + dir; j >= 0 && j < nodes.length; j += dir) {
+      const n = nodes[j];
+      if (n.nodeType === 8) return String(n.nodeValue || "").trim();
+      if (!skipBlank(n)) return "";
+    }
+    return "";
+  };
+  // parse the body of a <chain> or <next> (its child nodes, <in> left out) into a node
+  function parseBody(parent) {
+    const nodes = [...parent.childNodes];
+    const els = nodes.filter((n) => n.nodeType === 1 && n.tagName !== "in");
     if (!els.length) return mkUnset();
     const fidEl = els.find((e) => e.tagName === "fid");
     if (!fidEl) {
       // no fid → a bare <out> terminal
       const outEl = els.find((e) => e.tagName === "out");
-      return outEl ? parseOutNode(outEl) : mkUnset();
+      if (!outEl) return mkUnset();
+      const o = parseOutNode(outEl);
+      const c = commentAt(nodes, nodes.indexOf(outEl), -1);
+      if (c) o.note = c;
+      return o;
     }
     const node = { id: nid(), t: "branch", fids: fidEl.textContent.trim(), fidOp: fidEl.getAttribute("type") || "or",
       fidAlt: fidEl.getAttribute("alt") || "",
       match: mkUnset(), notmatch: mkUnset() };
+    const fi = nodes.indexOf(fidEl);
+    const fidNote = commentAt(nodes, fi, 1) || commentAt(nodes, fi, -1);
+    if (fidNote) node.fidNote = fidNote;
     // walk siblings after the fid: first <out> or plain <next> = match; <next type="notmatch"> = notmatch
     const after = els.slice(els.indexOf(fidEl) + 1);
     after.forEach((e) => {
       if (e.tagName === "out") { node.match = parseOutNode(e); }
       else if (e.tagName === "next") {
         const isNot = e.getAttribute("type") === "notmatch";
-        const inner = parseBody(elemChildren(e));
+        const inner = parseBody(e);
         if (isNot) node.notmatch = inner; else node.match = inner;
       }
     });
@@ -2117,8 +2151,7 @@ export function parseRun(xmlText) {
     const ports = inEl ? inEl.textContent.trim() : "P0";
     const chain = { cid: nid(), ports, tree: null };
     if (inEl) { const iv = {}; parseVlan(inEl, iv); if (iv.vlantype) chain.inVlan = iv; }
-    const rest = elemChildren(el).filter((c) => c.tagName !== "in");
-    chain.tree = parseBody(rest);
+    chain.tree = parseBody(el);
     return chain;
   }
 

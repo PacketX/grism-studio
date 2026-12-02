@@ -6055,6 +6055,26 @@ group("rules table (docRules)");
     v.slice(3, 11).every((x) => x.tags.includes("state")) && v.slice(0, 3).every((x) => !x.tags.includes("state")));
   check("the i18n keys the table uses exist in both languages", ["ov.rules", "ov.rulesNote", "ov.rest", "ov.actNone", "ov.tag.unreachable", "ov.preVlan", "ov.chainsOn", "ov.unusedFilters"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k]));
+
+  // the notes: a fid's alt, else the comment beside it (the hand-written files' only labels),
+  // the chain's own leading comment as the table's name; "不是的話" says nothing
+  const cm = C.normalizeDoc(C.parseRun(`<run>
+    <filter id="3" alt="lacp_or_arp"><or><find name="arp" content="" relation="=="/></or></filter>
+    <output id="102"><port>V102</port><stripping>vlan</stripping></output>
+    <!--   packets from V101 (Left UG_1)   -->
+    <chain><in>V101</in><fid>F20001</fid><!--  如果白名單就直接送到Left CS_1  --><out>O102</out>
+      <next type="notmatch"><!--  不是的話  --><fid>F10001,F10002</fid><!--  如果IP/DNS黑名單的話就直接丟掉  --><out>0</out>
+      <next type="notmatch"><!--  不是的話  --><fid alt="slow protocols">F3</fid><!--  如果是LACP,ARP或VRRP  --><out>O102</out>
+      <next type="notmatch"><!--  不是的話  --><fid type="and">F301,F302</fid><!--  如果PA都掛掉  --><next><fid>F1000</fid><out>O102</out></next>
+      <next type="notmatch"><!--  不是的話  --><out>O102</out></next></next></next></next></chain>
+  </run>`).doc);
+  const cr = C.docRules(cm, { t: en }).groups[0];
+  check("the chain's leading comment names the table", cr.desc === "packets from V101 (Left UG_1)");
+  check("the comment after a fid is its row's note", cr.rows[0].note === "如果白名單就直接送到Left CS_1" && cr.rows[1].note === "如果IP/DNS黑名單的話就直接丟掉");
+  check("a fid's alt wins over its comment", cr.rows[2].note === "slow protocols");
+  check("a step without a note inherits the one above it", cr.rows[3].conds.length === 2 && cr.rows[3].note === "如果PA都掛掉");
+  check("'不是的話' is no note: the fall-through row has none", cr.rows[cr.rows.length - 1].conds.length === 0 && cr.rows[cr.rows.length - 1].note === "");
+  check("the parse leaves a chain without comments as it was", !("fidNote" in d.chains[0].tree) && !("note" in d.chains[2].tree));
 }
 
 /* ---------- results ---------- */
