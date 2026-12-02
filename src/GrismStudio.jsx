@@ -1406,6 +1406,14 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
   const Act = ({ a }) => a.kind === "drop" ? <span className="ov-act drop">{tr("ov.actDrop")}</span>
     : a.kind === "out" ? <span className="ov-act out" title={`${a.id}${a.name ? " · " + a.name : ""}`}>→ <b title={portTip(a.port)}>{a.port}</b>{a.name && <span className="ov-act-name">{a.name}</span>}{a.mods.map((m, i) => <span className="ov-mod" key={i}>{m}</span>)}</span>
     : <span className="ov-act"><span className="ov-act-mode">{a.mode === "loadBalance" ? `${tr("flow.loadBalance")}${a.lb ? " · " + a.lb : ""}` : a.mode === "duplicate" ? tr("flow.duplicate") : ""}</span> → {a.ports.map((p, i) => <b key={p + i} title={portTip(p)}>{p}{i < a.ports.length - 1 ? ", " : ""}</b>)}</span>;
+  /* the note cell's hover says where this row's note came from (the user:
+     滑鼠一到說明那邊顯示這個欄位來源); the header's hover, how the column is filled */
+  const noteSrcText = (r) => {
+    const s = r.noteSrc;
+    if (!r.note || !s) return tr("ov.noteNone");
+    const base = s.kind === "alt" ? tr("ov.noteFromAlt").replace("{f}", s.fids) : s.kind === "comment" ? tr("ov.noteFromComment").replace("{f}", s.fids) : tr("ov.noteFromOut");
+    return (s.inherited ? tr("ov.noteInherited") + " " : "") + base;
+  };
   const tagLabel = { state: "ov.tag.state", session: "ov.tag.session", list: "ov.tag.list", missing: "ov.tag.missing", unreachable: "ov.tag.unreachable" };
   const tagTip = { state: "ov.tag.stateTip", session: "ov.tag.sessionTip", list: "ov.tag.listTip", missing: "ch.tipMissing", unreachable: "ov.tag.unreachableTip" };
   return (
@@ -1421,7 +1429,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
       </button>
       {open && (
         <table className="ov-rules-table">
-          <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th>{tr("ov.col.act")}</th><th>{tr("ov.col.note")}</th></tr></thead>
+          <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th>{tr("ov.col.act")}</th><th className="has-tip" title={tr("ov.noteSrcTip")}>{tr("ov.col.note")}</th></tr></thead>
           <tbody>
             {g.rows.map((r) => (
               <tr key={r.key + r.chain} className={r.unreachable ? "dead" : ""}>
@@ -1434,7 +1442,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
                 </td>
                 <td className="act">{r.acts.length === 0 ? <span className="ov-act none" title={tr("ov.actNoneTip")}>{tr("ov.actNone")}</span>
                   : r.acts.map((a, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op">+</span>}<Act a={a} /></React.Fragment>)}</td>
-                <td className="note">{r.note}</td>
+                <td className="note" title={noteSrcText(r)}>{r.note}</td>
               </tr>))}
           </tbody>
         </table>
@@ -1540,7 +1548,14 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
           on the Chains tab. */}
       {(rules.groups.length > 0 || info.filters.length > 0) && (
         <section className="ov-section">
-          <h3 className="ov-h3">{tr("ov.rules")} <span className="ov-count">{rules.rows}</span></h3>
+          <h3 className="ov-h3">{tr("ov.rules")} <span className="ov-count">{rules.rows}</span>
+            {rules.groups.length > 1 && (
+              <span className="ov-tools">
+                <button className="ov-collapse" onClick={() => setOpenTables(Object.fromEntries(rules.groups.map((g) => [g.ingress, true])))}>{tr("ov.expandAll")}</button>
+                <button className="ov-collapse" onClick={() => setOpenTables(Object.fromEntries(rules.groups.map((g) => [g.ingress, false])))}>{tr("ov.collapseAll")}</button>
+              </span>
+            )}
+          </h3>
           <p className="ov-rules-note">{tr("ov.rulesNote")}</p>
           {/* every table open until the reader folds one (2.331.0; the user: 登入後全部展開應該沒關係) */}
           {rules.groups.map((g) => (

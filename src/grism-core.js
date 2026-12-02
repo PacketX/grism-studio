@@ -747,7 +747,10 @@ export function chainRules(chain, ctx) {
      beside that step, else what it inherited from the steps above; a bare
      <out>'s own comment on its row. "else" and its kin say nothing. */
   const noteOf = (...cands) => cands.map((c) => String(c || "").trim()).find((c) => c && !RULE_NOTE_GENERIC.has(c.toLowerCase())) || "";
-  const step = (node) => ({ fids: node.fids || "", op: node.fidOp || "or", alt: node.fidAlt || "", note: noteOf(node.fidAlt, node.fidNote),
+  /* where a step's note came from, for the cell's hover: the fid's alt or the
+     comment beside it; a row that inherits one says whose it was */
+  const noteSrcOf = (node) => noteOf(node.fidAlt) ? { kind: "alt", fids: node.fids || "" } : noteOf(node.fidNote) ? { kind: "comment", fids: node.fids || "" } : null;
+  const step = (node) => ({ fids: node.fids || "", op: node.fidOp || "or", alt: node.fidAlt || "", note: noteOf(node.fidAlt, node.fidNote), noteSrc: noteSrcOf(node),
     toks: branchConditions(node.fids, filters, t, hbTargets, deviceFilters).map((x) => ({ ...x, state: !!byId.get(x.id) && isStateFilter(byId.get(x.id)),
       session: byId.get(x.id)?.sessionBase === "yes" })) });
   const act = (node) => {
@@ -760,14 +763,18 @@ export function chainRules(chain, ctx) {
     return { kind: "ports", ports, mode: ports.length > 1 ? (node.mode === "loadBalance" ? "loadBalance" : "duplicate") : "forward", lb: node.mode === "loadBalance" ? node.lb : "" };
   };
   const rows = [];
-  const walk = (node, key, conds, implied, acts, note) => {
-    if (!node || node.t === "__unset__") { rows.push({ key, conds, implied, acts, note }); return; }
-    if (node.t === "out") { rows.push({ key, conds, implied, acts: acts.concat([act(node)]), note: noteOf(node.note) || note }); return; }
+  const walk = (node, key, conds, implied, acts, note, noteSrc) => {
+    if (!node || node.t === "__unset__") { rows.push({ key, conds, implied, acts, note, noteSrc }); return; }
+    if (node.t === "out") {
+      const own = noteOf(node.note);
+      rows.push({ key, conds, implied, acts: acts.concat([act(node)]), note: own || note, noteSrc: own ? { kind: "out" } : noteSrc });
+      return;
+    }
     const s = step(node);
-    walk(node.match, key + "m", conds.concat([s]), implied, acts, s.note || note);
-    walk(node.notmatch, key + "n", conds, implied.concat([s]), acts, note);
+    walk(node.match, key + "m", conds.concat([s]), implied, acts, s.note || note, s.note ? s.noteSrc : (noteSrc && { ...noteSrc, inherited: true }));
+    walk(node.notmatch, key + "n", conds, implied.concat([s]), acts, note, noteSrc && { ...noteSrc, inherited: true });
   };
-  walk(chain.tree, "", [], [], [], "");
+  walk(chain.tree, "", [], [], [], "", null);
   rows.forEach((r) => {
     r.unreachable = reached ? !reached.has(r.key) : false;
     const toks = r.conds.flatMap((s) => s.toks);

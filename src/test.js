@@ -6053,7 +6053,7 @@ group("rules table (docRules)");
     v[11].conds.length === 0 && v[11].unreachable && v[11].tags.includes("unreachable") && v.slice(0, 11).every((x) => !x.unreachable));
   check("the heartbeat rows are tagged state, the list and protocol rows above them are not",
     v.slice(3, 11).every((x) => x.tags.includes("state")) && v.slice(0, 3).every((x) => !x.tags.includes("state")));
-  check("the i18n keys the table uses exist in both languages", ["ov.rules", "ov.rulesNote", "ov.rest", "ov.actNone", "ov.tag.unreachable", "ov.preVlan", "ov.chainsOn", "ov.unusedFilters"]
+  check("the i18n keys the table uses exist in both languages", ["ov.rules", "ov.rulesNote", "ov.rest", "ov.actNone", "ov.tag.unreachable", "ov.preVlan", "ov.chainsOn", "ov.unusedFilters", "ov.expandAll", "ov.collapseAll"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k]));
 
   // the notes: a fid's alt, else the comment beside it (the hand-written files' only labels),
@@ -6074,6 +6074,11 @@ group("rules table (docRules)");
   check("a fid's alt wins over its comment", cr.rows[2].note === "slow protocols");
   check("a step without a note inherits the one above it", cr.rows[3].conds.length === 2 && cr.rows[3].note === "如果PA都掛掉");
   check("'不是的話' is no note: the fall-through row has none", cr.rows[cr.rows.length - 1].conds.length === 0 && cr.rows[cr.rows.length - 1].note === "");
+  check("each note says where it came from: a comment, an alt, an inherited one",
+    cr.rows[0].noteSrc?.kind === "comment" && cr.rows[0].noteSrc.fids === "F20001" && !cr.rows[0].noteSrc.inherited &&
+    cr.rows[2].noteSrc?.kind === "alt" && cr.rows[2].noteSrc.fids === "F3" &&
+    cr.rows[3].noteSrc?.kind === "comment" && cr.rows[3].noteSrc.fids === "F301,F302" && cr.rows[3].noteSrc.inherited === true &&
+    ["ov.noteSrcTip", "ov.noteFromAlt", "ov.noteFromComment", "ov.noteFromOut", "ov.noteInherited", "ov.noteNone"].every((k) => I18N.en[k] && I18N["zh-TW"][k]));
   check("the parse leaves a chain without comments as it was", !("fidNote" in d.chains[0].tree) && !("note" in d.chains[2].tree));
 }
 

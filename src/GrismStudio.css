@@ -585,6 +585,8 @@
 .ov-jump:hover{border-color:var(--accent); color:var(--accent);}
 /* the rules table: one block per ingress, a header line that folds it */
 .ov-rules-note{margin:-6px 0 12px; font-size:12px; color:var(--txt-dim); line-height:1.6;}
+.ov-h3 .ov-tools{margin-left:auto; display:flex; gap:4px;}
+.ov-h3 .ov-tools .ov-collapse{margin:0; padding:2px 6px; font-weight:500;}
 .ov-rules{border:1px solid var(--line); border-radius:8px; background:var(--panel); margin-bottom:10px; overflow:hidden;}
 .ov-rules-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; width:100%; text-align:left; background:transparent; border:none; color:var(--txt); padding:9px 12px; font-size:12.5px; cursor:pointer; font-family:inherit;}
 .ov-rules-head:hover{background:var(--panel-2);}
@@ -594,6 +596,8 @@
 .ov-rules-desc{color:var(--txt-dim); font-size:12px; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .ov-rules-table{width:100%; border-collapse:collapse; font-size:12px; border-top:1px solid var(--line);}
 .ov-rules-table th{text-align:left; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--txt-faint); font-weight:600; padding:6px 10px; border-bottom:1px solid var(--line);}
+.ov-rules-table th.has-tip{text-decoration:underline dotted; text-underline-offset:3px; cursor:help;}
+.ov-rules-table td.note{cursor:help;}
 .ov-rules-table td{padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; line-height:1.7;}
 .ov-rules-table tr:last-child td{border-bottom:none;}
 .ov-rules-table .n{width:28px; font-family:var(--mono); color:var(--txt-faint); text-align:right;}
