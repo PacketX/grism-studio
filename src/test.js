@@ -5979,6 +5979,84 @@ group("lint");
   check("no undefined references or duplicate keys", !failed);
 }
 
+/* ---------- overview: the chains as an ordered rules table ---------- */
+group("rules table (docRules)");
+{
+  const en = makeT("en");
+  // the shape of .189's tunnel chain: a bypass state filter at the root, a notmatch ladder, an unset side
+  const d = C.normalizeDoc(C.parseRun(`<run>
+    <filter id="1" name="is GRE"><or><find name="gre" relation="==" content=""/></or></filter>
+    <filter id="2" name="vlan 921"><or><find name="vlan.id" relation="==" content="921"/></or></filter>
+    <filter id="3" name="in l2gre table"><or><find name="dstmac.in.l2gre.mapping.table" relation="==" content=""/></or></filter>
+    <filter id="5" name="vlan 721/731"><or><find name="vlan.id" relation="==" content="721"/><find name="vlan.id" relation="==" content="731"/></or></filter>
+    <filter id="10" name="link down"><or><find name="grism.port.linkdown" relation="==" content="P1"/></or></filter>
+    <filter id="100" name="unused"><or><find name="ip.addr" relation="==" content="8.8.8.8"/></or></filter>
+    <filter id="10001" name="block ip" blockifempty="yes"><or></or></filter>
+    <output id="11"><port>P1</port><stripping>gre</stripping><tagging>l2gre</tagging><Q type="replace">921</Q></output>
+    <output id="12"><port>P1</port><stripping>gre</stripping></output>
+    <output id="13"><port>P1</port><tagging>l2gre</tagging></output>
+    <chain><in>P1</in><fid alt="link up">!F10</fid><next><fid>F10001</fid><out>0</out><next type="notmatch"><fid>F1</fid>
+      <next><fid>F2</fid><next><fid alt="peer">F3</fid><out>O11</out><next type="notmatch"><out>O12</out></next></next></next>
+      <next type="notmatch"><fid>F5</fid><out>O13</out></next></next></next></chain>
+    <chain><in>P2</in><fid>!F10</fid><out>P2</out></chain>
+    <chain><in>P2</in><out>P3,P4</out></chain>
+  </run>`).doc);
+  const r = C.docRules(d, { t: en });
+  check("one table per ingress, chains on the same port in one table", r.groups.length === 2 && r.groups[0].ingress === "P1" && r.groups[1].ingress === "P2" && r.groups[1].chains === 2);
+  const p1 = r.groups[0].rows;
+  check("every root-to-leaf path is a row, match side first", p1.length === 7 && r.rows === 10);
+  const conds = (row) => row.conds.map((s) => s.fids).join(" ");
+  check("row 1: the positive conditions only, the drop", conds(p1[0]) === "!F10 F10001" && p1[0].acts.length === 1 && p1[0].acts[0].kind === "drop");
+  check("row 1 is tagged state (F10) and list (an empty blocking filter)", p1[0].tags.includes("state") && p1[0].tags.includes("list") && !p1[0].tags.includes("unreachable"));
+  check("row 2: the deepest match, its output resolved with the port and the modifiers",
+    conds(p1[1]) === "!F10 F1 F2 F3" && p1[1].acts[0].kind === "out" && p1[1].acts[0].port === "P1" && p1[1].acts[0].mods.length === 3 && p1[1].note === "peer");
+  check("the notmatch side drops the failed condition and keeps the rest", conds(p1[2]) === "!F10 F1 F2" && p1[2].acts[0].id === "O12" && p1[2].implied.map((s) => s.fids).join(" ") === "F10001 F3");
+  check("an unset side is a row with no action", conds(p1[3]) === "!F10 F1" && p1[3].acts.length === 0);
+  check("the ladder's other arm", conds(p1[4]) === "!F10 F5" && p1[4].acts[0].id === "O13");
+  check("the root's notmatch is the last row, with no condition left", p1[6].conds.length === 0 && p1[6].acts.length === 0 && p1[6].tags.length === 0);
+  check("a state filter alone makes nothing unreachable here", p1.every((x) => !x.unreachable));
+  const p2 = r.groups[1].rows;
+  check("a plain forward is one row; a two-port out is a duplicate", p2.length === 3 && p2[2].acts[0].kind === "ports" && p2[2].acts[0].mode === "duplicate" && p2[2].acts[0].ports.join() === "P3,P4" && p2[2].chain === 3);
+  check("filters no chain names are listed", r.unusedFilters.length === 1 && r.unusedFilters[0].id === "F100");
+
+  // the user's UG<->CS / PA sandwich (2026-12-02): a 10-deep notmatch ladder over four heartbeats,
+  // lists kept in other files, a VLAN put on at ingress, load balance by dip
+  const ug = C.normalizeDoc(C.parseRun(`<run>
+    <filter id="3" alt="lacp_or_arp"><or><find name="eth.type" content="34825" relation="=="/><find name="ip.proto" content="112" relation="=="/><find name="arp" content="" relation="=="/></or></filter>
+    <filter id="301" alt="pa1_10gdown"><or><find name="heartbeat.target.miss.id" content="1" relation="=="/></or></filter>
+    <filter id="302" alt="pa1_1gdown"><or><find name="heartbeat.target.miss.id" content="2" relation="=="/></or></filter>
+    <filter id="303" alt="pa2_10gdown"><or><find name="heartbeat.target.miss.id" content="3" relation="=="/></or></filter>
+    <filter id="304" alt="pa2_1gdown"><or><find name="heartbeat.target.miss.id" content="4" relation="=="/></or></filter>
+    <action id="1" type="input-packet-process"><port>V101</port><Q>2721</Q></action>
+    <output id="102"><port>V102</port><stripping>vlan</stripping></output>
+    <chain><in>V101</in><fid>F20001</fid><out>O102</out>
+      <next type="notmatch"><fid>F10001,F10002</fid><out>0</out>
+      <next type="notmatch"><fid>F3</fid><out>O102</out>
+      <next type="notmatch"><fid type="and">F301,F302,F303,F304</fid><next><fid>F1000</fid><out>O102</out></next>
+      <next type="notmatch"><fid type="and">!F301,!F303</fid><out type="loadBalance" lbtype="dip">V113,V213</out>
+      <next type="notmatch"><fid>!F301</fid><out>V113</out>
+      <next type="notmatch"><fid>!F303</fid><out>V213</out>
+      <next type="notmatch"><fid type="and">!F302,!F304</fid><out type="loadBalance" lbtype="dip">V115,V215</out>
+      <next type="notmatch"><fid>!F302</fid><out>V115</out>
+      <next type="notmatch"><fid>!F304</fid><out>V215</out>
+      <next type="notmatch"><out>O102</out></next></next></next></next></next></next></next></next></next></next></chain>
+  </run>`).doc);
+  const u = C.docRules(ug, { t: en, deviceFilters: [{ id: 1000, refs: 1 }] });
+  const v = u.groups[0].rows;
+  check("the ladder is twelve rows", u.groups.length === 1 && v.length === 12);
+  check("the ingress action is the table's pre-processing", u.groups[0].pre.length === 1 && u.groups[0].pre[0].k === "Q" && u.groups[0].pre[0].val === "2721");
+  check("row 1: a list the device holds, to the far side with the VLAN stripped", conds(v[0]) === "F20001" && v[0].tags.includes("list") && v[0].acts[0].kind === "out" && v[0].acts[0].port === "V102" && /vlan/i.test(v[0].acts[0].mods.join()));
+  check("row 4: all four down and the bypass list (known to the device, so not missing)", conds(v[3]) === "F301,F302,F303,F304 F1000" && v[3].tags.includes("state") && v[3].tags.includes("list") && !v[3].tags.includes("missing"));
+  check("row 5: all four down, nothing else -> not forwarded", conds(v[4]) === "F301,F302,F303,F304" && v[4].acts.length === 0);
+  check("row 6: both 10G up -> load balance by dip", conds(v[5]) === "!F301,!F303" && v[5].acts[0].kind === "ports" && v[5].acts[0].mode === "loadBalance" && v[5].acts[0].lb === "dip" && v[5].acts[0].ports.join() === "V113,V213");
+  check("the last row, the fall-through pass, is unreachable: it needs every heartbeat both missed and not",
+    v[11].conds.length === 0 && v[11].unreachable && v[11].tags.includes("unreachable") && v.slice(0, 11).every((x) => !x.unreachable));
+  check("the heartbeat rows are tagged state, the list and protocol rows above them are not",
+    v.slice(3, 11).every((x) => x.tags.includes("state")) && v.slice(0, 3).every((x) => !x.tags.includes("state")));
+  check("the i18n keys the table uses exist in both languages", ["ov.rules", "ov.rulesNote", "ov.rest", "ov.actNone", "ov.tag.unreachable", "ov.preVlan", "ov.chainsOn", "ov.unusedFilters"]
+    .every((k) => I18N.en[k] && I18N["zh-TW"][k]));
+}
+
 /* ---------- results ---------- */
 console.log("\n" + "=".repeat(40));
 console.log(`  ${_pass} passed, ${_fail} failed`);

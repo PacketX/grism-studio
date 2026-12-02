@@ -583,6 +583,43 @@
 .ov-collapse{margin-top:10px; margin-right:8px; background:transparent; border:none; color:var(--accent-2); font-size:12px; font-weight:600; cursor:pointer; padding:6px 4px; font-family:inherit;}
 .ov-collapse:hover{text-decoration:underline;}
 .ov-jump:hover{border-color:var(--accent); color:var(--accent);}
+/* the rules table: one block per ingress, a header line that folds it */
+.ov-rules-note{margin:-6px 0 12px; font-size:12px; color:var(--txt-dim); line-height:1.6;}
+.ov-rules{border:1px solid var(--line); border-radius:8px; background:var(--panel); margin-bottom:10px; overflow:hidden;}
+.ov-rules-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; width:100%; text-align:left; background:transparent; border:none; color:var(--txt); padding:9px 12px; font-size:12.5px; cursor:pointer; font-family:inherit;}
+.ov-rules-head:hover{background:var(--panel-2);}
+.ov-rules-caret{color:var(--txt-dim); width:10px;}
+.ov-rules-in b{font-family:var(--mono); color:var(--accent); font-weight:600;}
+.ov-rules-pre{font-size:11.5px; color:var(--txt-dim); display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
+.ov-rules-table{width:100%; border-collapse:collapse; font-size:12px; border-top:1px solid var(--line);}
+.ov-rules-table th{text-align:left; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--txt-faint); font-weight:600; padding:6px 10px; border-bottom:1px solid var(--line);}
+.ov-rules-table td{padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; line-height:1.7;}
+.ov-rules-table tr:last-child td{border-bottom:none;}
+.ov-rules-table .n{width:28px; font-family:var(--mono); color:var(--txt-faint); text-align:right;}
+.ov-rules-table .act{width:34%;}
+.ov-rules-table .note{width:20%; color:var(--txt-dim);}
+.ov-rules-table tr.dead td{opacity:.55;}
+.ov-rules-table tr.dead .cond{text-decoration:line-through; text-decoration-color:var(--line-2);}
+.ov-rules-table tr.dead .ov-tag{text-decoration:none;}
+.ov-step{white-space:nowrap;}
+.ov-tok{display:inline-flex; align-items:baseline; gap:4px; margin:0 2px; cursor:help;}
+.ov-tok code{font-family:var(--mono); color:var(--accent); font-weight:600;}
+.ov-tok-name{color:var(--txt);}
+.ov-tok.missing .ov-tok-name{color:var(--danger, #d9534f);}
+.ov-neg{font-style:normal; color:var(--accent-2); font-weight:600; margin-right:2px;}
+.ov-op{color:var(--txt-faint); margin:0 5px; font-size:11px;}
+.ov-rest{color:var(--txt-dim); font-style:italic;}
+.ov-act{display:inline-flex; align-items:baseline; gap:5px; flex-wrap:wrap;}
+.ov-act b{font-family:var(--mono); font-weight:600; color:var(--txt);}
+.ov-act.drop{color:var(--danger, #d9534f); font-weight:600;}
+.ov-act.none{color:var(--txt-faint); font-style:italic;}
+.ov-act-mode{color:var(--txt-dim);}
+.ov-act-name{color:var(--txt-dim);}
+.ov-mod{display:inline-block; font-family:var(--mono); font-size:10.5px; color:var(--txt-dim); border:1px solid var(--line-2); border-radius:5px; padding:0 5px; line-height:1.5;}
+.ov-tag{display:inline-block; font-size:10px; color:var(--txt-dim); border:1px solid var(--line-2); border-radius:99px; padding:0 7px; margin-left:6px; line-height:1.6; vertical-align:middle; cursor:help;}
+.ov-tag.unreachable{color:var(--danger, #d9534f); border-color:var(--danger, #d9534f);}
+.ov-tag.missing{color:var(--danger, #d9534f);}
+.ov-rules-unused{font-size:12px; color:var(--txt-dim); margin:10px 0 0;}
 .ov-chains{display:flex; flex-direction:column; gap:16px;}
 .ov-chain{position:relative; overflow-x:auto; padding:8px 4px; border:1px solid var(--line); border-radius:8px; background:rgba(255,255,255,.01);}
 /* the same hover the Chains canvas offers, on the overview's read-only picture */

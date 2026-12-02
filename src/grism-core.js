@@ -679,6 +679,130 @@ export function describeDoc(doc, t, hbTargets) {
     ports, filters, filterNames, outputInfo, chains,
   };
 }
+/* ---- the chains as an ordered rules table ----
+
+   The engine walks a chain as a decision tree (fcdata_find_next): at a node
+   whose <fid> matches, the node's own <out> fires and the match branch is
+   walked; otherwise the notmatch branch is. Listing every root-to-leaf path
+   with the match side before the notmatch side gives a table read top to
+   bottom, first match wins -- an ACL -- where a row lists only the conditions
+   it tested positively and the ones an earlier row failed are implied by the
+   order (kept in `implied` for a reader who wants them). A row's actions are
+   every <out> on its path; a path that ends with nothing fired is "not
+   forwarded", the device's default. Several chains on one ingress all run.
+
+   State filters -- link down, heartbeat miss -- are about the box, not the
+   packet, and answer the same for every packet at a moment. The rows a chain
+   can never reach whatever those say are marked: a notmatch ladder over the
+   same heartbeats usually ends in a leaf that would need every heartbeat
+   both missed and not. */
+export const STATE_FIELDS = new Set(["grism.port.linkdown", "heartbeat.target.miss.id", "heartbeat.target.miss.nth"]);
+export function isStateFilter(f) {
+  let any = false, all = true;
+  (function w(n) { if (!n) return; if (n.t === "find") { any = true; if (!STATE_FIELDS.has(n.field)) all = false; } (n.children ?? []).forEach(w); })(f?.root);
+  return any && all;
+}
+const RULE_STATE_LIMIT = 10;   // state filters a chain may use before the reachability check is skipped (2^10 passes)
+
+function fidTokens(fids) {
+  return String(fids || "").split(",").map((s) => s.trim()).filter(Boolean).map((tok) => ({ neg: tok.startsWith("!"), id: tok.replace(/^!/, "") }));
+}
+/* The leaves one assignment of the state filters reaches; null when the chain
+   tests no state filter (every leaf is reachable) or too many. */
+function reachableLeaves(tree, stateIds) {
+  if (!stateIds.length || stateIds.length > RULE_STATE_LIMIT) return null;
+  const reached = new Set();
+  const verdictOf = (node, assign) => {
+    const toks = fidTokens(node.fids);
+    const vals = toks.map((k) => (k.id in assign ? (k.neg ? !assign[k.id] : assign[k.id]) : null));
+    if (vals.some((v) => v === null)) return null;
+    return (node.fidOp || "or") === "and" ? vals.every(Boolean) : vals.some(Boolean);
+  };
+  const walk = (node, key, assign) => {
+    if (!node || node.t !== "branch") { reached.add(key); return; }
+    const v = verdictOf(node, assign);
+    if (v !== false) walk(node.match, key + "m", assign);
+    if (v !== true) walk(node.notmatch, key + "n", assign);
+  };
+  for (let mask = 0; mask < (1 << stateIds.length); mask++) {
+    const assign = {};
+    stateIds.forEach((id, i) => { assign[id] = !!(mask & (1 << i)); });
+    walk(tree, "", assign);
+  }
+  return reached;
+}
+export function chainRules(chain, ctx) {
+  const { filters = [], outputs = [], t, hbTargets, deviceFilters } = ctx;
+  const byId = new Map(filters.map((f) => ["F" + f.id, f]));
+  const outIndex = Object.fromEntries(outputs.map((o) => ["O" + o.id, o]));
+  const stateIds = [];
+  (function w(n) {
+    if (!n || n.t !== "branch") return;
+    fidTokens(n.fids).forEach((k) => { const f = byId.get(k.id); if (f && isStateFilter(f) && !stateIds.includes(k.id)) stateIds.push(k.id); });
+    w(n.match); w(n.notmatch);
+  })(chain.tree);
+  const reached = reachableLeaves(chain.tree, stateIds);
+  const step = (node) => ({ fids: node.fids || "", op: node.fidOp || "or", alt: node.fidAlt || "",
+    toks: branchConditions(node.fids, filters, t, hbTargets, deviceFilters).map((x) => ({ ...x, state: !!byId.get(x.id) && isStateFilter(byId.get(x.id)),
+      session: byId.get(x.id)?.sessionBase === "yes" })) });
+  const act = (node) => {
+    if (node.ports === "0") return { kind: "drop" };
+    const ports = node.ports.split(",").map((s) => s.trim()).filter(Boolean);
+    if (ports.length === 1 && outIndex[ports[0]]) {
+      const o = outIndex[ports[0]];
+      return { kind: "out", id: ports[0], port: o.port || "", name: o.name || o.alt || "", mods: outputActions(o, t) };
+    }
+    return { kind: "ports", ports, mode: ports.length > 1 ? (node.mode === "loadBalance" ? "loadBalance" : "duplicate") : "forward", lb: node.mode === "loadBalance" ? node.lb : "" };
+  };
+  const rows = [];
+  const walk = (node, key, conds, implied, acts, note) => {
+    if (!node || node.t === "__unset__") { rows.push({ key, conds, implied, acts, note }); return; }
+    if (node.t === "out") { rows.push({ key, conds, implied, acts: acts.concat([act(node)]), note }); return; }
+    const s = step(node);
+    walk(node.match, key + "m", conds.concat([s]), implied, acts, s.alt || note);
+    walk(node.notmatch, key + "n", conds, implied.concat([s]), acts, note);
+  };
+  walk(chain.tree, "", [], [], [], "");
+  rows.forEach((r) => {
+    r.unreachable = reached ? !reached.has(r.key) : false;
+    const toks = r.conds.flatMap((s) => s.toks);
+    r.tags = [];
+    if (toks.some((x) => x.state)) r.tags.push("state");
+    if (toks.some((x) => x.session)) r.tags.push("session");
+    if (toks.some((x) => x.device || (x.empty && x.blockIfEmpty))) r.tags.push("list");
+    if (toks.some((x) => x.missing)) r.tags.push("missing");
+    if (r.unreachable) r.tags.push("unreachable");
+  });
+  return rows;
+}
+/* Every chain of the document as rules, grouped by ingress (chains naming the
+   same ports go in one table, each row saying which chain), with the ingress
+   actions that run before any chain and the filters no chain names. */
+export function docRules(doc, ctx = {}) {
+  const filters = doc?.filters ?? [], outputs = doc?.outputs ?? [];
+  const groups = [];
+  (doc?.chains ?? []).forEach((c, i) => {
+    const ingress = String(c.ports || "P0").split(",").map((s) => s.trim()).filter(Boolean).join(", ");
+    let g = groups.find((x) => x.ingress === ingress);
+    if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, pre: [], rows: [] }; groups.push(g); }
+    g.chains++;
+    chainRules(c, { ...ctx, filters, outputs }).forEach((r) => g.rows.push({ ...r, chain: i + 1 }));
+  });
+  groups.forEach((g) => {
+    g.rows.forEach((r, i) => { r.n = i + 1; });
+    (doc?.actions ?? []).filter((a) => a.type === "input-packet-process" && g.ports.includes(a.port)).forEach((a) => {
+      (a.mods ?? []).filter((m) => m && m.k).forEach((m) => {
+        const meta = OUT_MOD_INDEX[m.k];
+        g.pre.push({ port: a.port, k: m.k, val: String(m.val ?? "").trim(), label: meta?.label ?? m.k });
+      });
+    });
+  });
+  const used = new Set();
+  (doc?.chains ?? []).forEach((c) => (function w(n) { if (!n || n.t !== "branch") return; fidTokens(n.fids).forEach((k) => used.add(k.id)); w(n.match); w(n.notmatch); })(c.tree));
+  const unusedFilters = filters.filter((f) => !used.has("F" + f.id)).map((f) => ({ id: "F" + f.id, name: f.name || f.alt || "" }));
+  return { groups, unusedFilters, rows: groups.reduce((n, g) => n + g.rows.length, 0) };
+}
+
 // Resolve a fids expression (e.g. "F1", "F1,!F3") to a readable name string
 // using the filter-name map, for chain-flow labels. Falls back to the raw id.
 export function fidsLabel(fids, names) {

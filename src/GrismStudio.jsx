@@ -22,7 +22,7 @@ import {
   MAX_TRAP_TARGETS, mkTrapTarget, parseTrapTargets, trapTargetsPayload, trapTargetsProblems,
   parseHeartbeatStatus, parseServiceExtras,
   parseServices, parseTimezones, tokenizeXml,
-  mergePortStats, parseInterfacePorts, cloneForDup, collectRefs, describeDoc, filterProblems,
+  mergePortStats, parseInterfacePorts, cloneForDup, collectRefs, describeDoc, docRules, filterProblems,
   FACTORY_MGMT_IP, fmtBytes, fmtKB, fmtNum, fmtSpeed, formatXml, inferIntent,
   inputFieldsFor, inputProblems, isDrop, isEmptyFilter, isUnset, layoutChain,
   mkAction, mkActionMod, mkChain, firstTwoPorts, mkDrop, mkFind, lastFindField, mkGroup,
@@ -760,7 +760,11 @@ export default function GrismStudio() {
     (async () => {
       try {
         const res = await fetch("/grism/task/get_config", { credentials: "include" });
-        if (!res.ok || cancelled) return;                 // not authenticated → stay logged out
+        if (cancelled) return;
+        /* No session: open the sign-in dialog at once (Studio 2.330.0; the user:
+           如果沒登入 能否幫我自動跳出登入小視窗). It can be closed to look at the
+           templates. Not under GRISM Manager, whose own sign-in fronts the node. */
+        if (!res.ok) { if (!MANAGER) setLogin((l) => ({ ...l, open: true, err: "" })); return; }
         const cfg = await res.json().catch(() => null);   // reuse this body for the port list
         if (cancelled) return;
         // Show the real account when we can. The username cookie is usually HttpOnly
@@ -790,7 +794,10 @@ export default function GrismStudio() {
     setDeviceStorages([]);
     setLoopPorts([]);
     setL2greOn(false); setL2gre(null); setDeviceModel(""); setSyslogdOn(false);
-    setLogin((l) => ({ ...l, who: null, ok: false, pass: "", err: "", ro: false, priv: null }));
+    /* A sign-out the device forced -- the session ended, the account changed --
+       comes with a notice, and the dialog opens with it so signing in again is
+       one step; a sign-out the user asked for leaves the dialog closed. */
+    setLogin((l) => ({ ...l, who: null, ok: false, pass: "", err: "", ro: false, priv: null, open: !!notice && !MANAGER }));
     /* The open document may be the device's running config, which is no longer
        ours to show and can no longer be reloaded. Go back to the overview on the
        starter template, so what is on screen matches what we still have. */
@@ -1371,10 +1378,74 @@ export default function GrismStudio() {
 /* ============================================================
    Overview tab — auto-generated explanation of the current doc
    ============================================================ */
+/* One ingress's rules. A row: its number, the conditions it tested positively
+   (each filter a chip, the filter's conditions on hover; a step of several
+   filters in parentheses with its and/or), what fires, and the step's own alt
+   text as the note. A row no state can reach is dimmed and says so. Tables
+   past the fourth start folded, a header line each. */
+function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
+  /* The chip shows the filter's name; one without a name shows its conditions,
+     cut short (the hover has them whole), and an empty one a word for what it
+     does, since "no conditions" reads as a mistake where it is a list. */
+  const short = (s) => (s.length > 48 ? s.slice(0, 46) + "…" : s);
+  const tokName = (x) => x.missing ? tr("ov.tag.missing") : x.device ? tr("ov.deviceList")
+    : x.empty ? tr(x.blockIfEmpty ? "ov.emptyList" : "ov.emptyAny") : (x.name || short(x.cond || ""));
+  const Step = ({ s }) => (
+    <span className="ov-step">
+      {s.toks.length > 1 && "("}
+      {s.toks.map((x, i) => (
+        <React.Fragment key={x.id + i}>
+          {i > 0 && <span className="ov-op">{tr(s.op === "and" ? "crit.and" : "crit.or")}</span>}
+          <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
+            {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
+          </span>
+        </React.Fragment>))}
+      {s.toks.length > 1 && ")"}
+    </span>);
+  const portTip = (p) => portDescs[p] ? `${p} · ${portDescs[p]}` : p;
+  const Act = ({ a }) => a.kind === "drop" ? <span className="ov-act drop">{tr("ov.actDrop")}</span>
+    : a.kind === "out" ? <span className="ov-act out" title={`${a.id}${a.name ? " · " + a.name : ""}`}>→ <b title={portTip(a.port)}>{a.port}</b>{a.name && <span className="ov-act-name">{a.name}</span>}{a.mods.map((m, i) => <span className="ov-mod" key={i}>{m}</span>)}</span>
+    : <span className="ov-act"><span className="ov-act-mode">{a.mode === "loadBalance" ? `${tr("flow.loadBalance")}${a.lb ? " · " + a.lb : ""}` : a.mode === "duplicate" ? tr("flow.duplicate") : ""}</span> → {a.ports.map((p, i) => <b key={p + i} title={portTip(p)}>{p}{i < a.ports.length - 1 ? ", " : ""}</b>)}</span>;
+  const tagLabel = { state: "ov.tag.state", session: "ov.tag.session", list: "ov.tag.list", missing: "ov.tag.missing", unreachable: "ov.tag.unreachable" };
+  const tagTip = { state: "ov.tag.stateTip", session: "ov.tag.sessionTip", list: "ov.tag.listTip", missing: "ch.tipMissing", unreachable: "ov.tag.unreachableTip" };
+  return (
+    <div className={"ov-rules" + (open ? "" : " folded")}>
+      <button className="ov-rules-head" onClick={onToggle} aria-expanded={open}>
+        <span className="ov-rules-caret">{open ? "▾" : "▸"}</span>
+        <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>
+        {g.chains > 1 && <span className="ov-count" title={tr("ov.chainsOnTip")}>{tr("ov.chainsOn").replace("{n}", String(g.chains))}</span>}
+        <span className="ov-count">{g.rows.length} {tr("ov.unit.rules")}</span>
+        {g.pre.length > 0 && <span className="ov-rules-pre" title={tr("ov.preTip")}>{tr("ov.pre")}: {g.pre.map((p, i) => (
+          <span key={i} className="ov-mod">{g.ports.length > 1 ? p.port + " " : ""}{p.k === "Q" || p.k === "QinQ" ? tr("ov.preVlan").replace("{v}", p.val) : `${p.label} ${p.val}`.trim()}</span>))}</span>}
+      </button>
+      {open && (
+        <table className="ov-rules-table">
+          <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th>{tr("ov.col.act")}</th><th>{tr("ov.col.note")}</th></tr></thead>
+          <tbody>
+            {g.rows.map((r) => (
+              <tr key={r.key + r.chain} className={r.unreachable ? "dead" : ""}>
+                <td className="n">{r.n}</td>
+                <td className="cond">
+                  {r.conds.length === 0 ? <span className="ov-rest">{tr("ov.rest")}</span>
+                    : r.conds.map((s, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op and">{tr("crit.and")}</span>}<Step s={s} /></React.Fragment>)}
+                  {r.tags.map((tg) => <span key={tg} className={"ov-tag " + tg} title={tr(tagTip[tg])}>{tr(tagLabel[tg])}</span>)}
+                  {g.chains > 1 && <span className="ov-tag chain">chain {r.chain}</span>}
+                </td>
+                <td className="act">{r.acts.length === 0 ? <span className="ov-act none" title={tr("ov.actNoneTip")}>{tr("ov.actNone")}</span>
+                  : r.acts.map((a, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op">+</span>}<Act a={a} /></React.Fragment>)}</td>
+                <td className="note">{r.note}</td>
+              </tr>))}
+          </tbody>
+        </table>
+      )}
+    </div>);
+}
+
 function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {} }) {
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
-  const [filtersOpen, setFiltersOpen] = React.useState(false); // Overview: show all filters vs first few
+  const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
+  const [openTables, setOpenTables] = React.useState({}); // Overview: which ingress tables are open (the first four by default)
 
   /* templateName holds the English title -- it is the key the gallery is looked
      up by -- so anything shown to the reader goes through tmplText. */
@@ -1462,37 +1533,24 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
         </div>
       )}
 
-      {info.filters.length > 0 && (
+      {/* The filters and chains as one rules table per ingress (Studio 2.330.0; the
+          user: 首頁原本呈現的篩選器跟鏈結 能否幫我改成ACL): what the device does with a
+          packet, top to bottom, first match wins. The picture of each chain is still
+          on the Chains tab. */}
+      {(rules.groups.length > 0 || info.filters.length > 0) && (
         <section className="ov-section">
-          <h3 className="ov-h3">{tr("ov.filters")} <span className="ov-count">{info.filters.length}</span></h3>
-          <div className="ov-filters">
-            {(filtersOpen ? info.filters : info.filters.slice(0, 4)).map((f) => (
-              <div className="ov-filter" key={f.id}>
-                <code className="ov-fid">{f.id}</code>
-                <div className="ov-fbody">
-                  {f.name && <span className="ov-fname">{f.name}</span>}
-                  <span className="ov-fcond">{f.cond || tr("ov.noCondition")}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-          {info.filters.length > 4 && (
-            <button className="ov-collapse" onClick={() => setFiltersOpen((v) => !v)}>
-              {filtersOpen ? `▴ ${tr("ov.showLess")}` : `▾ ${tr("ov.showAll")} (${info.filters.length - 4} ${tr("ov.more")})`}
-            </button>
+          <h3 className="ov-h3">{tr("ov.rules")} <span className="ov-count">{rules.rows}</span></h3>
+          <p className="ov-rules-note">{tr("ov.rulesNote")}</p>
+          {rules.groups.map((g, i) => (
+            <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs}
+              open={openTables[g.ingress] ?? (i < 4)} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? (i < 4)) }))} />
+          ))}
+          {rules.unusedFilters.length > 0 && (
+            <p className="ov-rules-unused">{tr("ov.unusedFilters")}: {rules.unusedFilters.map((f) => (
+              <span className="ov-tok" key={f.id}><code>{f.id}</code>{f.name && <span className="ov-tok-name">{f.name}</span>}</span>))}</p>
           )}
-          <button className="ov-jump" onClick={() => onGoto("filters")}>{tr("ov.editFilters")}</button>
-        </section>
-      )}
-
-      {info.chains.length > 0 && (
-        <section className="ov-section">
-          <h3 className="ov-h3">{tr("ov.chains")} <span className="ov-count">{info.chains.length}</span></h3>
-          <div className="ov-chains">
-            {info.chains.map((c, i) => <ChainFlow key={i} chain={c} filterNames={info.filterNames} outputInfo={info.outputInfo}
-              filters={doc.filters} outputs={doc.outputs} portDescs={portDescs} hbTargets={hbTargets} deviceFilters={deviceFilters} t={tr} />)}
-          </div>
           <button className="ov-jump" onClick={() => onGoto("chain")}>{tr("ov.editChains")}</button>
+          <button className="ov-jump" onClick={() => onGoto("filters")}>{tr("ov.editFilters")}</button>
         </section>
       )}
 
@@ -8543,236 +8601,6 @@ function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPo
   );
 }
 
-const ChainFlow = React.memo(function ChainFlow({ chain, filterNames = {}, outputInfo = {}, filters = [], outputs = [], portDescs = {}, hbTargets, deviceFilters, t }) {
-  const tr = t || ((k) => ({ "flow.in": "traffic in", "flow.match": "match", "flow.nomatch": "no match", "flow.forward": "forward", "flow.loadBalance": "load balance", "flow.duplicate": "duplicate", "flow.all": "matches all", "flow.any": "matches any" }[k] || k));
-  const flow = chain.flow || { root: null, terminal: null };
-  const root = flow.root;
-  const terminal = flow.terminal;
-
-  /* The ingress box was a fixed 62px whatever went in it, so a chain taking six
-     ports -- "P2,P3,P4,P5,P6,P7" -- wrote its label straight across both edges
-     of its own box and into the arrows leaving it. It sizes to the text now (12px
-     monospace, ~7.2px a character), and a list too long for even that is cut and
-     left to the hover. */
-  const ingressFull = String(chain.ingress ?? "");
-  const ingressLbl = fitNodeText(ingressFull, 24);
-  const testW = 200, outW = 78, colGap = 76, rowH = 76;
-  const ingressW = Math.max(62, Math.round(ingressLbl.length * 7.2) + 16);
-  const inX = 30;
-  const colX = (depth) => inX + ingressW + colGap + depth * (testW + colGap);
-
-  // assign each test node a row (traversal order) and a depth (how many tests deep
-  // it sits). Depth drives the x column, so match/notmatch fan out to the RIGHT and
-  // never tangle in a single column.
-  const nodes = [];               // { node, depth, row }
-  let rowCounter = 0;
-  (function place(n, depth) {
-    const row = rowCounter++;
-    nodes.push({ node: n, depth, row });
-    ["match", "notmatch"].forEach((side) => { const s = n[side]; if (s.kind === "test") place(s.node, depth + 1); });
-  })(root || { match: { kind: "default" }, notmatch: { kind: "default" }, _empty: true }, 0);
-  const realNodes = root ? nodes : [];
-  const maxDepth = realNodes.reduce((m, x) => Math.max(m, x.depth), 0);
-  const rowY = (row) => 44 + row * rowH;
-  const nodeById = {};
-  realNodes.forEach((x) => { nodeById[x.node.id] = x; });
-
-  /* Collect distinct destination ports (+drop) across every side, first-seen
-     order. destMeta keeps how each one is reached: for a bare port the hover is
-     the only place that can say "load balance · 5thash", which the picture
-     otherwise never shows. */
-  const destOrder = [];
-  const destMeta = {};
-  const noteDest = (d) => {
-    if (!destOrder.includes(d)) destOrder.push(d);
-    return destMeta[d] || (destMeta[d] = { modes: [], lb: [] });
-  };
-  const addPorts = (side) => {
-    if (side.kind === "ports") {
-      const ps = side.ports.split(",").map((s) => s.trim()).filter(Boolean);
-      const mode = ps.length > 1 ? (side.mode === "loadBalance" ? "loadBalance" : "duplicate") : "forward";
-      ps.forEach((p) => {
-        const m = noteDest(p);
-        if (!m.modes.includes(mode)) m.modes.push(mode);
-        if (mode === "loadBalance" && side.lb && !m.lb.includes(side.lb)) m.lb.push(side.lb);
-      });
-    }
-    if (side.kind === "drop") noteDest("drop");
-  };
-  realNodes.forEach((x) => { addPorts(x.node.match); addPorts(x.node.notmatch); });
-  if (!root && terminal) addPorts(terminal);
-
-  const outX = colX(maxDepth + 1);
-  const rowCount = Math.max(realNodes.length, 1);
-  const destCount = Math.max(destOrder.length, 1);
-  /* A destination that resolves to an output carries a second line (its port and
-     name), which needs a wider -- and taller -- box than a bare "P1" does. Both
-     are settled before the boxes are placed, because the height is what decides
-     how far apart they have to sit. */
-  const destSub = Object.fromEntries(destOrder.map((d) => {
-    const oi = outputInfo[d];
-    const sub = oi ? [oi.port, oi.name].filter(Boolean).join(" · ") : "";
-    return [d, sub.length > 24 ? sub.slice(0, 23) + "…" : sub];
-  }));
-  const anySub = destOrder.some((d) => destSub[d]);
-  const outWEff = anySub ? 160 : outW;
-  const destH = anySub ? 42 : 30;
-  const pitch = destPitch(rowCount, destCount, destH, rowH);
-  const destY = {};
-  destOrder.forEach((d, i) => { destY[d] = 44 + i * pitch + (destCount < rowCount ? rowH / 2 : 0); });
-  const destSpan = (destCount - 1) * pitch;
-  const height = Math.max(rowY(rowCount - 1) + 50, 44 + destSpan + destH / 2 + 20, 110);
-  const width = outX + outWEff + 40;
-
-  /* With no test column to line up against, the ingress sits level with the
-     middle of the fan instead of at the top of it. */
-  const rootMidY = root ? rowY(nodeById[root.id].row) : 44 + destSpan / 2;
-
-  // the same hover the Chains canvas and the simulator offer
-  const { tip, show, hide } = useNodeTip();
-  /* How traffic reaches a destination, for the hover. The edge carries a
-     "load balance" label once per side; the hash it balances on is written
-     nowhere in the picture at all. */
-  const destKindText = (d) => {
-    if (d === "drop") return tr("sim.dropped");   // discarded, not "leaves by"
-    const m = destMeta[d];
-    if (!m || !m.modes.length) return tr("ch.tipEgress");
-    const names = { loadBalance: "flow.loadBalance", duplicate: "flow.duplicate", forward: "flow.forward" };
-    return m.modes.map((k) => tr(names[k])).concat(m.lb).join(" · ");
-  };
-  /* A bare port resolved to no output, so the tip had nothing to say and never
-     opened -- on a chain whose every destination is a plain port, hovering the
-     output column did nothing. plainPortRuns gives the port and whatever the
-     operator named it, the way the Chains canvas already does, with
-     consecutive ports sharing a description merged into one row. */
-  const showTip = (ev, { fids, op, dest, ingress }) => {
-    const outs = dest ? outDestinations(dest, outputs, tr) : [];
-    const ports = ingress ? plainPortRuns(ingressFull, portDescs)
-      : dest && !outs.length ? plainPortRuns(dest, portDescs) : [];
-    show(ev, {
-      rows: fids ? branchConditions(fids, filters, tr, hbTargets, deviceFilters) : [],
-      outs, ports,
-      kind: ingress ? tr("ch.tipIngress") : ports.length ? destKindText(dest) : "",
-      op: op === "and" ? tr("crit.and") : tr("crit.or"),
-    });
-  };
-
-  // an arrow from (x1,y1) to (x2,y2) with a label of the given kind at the target.
-  const arrow = (x1, y1, x2, y2, kind, key, labelText) => {
-    const mx = (x1 + x2) / 2;
-    return (
-      <g key={key}>
-        <path d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`} className={"ovf-edge " + kind}
-          markerEnd={`url(#ovfAr${kind === "match" ? "M" : kind === "notmatch" ? "N" : ""})`} />
-        {labelText && <text x={x2 - 8} y={y2 - 6} textAnchor="end" className={"ovf-lbl " + kind}>{labelText}</text>}
-      </g>
-    );
-  };
-
-  // draw one side (match or notmatch) of a test node.
-  const drawSide = (nx, side, kind) => {
-    const from = nx.node;
-    const x1 = colX(nx.depth) + testW, y1 = rowY(nx.row) + (kind === "match" ? -8 : 8);
-    const label = kind === "match" ? tr("flow.match") : tr("flow.nomatch");
-    const s = from[kind === "match" ? "match" : "notmatch"];
-    if (s.kind === "default") return null;                       // unspecified → draw nothing
-    if (s.kind === "test") {
-      // continuation to another test in the next column to the right.
-      const child = nodeById[s.node.id];
-      return arrow(x1, y1, colX(child.depth), rowY(child.row), kind, kind + from.id, label);
-    }
-    if (s.kind === "drop") return arrow(x1, y1, outX, destY["drop"], kind, kind + from.id, label);
-    if (s.kind === "ports") {
-      const ports = s.ports.split(",").map((p) => p.trim()).filter(Boolean);
-      const multi = ports.length > 1;
-      const typeLabel = multi ? (s.mode === "loadBalance" ? tr("flow.loadBalance") : tr("flow.duplicate")) : null;
-      return (
-        <g key={kind + from.id}>
-          {ports.map((p, k) => arrow(x1, y1, outX, destY[p], kind, kind + from.id + k, k === 0 ? label : null))}
-          {typeLabel && <text x={(x1 + outX) / 2} y={y1 - 6} textAnchor="middle" className="ovf-type">{typeLabel}</text>}
-        </g>
-      );
-    }
-    return null;
-  };
-
-  return (
-    <div className="ov-chain" onMouseLeave={hide}>
-      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} className="ov-flow"
-          role="img" aria-label={`${tr("ov.chains")} ${chain.ingress}`}>
-        {/* ingress -- hovering it names the ports in full, truncated label or not */}
-        <g className="ovf-node" onMouseEnter={(ev) => showTip(ev, { ingress: true })} onMouseLeave={hide}>
-          <rect x={inX} y={rootMidY - 16} width={ingressW} height="32" rx="7" className="ovf-in" />
-          <text x={inX + ingressW / 2} y={rootMidY + 5} className="ovf-in-lbl">{ingressLbl}</text>
-        </g>
-
-        {/* pure forward chain (no tests): ingress → output(s) */}
-        {!root && terminal && (() => {
-          const ports = terminal.kind === "ports" ? terminal.ports.split(",").map((p) => p.trim()).filter(Boolean) : terminal.kind === "drop" ? ["drop"] : [];
-          const multi = ports.length > 1;
-          const typeLabel = multi ? (terminal.mode === "loadBalance" ? tr("flow.loadBalance") : tr("flow.duplicate")) : null;
-          const mx = (inX + ingressW + outX) / 2;
-          return <g>{ports.map((p, k) => <path key={k} d={`M ${inX + ingressW} ${rootMidY} C ${mx} ${rootMidY}, ${mx} ${destY[p]}, ${outX} ${destY[p]}`} className="ovf-edge flow" markerEnd="url(#ovfAr)" />)}<text x={mx} y={rootMidY - 8} className="ovf-lbl flow" textAnchor="middle">{typeLabel || tr("flow.forward")}</text></g>;
-        })()}
-
-        {/* ingress → root test */}
-        {root && arrow(inX + ingressW, rootMidY, colX(0), rowY(nodeById[root.id].row), "flow", "in", tr("flow.in"))}
-
-        {/* output port nodes (each drawn once) */}
-        {destOrder.map((d) => {
-          /* "O2" is a reference; what matters to a reader is the port it lands
-             on and what the output was called. A plain port destination has
-             neither, and stays a single line. */
-          const subText = destSub[d];
-          const h = subText ? 42 : 30;
-          return (
-            <g key={"d" + d} className="ovf-node"
-              onMouseEnter={(ev) => showTip(ev, { dest: d })}
-              onMouseLeave={hide}>
-              <rect x={outX} y={destY[d] - h / 2} width={outWEff} height={h} rx="7"
-                className={d === "drop" ? "ovf-out drop" : "ovf-out"} />
-              <text x={outX + outWEff / 2} y={destY[d] + (subText ? -2 : 5)}
-                className={"ovf-out-lbl" + (d === "drop" ? " drop" : "")}>{d}</text>
-              {subText && <text x={outX + outWEff / 2} y={destY[d] + 12} className="ovf-out-sub">{subText}</text>}
-            </g>
-          );
-        })}
-
-        {/* test nodes + their two sides */}
-        {realNodes.map((nx) => {
-          const x = colX(nx.depth), y = rowY(nx.row);
-          const nameOnly = namesOnly(nx.node.test, filterNames);
-          const shortName = nameOnly.length > 26 ? nameOnly.slice(0, 25) + "…" : nameOnly;
-          return (
-            <g key={nx.node.id}>
-              {drawSide(nx, "match", "match")}
-              {drawSide(nx, "notmatch", "notmatch")}
-              <g className="ovf-node"
-                onMouseEnter={(ev) => showTip(ev, { fids: nx.node.test, op: nx.node.op })}
-                onMouseLeave={hide}>
-              <rect x={x} y={y - 18} width={testW} height="36" rx="7" className="ovf-test" />
-              {/* How the filters combine is only worth saying when there is
-                  more than one of them. The device writes <fid type="and"> on
-                  single-filter branches too (.157 has three), and "F5 (all)"
-                  reads as though something were being combined. */}
-              <text x={x + testW / 2} y={shortName ? y - 2 : y + 4} className="ovf-test-id">{nx.node.test}{
-                toks(nx.node.test) > 1 ? ` (${tr(nx.node.op === "and" ? "flow.all" : "flow.any")})` : ""}</text>
-              {shortName && <text x={x + testW / 2} y={y + 12} className="ovf-test-name">{shortName}</text>}
-              </g>
-            </g>
-          );
-        })}
-        <defs>
-          <marker id="ovfAr" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L5,3 L0,6 Z" className="ovf-ar flow" /></marker>
-          <marker id="ovfArM" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L5,3 L0,6 Z" className="ovf-ar match" /></marker>
-          <marker id="ovfArN" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L5,3 L0,6 Z" className="ovf-ar notmatch" /></marker>
-        </defs>
-      </svg>
-      <NodeTip tip={tip} />
-    </div>
-  );
-});
-// count comma-separated fid tokens (for "any"/"all" hint)
 /* ============================================================
    Templates tab
    ============================================================ */

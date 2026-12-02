@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.329.0";
+export const STUDIO_VERSION = "2.330.0";
 
 export const I18N = {
   en: {
@@ -811,6 +811,20 @@ export const I18N = {
     "ov.filters": "Filters", "ov.chains": "Chains",
     "ov.noCondition": "(no condition)",
     "ov.editFilters": "edit filters →", "ov.editChains": "edit chains →",
+    // the rules table (the filters and chains read as an ACL)
+    "ov.rules": "Rules", "ov.unit.rules": "rules",
+    "ov.rulesNote": "What the device does with a packet that comes in on each port: read top to bottom, the first row that matches decides. A row's actions are everything it sends to; a row with no action means the packet is not forwarded. Hover a filter for its conditions.",
+    "ov.ingress": "in on", "ov.chainsOn": "{n} chains, all evaluated", "ov.chainsOnTip": "Several chains take this port: every one of them runs, so their rows can fire together.",
+    "ov.pre": "at ingress", "ov.preTip": "Done to every packet of this port before any rule sees it.", "ov.preVlan": "add VLAN {v}",
+    "ov.col.cond": "Conditions", "ov.col.act": "Action", "ov.col.note": "Note",
+    "ov.rest": "anything else", "ov.actDrop": "drop", "ov.actNone": "not forwarded", "ov.actNoneTip": "Nothing is sent anywhere: the packet is dropped by default.",
+    "ov.deviceList": "a list the device holds", "ov.emptyList": "a list, empty now (matches nothing)", "ov.emptyAny": "no conditions (matches everything)",
+    "ov.tag.state": "state", "ov.tag.stateTip": "A condition about the device (a link, a heartbeat), not about the packet: the same answer for every packet at a given moment.",
+    "ov.tag.session": "session", "ov.tag.sessionTip": "Decided on a flow's first packet; the rest of the flow follows it.",
+    "ov.tag.list": "list", "ov.tag.listTip": "A list kept outside this configuration (a run1.xml, a live table).",
+    "ov.tag.missing": "undefined",
+    "ov.tag.unreachable": "unreachable", "ov.tag.unreachableTip": "No state of the device reaches this row: the conditions it would need were all taken by the rows above it.",
+    "ov.unusedFilters": "Filters no chain uses",
     "ov.showAll": "show all", "ov.showLess": "show less", "ov.more": "more",
     "ov.model": "Model", "ov.serial": "Serial number", "ov.version": "Version",
     "ov.copyright": "Copyright © 2000-2026 PacketX Technology Co., LTD. All rights reserved",
@@ -2003,6 +2017,20 @@ export const I18N = {
     "ov.filters": "篩選器", "ov.chains": "鏈結",
     "ov.noCondition": "(無條件)",
     "ov.editFilters": "編輯篩選器 →", "ov.editChains": "編輯鏈結 →",
+    // the rules table (the filters and chains read as an ACL)
+    "ov.rules": "規則表", "ov.unit.rules": "列",
+    "ov.rulesNote": "每個埠進來的封包會怎麼處理:由上往下讀,第一列命中生效。動作欄是這一列會送往的所有地方;沒有動作表示不轉送。滑鼠停在篩選器上可看它的條件。",
+    "ov.ingress": "入口", "ov.chainsOn": "{n} 條鏈結同時評估", "ov.chainsOnTip": "這個埠有多條鏈結,每一條都會跑,所以它們的列可能同時命中。",
+    "ov.pre": "入口前處理", "ov.preTip": "這個埠的每個封包在任何規則之前先做的事。", "ov.preVlan": "加 VLAN {v}",
+    "ov.col.cond": "條件", "ov.col.act": "動作", "ov.col.note": "說明",
+    "ov.rest": "其餘封包", "ov.actDrop": "丟棄", "ov.actNone": "不轉送", "ov.actNoneTip": "沒有送往任何地方:封包預設丟棄。",
+    "ov.deviceList": "裝置上的清單", "ov.emptyList": "清單,目前是空的(不比對任何封包)", "ov.emptyAny": "無條件(比對所有封包)",
+    "ov.tag.state": "狀態", "ov.tag.stateTip": "這是裝置的狀態(連線、heartbeat),不是封包欄位:同一時刻對每個封包的答案都一樣。",
+    "ov.tag.session": "依連線", "ov.tag.sessionTip": "由連線的第一個封包決定,之後整條連線跟著走。",
+    "ov.tag.list": "清單", "ov.tag.listTip": "放在這份設定之外的清單(run1.xml 之類的檔案、即時表)。",
+    "ov.tag.missing": "未定義",
+    "ov.tag.unreachable": "不可達", "ov.tag.unreachableTip": "裝置的任何狀態都走不到這一列:它需要的條件都已被上面的列接走。",
+    "ov.unusedFilters": "沒有鏈結使用的篩選器",
     "ov.showAll": "顯示全部", "ov.showLess": "收合", "ov.more": "筆",
     "ov.model": "型號", "ov.serial": "序號", "ov.version": "版本",
     "ov.copyright": "版權所有 © 2000-2026 瑞擎數位股份有限公司",
