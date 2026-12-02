@@ -1282,7 +1282,7 @@ export default function GrismStudio() {
         {tab === "overview" && (
           <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFilters} portDescs={portDescs}
             onOpenTemplates={() => setShowTemplates(true)}
-            onGoto={goTab} />
+            onGoto={goTab} onGotoScope={gotoScope} />
         )}
         {tab === "status" && (
           <SystemStatusTab loggedIn={!!login.who} t={t} alerts={alerts} canAck={privAtLeast(login.priv, PRIV.OPERATOR)} onAck={ackAlert} />
@@ -1383,7 +1383,13 @@ export default function GrismStudio() {
    filters in parentheses with its and/or), what fires, and the step's own alt
    text as the note. A row no state can reach is dimmed and says so. Tables
    past the fourth start folded, a header line each. */
-function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
+function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
+  /* Links into the editor (2.334.0; the user: 每個入口能有連結能連到該鏈結 條件裡面的
+     filter也能直接連結到篩選器): the ingress opens its chain on the chains tab, a
+     filter chip its filter, an output its output -- gotoScope's "chain:<cid>",
+     "F<id>", "O<id>". A filter the document does not hold (a list kept on the
+     device, an undefined id) has nothing to open and stays a plain chip. */
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
   /* The chip shows the filter's name; one without a name shows its conditions,
      cut short (the hover has them whole), and an empty one a word for what it
      does, since "no conditions" reads as a mistake where it is a list. */
@@ -1396,15 +1402,24 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
       {s.toks.map((x, i) => (
         <React.Fragment key={x.id + i}>
           {i > 0 && <span className="ov-op">{tr(s.op === "and" ? "crit.and" : "crit.or")}</span>}
-          <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
-            {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
-          </span>
+          {goto && !x.missing && !x.device ? (
+            <button type="button" className="ov-tok link" title={(x.cond || tokName(x)) + "\n" + tr("ov.gotoFilter").replace("{f}", x.id)} onClick={stop(() => goto(x.id))}>
+              {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
+            </button>
+          ) : (
+            <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
+              {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
+            </span>
+          )}
         </React.Fragment>))}
       {s.toks.length > 1 && ")"}
     </span>);
   const portTip = (p) => portDescs[p] ? `${p} · ${portDescs[p]}` : p;
   const Act = ({ a }) => a.kind === "drop" ? <span className="ov-act drop">{tr("ov.actDrop")}</span>
-    : a.kind === "out" ? <span className="ov-act out" title={`${a.id}${a.name ? " · " + a.name : ""}`}>→ <b title={portTip(a.port)}>{a.port}</b>{a.name && <span className="ov-act-name">{a.name}</span>}{a.mods.map((m, i) => <span className="ov-mod" key={i}>{m}</span>)}</span>
+    : a.kind === "out" ? <span className="ov-act out" title={`${a.id}${a.name ? " · " + a.name : ""}`}>
+        {goto ? <button type="button" className="ov-link" title={`${a.id}${a.name ? " · " + a.name : ""}\n${tr("ov.gotoOutput").replace("{o}", a.id)}`} onClick={stop(() => goto(a.id))}>→ <b title={portTip(a.port)}>{a.port}</b></button>
+          : <>→ <b title={portTip(a.port)}>{a.port}</b></>}
+        {a.name && <span className="ov-act-name">{a.name}</span>}{a.mods.map((m, i) => <span className="ov-mod" key={i}>{m}</span>)}</span>
     : <span className="ov-act"><span className="ov-act-mode">{a.mode === "loadBalance" ? `${tr("flow.loadBalance")}${a.lb ? " · " + a.lb : ""}` : a.mode === "duplicate" ? tr("flow.duplicate") : ""}</span> → {a.ports.map((p, i) => <b key={p + i} title={portTip(p)}>{p}{i < a.ports.length - 1 ? ", " : ""}</b>)}</span>;
   /* the note cell's hover says where this row's note came from (the user:
      滑鼠一到說明那邊顯示這個欄位來源); the header's hover, how the column is filled */
@@ -1418,15 +1433,17 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
   const tagTip = { state: "ov.tag.stateTip", session: "ov.tag.sessionTip", list: "ov.tag.listTip", missing: "ch.tipMissing", unreachable: "ov.tag.unreachableTip" };
   return (
     <div className={"ov-rules" + (open ? "" : " folded")}>
-      <button className="ov-rules-head" onClick={onToggle} aria-expanded={open}>
-        <span className="ov-rules-caret">{open ? "▾" : "▸"}</span>
-        <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>
+      <div className="ov-rules-head" onClick={onToggle}>
+        <button type="button" className="ov-rules-caret" aria-expanded={open} aria-label={tr(open ? "ov.showLess" : "ov.showAll")} onClick={stop(onToggle)}>{open ? "▾" : "▸"}</button>
+        {goto && g.cids.length ? (
+          <button type="button" className="ov-link ov-rules-in" title={tr("ov.gotoChain")} onClick={stop(() => goto("chain:" + g.cids[0]))}>{tr("ov.ingress")} <b>{g.ingress}</b></button>
+        ) : <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>}
         {g.desc && <span className="ov-rules-desc" title={g.desc}>{g.desc}</span>}
         {g.chains > 1 && <span className="ov-count" title={tr("ov.chainsOnTip")}>{tr("ov.chainsOn").replace("{n}", String(g.chains))}</span>}
         <span className="ov-count">{g.rows.length} {tr("ov.unit.rules")}</span>
         {g.pre.length > 0 && <span className="ov-rules-pre" title={tr("ov.preTip")}>{tr("ov.pre")}: {g.pre.map((p, i) => (
           <span key={i} className="ov-mod">{g.ports.length > 1 ? p.port + " " : ""}{p.k === "Q" || p.k === "QinQ" ? tr("ov.preVlan").replace("{v}", p.val) : `${p.label} ${p.val}`.trim()}</span>))}</span>}
-      </button>
+      </div>
       {open && (
         <table className="ov-rules-table">
           <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th>{tr("ov.col.act")}</th><th className="has-tip" title={tr("ov.noteSrcTip")}>{tr("ov.col.note")}</th></tr></thead>
@@ -1438,7 +1455,8 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
                   {r.conds.length === 0 ? <span className="ov-rest">{tr("ov.rest")}</span>
                     : r.conds.map((s, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op and">{tr("crit.and")}</span>}<Step s={s} /></React.Fragment>)}
                   {r.tags.map((tg) => <span key={tg} className={"ov-tag " + tg} title={tr(tagTip[tg])}>{tr(tagLabel[tg])}</span>)}
-                  {g.chains > 1 && <span className="ov-tag chain">chain {r.chain}</span>}
+                  {g.chains > 1 && (goto ? <button type="button" className="ov-tag chain link" title={tr("ov.gotoChain")} onClick={stop(() => goto("chain:" + r.cid))}>chain {r.chain}</button>
+                    : <span className="ov-tag chain">chain {r.chain}</span>)}
                 </td>
                 <td className="act">{r.acts.length === 0 ? <span className="ov-act none" title={tr("ov.actNoneTip")}>{tr("ov.actNone")}</span>
                   : r.acts.map((a, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op">+</span>}<Act a={a} /></React.Fragment>)}</td>
@@ -1450,7 +1468,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
     </div>);
 }
 
-function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {} }) {
+function OverviewTab({ doc, docSource, templateName, onGoto, onGotoScope, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {} }) {
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
   const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
@@ -1559,15 +1577,13 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
           <p className="ov-rules-note">{tr("ov.rulesNote")}</p>
           {/* every table open until the reader folds one (2.331.0; the user: 登入後全部展開應該沒關係) */}
           {rules.groups.map((g) => (
-            <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs}
+            <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs} goto={onGotoScope}
               open={openTables[g.ingress] ?? true} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? true) }))} />
           ))}
           {rules.unusedFilters.length > 0 && (
             <p className="ov-rules-unused">{tr("ov.unusedFilters")}: {rules.unusedFilters.map((f) => (
-              <span className="ov-tok" key={f.id}><code>{f.id}</code>{f.name && <span className="ov-tok-name">{f.name}</span>}</span>))}</p>
+              <button type="button" className="ov-tok link" key={f.id} title={tr("ov.gotoFilter").replace("{f}", f.id)} onClick={() => onGotoScope(f.id)}><code>{f.id}</code>{f.name && <span className="ov-tok-name">{f.name}</span>}</button>))}</p>
           )}
-          <button className="ov-jump" onClick={() => onGoto("chain")}>{tr("ov.editChains")}</button>
-          <button className="ov-jump" onClick={() => onGoto("filters")}>{tr("ov.editFilters")}</button>
         </section>
       )}
 

@@ -6018,6 +6018,8 @@ group("rules table (docRules)");
   const p2 = r.groups[1].rows;
   check("a plain forward is one row; a two-port out is a duplicate", p2.length === 3 && p2[2].acts[0].kind === "ports" && p2[2].acts[0].mode === "duplicate" && p2[2].acts[0].ports.join() === "P3,P4" && p2[2].chain === 3);
   check("filters no chain names are listed", r.unusedFilters.length === 1 && r.unusedFilters[0].id === "F100");
+  check("each table and row knows its chain's cid, what the links open", r.groups[0].cids.length === 1 && r.groups[0].cids[0] === d.chains[0].cid &&
+    r.groups[1].cids.length === 2 && p2[0].cid === d.chains[1].cid && p2[2].cid === d.chains[2].cid);
 
   // the user's UG<->CS / PA sandwich (2026-12-02): a 10-deep notmatch ladder over four heartbeats,
   // lists kept in other files, a VLAN put on at ingress, load balance by dip

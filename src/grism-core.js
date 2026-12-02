@@ -796,12 +796,13 @@ export function docRules(doc, ctx = {}) {
   (doc?.chains ?? []).forEach((c, i) => {
     const ingress = String(c.ports || "P0").split(",").map((s) => s.trim()).filter(Boolean).join(", ");
     let g = groups.find((x) => x.ingress === ingress);
-    if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, pre: [], rows: [], desc: "" }; groups.push(g); }
+    if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, cids: [], pre: [], rows: [], desc: "" }; groups.push(g); }
     g.chains++;
+    g.cids.push(c.cid);   // what a link from the table opens in the chains tab
     // the comment above the <chain> ("packets from V101 (Left UG_1)") names the table
     const desc = String(c._comment || "").trim();
     if (desc && !g.desc.includes(desc)) g.desc = g.desc ? g.desc + " / " + desc : desc;
-    chainRules(c, { ...ctx, filters, outputs }).forEach((r) => g.rows.push({ ...r, chain: i + 1 }));
+    chainRules(c, { ...ctx, filters, outputs }).forEach((r) => g.rows.push({ ...r, chain: i + 1, cid: c.cid }));
   });
   groups.forEach((g) => {
     g.rows.forEach((r, i) => { r.n = i + 1; });
