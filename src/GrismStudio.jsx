@@ -10502,7 +10502,7 @@ function ChainTab({ doc, definedIds, outputIds, setChainTreeFor, setDoc, activeC
               {bad && !todo && <text x={x + NODE_W - 13} y={y + 16} className="n-warn">!</text>}
               {n.t === "in" && <><text x={c.x} y={c.y - 5} className="n-kind">{tr("ch.capIngress")}</text><text x={c.x} y={c.y + 12} className="n-main"><title>{n.ports}</title>{fitNodeText(n.ports, NODE_CHARS)}</text></>}
 
-              {n.t === "branch" && (() => { const full = branchAlt(n.fids, n.fidOp); return <><text x={c.x} y={c.y - 5} className={full ? "n-alt" : "n-kind"}>{full && <title>{full}</title>}{capAlt(full) || tr("ch.capFilter")}</text>{todo
+              {n.t === "branch" && (() => { const full = String(n.fidAlt || "").trim() || branchAlt(n.fids, n.fidOp); return <><text x={c.x} y={c.y - 5} className={full ? "n-alt" : "n-kind"}>{full && <title>{full}</title>}{capAlt(full) || tr("ch.capFilter")}</text>{todo
                 ? <text x={c.x} y={c.y + 11} className="n-todo">{tr("ch.pickFilter")}</text>
                 : <text x={c.x} y={c.y + 12} className="n-main"><title>{n.fids}</title>{fitNodeText(n.fids, NODE_CHARS)}</text>}</>; })()}
               {n.t === "out" && <><text x={c.x} y={c.y - 5} className="n-kind">{drop ? tr("ch.capDiscard") : (n.mode === "loadBalance" ? tr("ch.capBalance") : tr("ch.capOutput"))}</text>{todo
@@ -10566,6 +10566,17 @@ function ChainTab({ doc, definedIds, outputIds, setChainTreeFor, setDoc, activeC
             {sel && isUnset(sel) && <><p className="insp-note">{tr("ch.unsetNote")}</p>
               <button className="primary" onClick={() => restoreSide(sel.id)}>{tr("ch.routeExplicitly")}</button></>}
             {sel && sel.t === "branch" && <>
+              {/* This step's own note, the <fid>'s alt (2.335.0; the user: 目前<fid>沒有
+                  地方可以填寫alt 是否建議放在鏈結裡面的篩選卡片裡面 -> 開始做): the same
+                  filter means different things in different chains, so the note
+                  belongs to the step, not the filter. The canvas node and the
+                  Overview's rules table show it. */}
+              <div className="filter-meta step-note">
+                <label className="ml" title={tr("ch.stepNoteTip")}><span>{tr("ch.stepNote")}</span>
+                  <input value={sel.fidAlt || ""} placeholder={tr("ch.stepNotePh")} maxLength={120}
+                    onChange={(e) => { const v = e.target.value; mutate(sel.id, (n) => ({ ...n, fidAlt: v })); }} />
+                </label>
+              </div>
               {/* No free-text fids: every value it could hold is a filter that is
                   either defined or a reference to nothing, and "!" is a control,
                   not something to spell. The chosen value reads off the picker. */}

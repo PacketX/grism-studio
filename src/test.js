@@ -6020,6 +6020,16 @@ group("rules table (docRules)");
   check("filters no chain names are listed", r.unusedFilters.length === 1 && r.unusedFilters[0].id === "F100");
   check("each table and row knows its chain's cid, what the links open", r.groups[0].cids.length === 1 && r.groups[0].cids[0] === d.chains[0].cid &&
     r.groups[1].cids.length === 2 && p2[0].cid === d.chains[1].cid && p2[2].cid === d.chains[2].cid);
+  // the step's note typed in the chain editor is the <fid>'s alt: it round-trips and the table shows it
+  {
+    const d2 = JSON.parse(JSON.stringify(d));
+    d2.chains[1].tree.fidAlt = "link up on P1";
+    const xml2 = C.serializeRun(d2);
+    check("a step's note is written as the fid's alt", /<fid alt="link up on P1">!F10<\/fid>/.test(xml2));
+    const back = C.docRules(C.normalizeDoc(C.parseRun(xml2).doc), { t: en }).groups[1].rows[0];
+    check("and read back as the row's note", back.note === "link up on P1" && back.noteSrc?.kind === "alt");
+    check("the i18n keys of the step note field exist in both languages", ["ch.stepNote", "ch.stepNotePh", "ch.stepNoteTip"].every((k) => I18N.en[k] && I18N["zh-TW"][k]));
+  }
 
   // the user's UG<->CS / PA sandwich (2026-12-02): a 10-deep notmatch ladder over four heartbeats,
   // lists kept in other files, a VLAN put on at ingress, load balance by dip

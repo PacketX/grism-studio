@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.334.0";
+export const STUDIO_VERSION = "2.335.0";
 
 export const I18N = {
   en: {
@@ -1129,6 +1129,8 @@ export const I18N = {
     "ch.unsetNote": "No branch here — device default applies. No <next> is written.",
     "ch.filters": "Filter(s)", "ch.combine": "Combine",
     "ch.definedFilters": "defined filters", "ch.noFiltersDefined": "No filters defined yet.",
+    "ch.stepNote": "Note (alt)", "ch.stepNotePh": "optional, e.g. tunnel traffic",
+    "ch.stepNoteTip": "This step's own note, saved as the <fid>'s alt attribute. The same filter can mean different things in different chains, so the note belongs to the step here, not to the filter. It is shown on the node and in the Overview's rules table.",
     "ch.fidEdit": "Details", "ch.fidEditTip": "Open this filter's editor here -- the same card as on the Filters page; a change is a change to the filter itself",
     "ch.fidEditTitle": "Filter F{id}", "ch.fidEditNote": "This is the document's filter: what you change here is what the Filters page shows, and what the chain tests.",
     "ch.oidEditTitle": "Output O{id}", "ch.oidEditNote": "This is the document's output: what you change here is what the Outputs page shows, and where the chain sends.",
@@ -2338,6 +2340,8 @@ export const I18N = {
     "ch.unsetNote": "此處沒有分支 — 套用裝置預設。不會寫出 <next>。",
     "ch.filters": "篩選器", "ch.combine": "組合方式",
     "ch.definedFilters": "已定義的篩選器", "ch.noFiltersDefined": "尚未定義任何篩選器。",
+    "ch.stepNote": "說明(alt)", "ch.stepNotePh": "選填,例如:隧道流量",
+    "ch.stepNoteTip": "這一步自己的說明,存成 <fid> 的 alt 屬性。同一個篩選器在不同鏈結裡意思可能不同,所以說明放在這一步,不放在篩選器上。節點上和首頁的規則表都會顯示它。",
     "ch.fidEdit": "內容", "ch.fidEditTip": "在這裡打開這個篩選器的編輯卡片,與「篩選器」頁右側的是同一張;改了就是改篩選器本身",
     "ch.fidEditTitle": "篩選器 F{id}", "ch.fidEditNote": "這就是這份設定裡的篩選器:在這裡改的,「篩選器」頁看到的和鏈結實際比對的都會跟著變。",
     "ch.oidEditTitle": "輸出 O{id}", "ch.oidEditNote": "這就是這份設定裡的輸出:在這裡改的,「輸出」頁看到的和鏈結實際送往的都會跟著變。",
