@@ -1100,6 +1100,7 @@ function BackupsView({ t, call }) {
   const [del, setDel] = useState(null);
   const [restore, setRestore] = useState(null);
   const [restarting, setRestarting] = useState(false);
+  const [withHost, setWithHost] = useState(true);   // the manager itself is one of the things "back up now" backs up
   const [hostBusy, setHostBusy] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -1120,9 +1121,17 @@ function BackupsView({ t, call }) {
   const backupNow = async () => {
     setErr("");
     try {
-      const all = chosen.size === nodes.length;
-      const r = await call("/api/v1/backups/jobs", { method: "POST", body: { nodes: all ? [] : [...chosen] } });
-      setJob(r.id);
+      if (withHost) {                                   // the manager itself first (synchronous: a few seconds, the plugins' databases included)
+        setHostBusy("make");
+        try { await call("/api/v1/host-backups", { method: "POST" }); } finally { setHostBusy(""); }
+      }
+      if (chosen.size) {
+        const all = chosen.size === nodes.length;
+        const r = await call("/api/v1/backups/jobs", { method: "POST", body: { nodes: all ? [] : [...chosen] } });
+        setJob(r.id);
+      } else {
+        await load();
+      }
     } catch (e) { setErr(e.message); }
   };
   const saveSched = async () => {
@@ -1136,11 +1145,6 @@ function BackupsView({ t, call }) {
     } catch (e) { setErr(e.message); }
   };
   const shown = (rows || []).filter((b) => !only || String(b.node_id) === only);
-  const hostNow = async () => {
-    setErr(""); setHostBusy("make");
-    try { await call("/api/v1/host-backups", { method: "POST" }); await load(); }
-    catch (e) { setErr(e.message); } finally { setHostBusy(""); }
-  };
   const hostUpload = async (file) => {
     if (!file) return;
     setErr(""); setHostBusy("upload");
@@ -1172,12 +1176,20 @@ function BackupsView({ t, call }) {
           <h3 className="sys-card-title">{t("bk.now")}</h3>
           <p className="set-hint">{t("bk.nowLead")}</p>
           <div className="mgr-checks">
+            <label className="mgr-check"><input type="checkbox" checked={withHost} onChange={(e) => setWithHost(e.target.checked)} /><b>{t("bk.hostName")}</b></label>
             {nodes.map((n) => (
               <label key={n.id} className="mgr-check"><input type="checkbox" checked={chosen.has(n.id)} onChange={() => toggle(n.id)} />{n.name}</label>
             ))}
           </div>
-          <button className="sys-refresh" disabled={!chosen.size || jobs.some((x) => x.state === "running")} onClick={backupNow}>
-            {t("bk.go").replace("{n}", chosen.size)}</button>
+          <p className="set-hint dim">{t("bk.hostLead")}</p>
+          <div className="mgr-buttons left">
+            <button className="sys-refresh" disabled={(!chosen.size && !withHost) || !!hostBusy || jobs.some((x) => x.state === "running")} onClick={backupNow}>
+              {hostBusy === "make" ? t("bk.hostMaking") : t("bk.go").replace("{n}", chosen.size + (withHost ? 1 : 0))}</button>
+            <label className="copy-btn mgr-filebtn">{hostBusy === "upload" ? t("bk.hostUploading") : t("bk.hostUpload")}
+              <input type="file" accept=".tgz,application/gzip" hidden disabled={!!hostBusy}
+                onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; hostUpload(f); }} /></label>
+          </div>
+          <p className="set-hint dim">{t("bk.hostHint")}</p>
         </div>
         <div className="sys-card">
           <h3 className="sys-card-title">{t("bk.daily")}</h3>
@@ -1194,17 +1206,6 @@ function BackupsView({ t, call }) {
               <button className="sys-refresh" onClick={saveSched}>{t("common.save")}</button>{msg && <span className="mgr-ok"> {msg}</span>}
             </>
           )}
-        </div>
-        <div className="sys-card">
-          <h3 className="sys-card-title">{t("bk.host")}</h3>
-          <p className="set-hint">{t("bk.hostLead")}</p>
-          <div className="mgr-buttons left">
-            <button className="sys-refresh" disabled={!!hostBusy} onClick={hostNow}>{hostBusy === "make" ? t("bk.hostMaking") : t("bk.hostNow")}</button>
-            <label className="copy-btn mgr-filebtn">{hostBusy === "upload" ? t("bk.hostUploading") : t("bk.hostUpload")}
-              <input type="file" accept=".tgz,application/gzip" hidden disabled={!!hostBusy}
-                onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; hostUpload(f); }} /></label>
-          </div>
-          <p className="set-hint dim">{t("bk.hostHint")}</p>
         </div>
       </div>
       <div className="sys-card">
