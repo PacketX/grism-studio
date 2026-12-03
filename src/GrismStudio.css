@@ -2574,3 +2574,7 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-newf:hover{border-color:var(--accent); color:var(--accent);}
 .acl-chip .acl-fbtn{border:none; background:transparent; padding:0; font:inherit; color:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:3px; min-width:0;}
 .acl-chip .acl-fbtn:hover code, .acl-chip .acl-fbtn:hover .nm{text-decoration:underline;}
+/* the filter picker (a list, never typed) and a group's take-back */
+.acl-pick{background:var(--bg); border:1px dashed var(--line-2); color:var(--txt-faint); border-radius:5px; padding:1px 2px; font-size:11px; max-width:72px; cursor:pointer;}
+.acl-pick:hover, .acl-pick:focus{border-color:var(--accent); color:var(--accent); outline:none;}
+.acl-group .acl-gx{margin-left:2px;}

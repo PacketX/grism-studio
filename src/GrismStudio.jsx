@@ -1339,6 +1339,8 @@ export default function GrismStudio() {
           <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
             onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
             ctx={{ filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
+              // the lists the device holds outside the document (run1.xml ...), pickable as conditions
+              deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
               outputs: doc.outputs.map((o) => ({ id: "O" + o.id, label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
               ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope,
               // the document goes with an apply while it holds changes the device has

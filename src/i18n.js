@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.340.0";
+export const STUDIO_VERSION = "2.341.0";
 
 export const I18N = {
   en: {
@@ -505,7 +505,8 @@ export const I18N = {
     "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table", "acl.tableUp": "Move the table up", "acl.tableDown": "Move the table down",
     "acl.rowAdd": "+ Add a rule", "acl.rowIns": "Insert a row below", "acl.rules": "rules",
     "acl.any": "any of", "acl.all": "all of", "acl.and": "and", "acl.neg": "not", "acl.negTip": "Negate: this filter must not match", "acl.negOffTip": "Negated: this filter must not match; click to match it again",
-    "acl.addFilter": "+ F…", "acl.addFilterTip": "Type a filter id (F7) or pick one from the list; Enter adds it", "acl.addGroup": "+ and…", "acl.addGroupTip": "Another condition group: both groups must hold (each is one chain step)",
+    "acl.addFilter": "+ F…", "acl.addFilterTip": "Pick a filter for this group: one of the document's, or a list the device holds", "acl.addGroup": "+ and…", "acl.addGroupTip": "Another condition group: both groups must hold (each is one chain step)",
+    "acl.docGroup": "Filters in the document", "acl.devGroup": "Lists on the device", "acl.devOpt": "{f} · device list ({n} entries)", "acl.devOptNo": "{f} · device list", "acl.groupDel": "Take this condition group back",
     "acl.remove": "Remove", "acl.gotoFilter": "Open {f} on the Filters tab",
     "acl.actNone": "not forwarded", "acl.actDrop": "drop (counted)", "acl.actTo": "send to…", "acl.destPh": "port or output (P1, O3)",
     "acl.modeDup": "copy to each", "acl.modeLb": "load balance", "acl.lbBy": "by",
@@ -1754,7 +1755,8 @@ export const I18N = {
     "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表", "acl.tableUp": "表格上移", "acl.tableDown": "表格下移",
     "acl.rowAdd": "+ 新增規則", "acl.rowIns": "在下方插入一列", "acl.rules": "列",
     "acl.any": "任一", "acl.all": "全部", "acl.and": "且", "acl.neg": "非", "acl.negTip": "反向:這個篩選器不命中才算", "acl.negOffTip": "已反向:這個篩選器不命中才算;再按一次取消",
-    "acl.addFilter": "+ F…", "acl.addFilterTip": "輸入篩選器編號(F7)或從清單挑選,按 Enter 加入", "acl.addGroup": "+ 且…", "acl.addGroupTip": "再加一組條件:兩組都要成立(各自一個鏈結步驟)",
+    "acl.addFilter": "+ F…", "acl.addFilterTip": "從清單挑一個篩選器加進這組:文件裡的,或裝置上的清單", "acl.addGroup": "+ 且…", "acl.addGroupTip": "再加一組條件:兩組都要成立(各自一個鏈結步驟)",
+    "acl.docGroup": "文件裡的篩選器", "acl.devGroup": "裝置上的清單", "acl.devOpt": "{f} · 裝置清單({n} 筆)", "acl.devOptNo": "{f} · 裝置清單", "acl.groupDel": "收回這組條件",
     "acl.remove": "移除", "acl.gotoFilter": "到篩選器分頁開啟 {f}",
     "acl.actNone": "不轉送", "acl.actDrop": "丟棄(計數)", "acl.actTo": "送往…", "acl.destPh": "埠或輸出(P1、O3)",
     "acl.modeDup": "複製到每個目的", "acl.modeLb": "負載平衡", "acl.lbBy": "依",

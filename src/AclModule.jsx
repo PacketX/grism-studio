@@ -53,7 +53,7 @@ function Tags({ value, onChange, placeholder, listId, tr, title, disabled }) {
 }
 
 /* one row's conditions: the groups, each its filters as chips */
-function Conds({ row, onChange, ctx, tr, listId, onEditFilter, onNewFilter }) {
+function Conds({ row, onChange, ctx, tr, onEditFilter, onNewFilter }) {
   const names = Object.fromEntries((ctx.filters || []).map((f) => [f.id, f.name || ""]));
   const known = new Set((ctx.filters || []).map((f) => f.id));
   const groups = row.conds;
@@ -97,8 +97,10 @@ function Conds({ row, onChange, ctx, tr, listId, onEditFilter, onNewFilter }) {
                   <button type="button" className="tag-x" title={tr("acl.remove")}
                     onClick={() => { const rest = toks.filter((_, j) => j !== i); if (rest.length || groups.length === 1) setGroup(gi, { ...g, fids: aclJoin(rest) }); else dropGroup(gi); }}>×</button>
                 </span>))}
-              <AddFilter onAdd={(t) => addTok(gi, t)} listId={listId} tr={tr} />
+              <PickFilter onAdd={(t) => addTok(gi, t)} ctx={ctx} taken={new Set(groups.flatMap((x) => aclTokens(x.fids).map((y) => y.tok)))} tr={tr} />
               {onNewFilter && <button type="button" className="acl-newf" title={tr("acl.newFilterTip")} onClick={() => onNewFilter(gi)}>{tr("acl.newFilter")}</button>}
+              {/* "+ and…" can be taken back: a group goes with its ×, while another group remains */}
+              {groups.length > 1 && <button type="button" className="tag-x acl-gx" title={tr("acl.groupDel")} onClick={() => dropGroup(gi)}>×</button>}
             </span>
           </React.Fragment>);
       })}
@@ -107,18 +109,23 @@ function Conds({ row, onChange, ctx, tr, listId, onEditFilter, onNewFilter }) {
     </div>);
 }
 
-function AddFilter({ onAdd, listId, tr }) {
-  const [draft, setDraft] = useState("");
-  const commit = (t) => { if (t.trim()) onAdd(t); setDraft(""); };
+/* a filter is picked from a list, never typed (the user, 2026-12-03): the
+   document's filters and the lists the device holds outside the document
+   (run1.xml and the like), minus the ones the row already names */
+function PickFilter({ onAdd, ctx, taken, tr }) {
+  const docOpts = (ctx.filters || []).filter((f) => !taken.has(f.id));
+  const devOpts = (ctx.deviceFilters || []).filter((f) => !taken.has(f.id));
+  if (!docOpts.length && !devOpts.length) return null;
   return (
-    <input className="acl-add" list={listId} value={draft} placeholder={tr("acl.addFilter")} title={tr("acl.addFilterTip")}
-      onChange={(e) => { const t = e.target.value; if (/^!?F?\d+$/i.test(t.trim()) && (e.nativeEvent?.inputType === "insertReplacementText" || e.nativeEvent?.inputType == null)) commit(t); else if (/[,;\s]/.test(t)) commit(t); else setDraft(t); }}
-      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(draft); } }}
-      onBlur={() => commit(draft)} />);
+    <select className="acl-pick" value="" title={tr("acl.addFilterTip")} onChange={(e) => { if (e.target.value) onAdd(e.target.value); }}>
+      <option value="">{tr("acl.addFilter")}</option>
+      {docOpts.length > 0 && <optgroup label={tr("acl.docGroup")}>{docOpts.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</optgroup>}
+      {devOpts.length > 0 && <optgroup label={tr("acl.devGroup")}>{devOpts.map((f) => <option key={f.id} value={f.id}>{(f.refs ? tr("acl.devOpt").replace("{n}", Number(f.refs).toLocaleString()) : tr("acl.devOptNo")).replace("{f}", f.id)}</option>)}</optgroup>}
+    </select>);
 }
 
 /* a row's action: nothing, a counted drop, or destinations with a mode */
-function Action({ row, onChange, ctx, tr, listId }) {
+function Action({ row, onChange, tr, listId }) {
   // "send to" chosen with no destination yet has nothing in the row to show
   // it by (out is ""), so the choice is kept here until a destination is typed
   const [toOpen, setToOpen] = useState(false);
@@ -151,7 +158,7 @@ function Action({ row, onChange, ctx, tr, listId }) {
 
 export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, inst, module }) {
   const uid = useRef("acl" + Math.random().toString(36).slice(2, 7)).current;
-  const filtersList = uid + "-f", destsList = uid + "-d", portsList = uid + "-p";
+  const destsList = uid + "-d", portsList = uid + "-p";
   const tables = form.tables || [];
   const setTables = (fn) => setForm((f) => ({ ...f, tables: fn(f.tables || []) }));
   const patchTable = (ti, patch) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, ...patch } : t)));
@@ -205,7 +212,6 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
     <div className="acl-editor">
       <p className="set-hint">{tr("acl.note")}</p>
       {inst?.derived && <p className="set-hint warn">{tr("mod.derived")}</p>}
-      <datalist id={filtersList}>{(ctx.filters || []).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</datalist>
       <datalist id={destsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}{(ctx.outputs || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</datalist>
       <datalist id={portsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist>
       {tables.length === 0 && <p className="set-hint dim">{tr("acl.empty")}</p>}
@@ -237,7 +243,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
                 {rules.slice(0, last).map((r, ri) => (
                   <tr key={ri} className={dead.has(ri) ? "dead" : ""} title={dead.has(ri) ? tr("acl.dead") : undefined}>
                     <td className="n">{ri + 1}</td>
-                    <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={filtersList}
+                    <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
                       onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} /></td>
                     <td className="act"><Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={destsList} /></td>
                     <td className="note"><input value={aclRowNote(r)} placeholder={tr("acl.notePh")} title={tr("acl.noteTip")} maxLength={120} onChange={(e) => setRow(ri, aclSetRowNote(r, e.target.value))} /></td>
@@ -273,8 +279,10 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
         {problems.length > 0 && <p className="set-hint err">{tr("acl.problems")} {problems.map((p) => (p.where ? p.where + ": " : "") + p.msg).join("; ")}</p>}
         {warnings.length > 0 && <p className="set-hint warn">{tr("acl.warnings")} {warnings.join("; ")}</p>}
       </div>
+      {/* a new filter exists only once Done is pressed: closing the window any other
+          way (the scrim, Discard) takes it back out of the document (the user, 2026-12-03) */}
       {fedit && ctx.renderFilterEditor && (
-        <div className="modal-scrim mod-fixed" onClick={closeEdit}>
+        <div className="modal-scrim mod-fixed" onClick={fedit.created ? discardNew : closeEdit}>
           <div className="modal acl-fmodal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">{tr(fedit.created ? "acl.newFilterTitle" : "acl.editFilterTitle").replace("{f}", "F" + fedit.id)}</div>
             <p className="modal-body">{tr("acl.filterModalNote")}</p>
