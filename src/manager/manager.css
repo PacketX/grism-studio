@@ -238,3 +238,4 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-danger{border-color:var(--notmatch) !important; color:var(--notmatch) !important;}
 .mgr-plugin-actions .ws-btn,.mgr-plugin-avail .ws-btn,.mgr-plugin-upload .ws-btn{height:26px; padding:0 10px; font-weight:500; border:1px solid var(--line-2); background:var(--panel);}
 .mgr-plugin-actions .ws-btn:hover,.mgr-plugin-avail .ws-btn:hover,.mgr-plugin-upload .ws-btn:hover{background:var(--hover);}
+.mgr-bk-note{font-size:11px;white-space:normal;max-width:260px;}

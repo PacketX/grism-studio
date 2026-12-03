@@ -1227,7 +1227,7 @@ function BackupsView({ t, call }) {
                   <td className="mgr-name">{nodeName(b)}</td>
                   <td className="mono mgr-nowrap">{M.fmtTime(b.ts)}</td>
                   <td className="mono">{fmtBytes(b.size)}</td>
-                  <td className="mono">{b.firmware}</td>
+                  <td className="mono">{b.firmware}{b.note && <div className="mgr-dim mgr-bk-note">{b.note}</div>}</td>
                   <td>{b.origin === "schedule" ? t("bk.bySchedule") : b.origin === "found on disk" ? t("bk.foundOnDisk") : b.origin}</td>
                   <td className="mgr-act">
                     <a className="copy-btn" href={`/api/v1/backups/${b.id}/download`}>{t("bk.download")}</a>
