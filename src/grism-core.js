@@ -836,6 +836,103 @@ export function aclMissing(form, tr = (k) => k) {
   return out;
 }
 
+/* ===================== the device's own words, in Chinese =====================
+   pywww answers its refusals (ModuleError), validation problems and warnings
+   in English, one fixed template each (agent.py validate(), modules.py). The
+   Chinese page translates them here (the user, 2026-12-03: 拒絕跟提醒理由要翻譯成
+   中文): a `where: message` pair is translated in its two halves, a text made
+   of several messages joined by "; " piece by piece, and anything not in the
+   table is shown as it came. The English stays for the API. */
+const DEV_WHERE_ZH = [
+  [/^chain (\d+)/, "鏈結 $1"], [/^filter (\d+)/, "篩選器 $1"], [/^output (\d+)/, "輸出 $1"], [/^input (\d+)/, "輸入 $1"],
+  [/^table (\d+) row (\d+) action$/, "表 $1 第 $2 列 動作"], [/^table (\d+) row (\d+)$/, "表 $1 第 $2 列"], [/^table (\d+) ingress$/, "表 $1 入口"],
+  [/^table (\d+)$/, "表 $1"], [/^rule (\d+)$/, "規則 $1"], [/^fields$/, "欄位"], [/^base$/, "base"],
+];
+const DEV_MSG_ZH = [
+  // validate (agent.py)
+  [/^refers to a filter that is not defined: (.+)$/, "引用了不存在的篩選器:$1"],
+  [/^refers to an output that is not defined: (.+)$/, "引用了不存在的輸出:$1"],
+  [/^no such port on this device: (.+)$/, "裝置上沒有這個埠:$1"],
+  [/^no such port or output on this device: (.+)$/, "裝置上沒有這個埠或輸出:$1"],
+  [/^not a filter reference: (.+)$/, "不是篩選器編號:$1"],
+  [/^not a port or output: (.+)$/, "不是埠或輸出:$1"],
+  [/^an empty <fid>$/, "<fid> 是空的"],
+  [/^fid type must be and or or$/, "fid 的 type 只能是 and 或 or"],
+  [/^a filter with no destination on either side$/, "這個篩選步驟兩側都沒有去處"],
+  [/^neither a destination nor a filter$/, "既沒有去處也沒有篩選器"],
+  [/^a notmatch branch under a node with no filter$/, "沒有篩選器的節點下有 notmatch 分支"],
+  [/^nested deeper than 64$/, "巢狀超過 64 層"],
+  [/^duplicate filter id$/, "篩選器編號重複"], [/^duplicate output id$/, "輸出編號重複"],
+  [/^a filter needs a numeric id$/, "篩選器需要數字編號"], [/^an output needs a numeric id$/, "輸出需要數字編號"],
+  [/^a <find> without a name$/, "<find> 沒有 name"], [/^no <in> port$/, "沒有 <in> 入口埠"],
+  [/^port (\S+) is also the ingress of chain (\d+) outside this module$/, "埠 $1 也是模組外鏈結 $2 的入口"],
+  [/^port (\S+) is also the ingress of chain (\d+)$/, "埠 $1 也是鏈結 $2 的入口"],
+  [/^no condition: this filter matches every packet/, "沒有任何條件:這個篩選器會命中所有封包(blockifempty=\"yes\" 則一個都不命中)"],
+  [/^field not in this firmware's catalogue, the engine would drop it: (.+)$/, "這版韌體沒有這個欄位,引擎會略過它:$1"],
+  [/^relation (.+) is not one of (.+)$/, "關係 $1 不在 $2 之內"],
+  [/^regex does not compile as Python re \((.+)\); the engine's own compiler decides$/, "正規式在 Python re 無法編譯($1);以引擎自己的編譯器為準"],
+  [/^not well-formed XML: (.+)$/, "XML 格式不正確:$1"],
+  [/^this firmware carries no field catalogue/, "這版韌體沒有欄位目錄(etc/fields.json):<find> 名稱未檢查"],
+  [/^replayPcap transmits out of (\S+), which is not a LOOP port/, "replayPcap 會從 $1 送出,它不是 LOOP 埠:封包離開裝置、不會進入任何鏈結"],
+  [/^(\d+) find\(s\) hold a line break in their content \(find id ([^)]*)\)/, "$1 個 find 的內容含換行(find id $2):引擎的 fcdata 一個 find 一行,整份設定會載入失敗"],
+  [/^(\d+) find\(s\) hold a control character[^(]*\(find id ([^)]*)\)/, "$1 個 find 的內容含控制字元(如 tab;find id $2):這類項目不會命中任何東西"],
+  [/^(\d+) find\(s\) are over the entry size of a string list[^(]*\([^)]*\)[^(]*\(find id ([^)]*)\)/, "$1 個 find 超過字串清單的項目長度(http.request.url 511 位元組、名稱清單 255;find id $2):引擎會丟棄它們"],
+  [/^(\d+) find\(s\) are over the entry size of a string list/, "$1 個 find 超過字串清單的項目長度:引擎會丟棄它們"],
+  // the ACL module's warnings and refusals (modules.py)
+  [/^table (\d+) \((.+?)\): row (\d+) is never reached .* and is not written$/, "表 $1($2):第 $3 列永遠不會到達(上面的列已決定了它能命中的所有封包),不會寫入"],
+  [/^table (\d+) \((.+?)\): (\d+) rows compile to (\d+) chain steps -- .*$/, "表 $1($2):$3 列編成 $4 個鏈結步驟:多組條件且與前後列沒有共同前綴的列會在每個分支重複,每列少放幾組條件可讓鏈結變小"],
+  [/^table (\d+) \((.+?)\) and table (\d+) both take in (\S+): .*$/, "表 $1($2)與表 $3 都以 $4 為入口:該埠的封包會兩張表都走過,兩邊都會動作"],
+  [/^a condition group names no filter$/, "有一組條件沒有篩選器"],
+  [/^a condition group is an object$/, "條件群組格式不對"],
+  [/^no port$/, "沒有埠"],
+  [/^at most (\d+) rows$/, "最多 $1 列"], [/^at most (\d+) condition groups$/, "最多 $1 組條件"],
+  [/^tables: at most (\d+)$/, "表格最多 $1 張"], [/^tables: a list.*$/, "tables 必須是表格的清單(不帶 tables 套用會讀入裝置現有的鏈結)"],
+  [/^a note cannot contain "--" \(it is kept in an XML comment\): (.*)$/, "說明不能含有「--」(它存在 XML 註解裡):$1"],
+  [/^a step whose match side fires (\d+) things .*chain editor$/, "有一個步驟的命中側會同時觸發 $1 個去處(<out> 加 <next>,或多個 <next>),它們全都會動作,first-match 表格表達不了;請在鏈結編輯器修改這條鏈結"],
+  [/^two notmatch branches under one step$/, "同一步驟下有兩個 notmatch 分支"],
+  [/^unexpected <(.+)> in a chain$/, "鏈結裡出現了不該有的 <$1>"],
+  [/^a step with neither a filter nor a destination$/, "有一個步驟既沒有篩選器也沒有去處"],
+  [/^run\.xml cannot be read: (.*)$/, "run.xml 無法讀取:$1"],
+  [/^the table's rules compile to more than (\d+) chain steps: .*$/, "這張表的規則會編成超過 $1 個鏈結步驟:多組條件且與前後列沒有共同前綴的列會在每個分支重複;每列少放幾組條件,或讓各列的群組順序一致"],
+  [/^a parameter contains "--", which cannot be kept in an XML comment$/, "有參數含有「--」,XML 註解放不下"],
+  [/^no such module: (.+)$/, "沒有這個模組:$1"], [/^no instance (.+) to update$/, "沒有實例 $1 可更新"], [/^no instance (.+)$/, "沒有實例 $1"],
+  [/^no free id slot: at most (\d+) module instances$/, "沒有可用的編號區段:模組實例最多 $1 個"],
+  [/^the configuration needs more .*$/, "這份設定需要的編號超過一個模組實例擁有的範圍"],
+  [/^attribute (\S+) cannot be written$/, "屬性 $1 無法寫入"], [/^attributes are an object$/, "屬性格式不對"],
+  [/^(.+) is required$/, "$1 為必填"], [/^not a number: (.+)$/, "不是數字:$1"], [/^(\d+) is outside (\d+)\.\.(\d+)$/, "$1 超出 $2..$3"],
+  [/^base: not a <run> document: (.*)$/, "base:不是 <run> 文件:$1"], [/^base: the run\.xml text$/, "base:要是 run.xml 文字"],
+  [/^mode: replace or merge$/, "mode 只能是 replace 或 merge"],
+  [/^the module has to change settings \((.+)\): that takes a config-level account$/, "這個模組需要更改系統設定($1):要設定等級以上的帳號"],
+  [/^the configuration this module would replace could not be kept as a snapshot: nothing was changed$/, "模組要取代的設定存不成快照:什麼都沒改"],
+  // the MEC module's refusals
+  [/^the RAN and core ports must be two different ports$/, "基地台側埠與核心網側埠必須是兩個不同的埠"],
+  [/^at least one rule is required$/, "至少要有一條規則"],
+  [/^rules: at most (\d+) rows$/, "規則最多 $1 列"],
+  [/^action is breakout, drop, core or ue2ue$/, "動作只能是 breakout、drop、core 或 ue2ue"],
+  [/^needs a UE address range, a cell, an SPID or a destination$/, "需要 UE 位址範圍、cell、SPID 或目的地其中之一"],
+  [/^the edge port is required for a break-out rule$/, "分流的規則需要邊緣埠"],
+  [/^the edge gateway .* is required for a break-out rule$/, "分流的規則需要邊緣閘道(IP,或不回 ARP 的閘道的 MAC)"],
+  [/^not an IPv4 address(.*): (.+)$/, "不是 IPv4 位址$1:$2"], [/^not a MAC address: (.+)$/, "不是 MAC 位址:$1"],
+];
+const devSub = (tpl, m) => tpl.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "");
+const devOne = (text) => {
+  const t = String(text ?? "").trim();
+  for (const [re, tpl] of DEV_MSG_ZH) { const m = t.match(re); if (m) return devSub(tpl, m); }
+  // a `where: message` pair: both halves
+  const w = t.match(/^((?:chain|filter|output|input|table|rule) [^:]*?|fields|base): (.+)$/);
+  if (w) {
+    let where = w[1];
+    for (const [re, tpl] of DEV_WHERE_ZH) { const m = where.match(re); if (m) { where = devSub(tpl, m) + where.slice(m[0].length); break; } }
+    where = where.replace(/ > match\b/g, " > 命中").replace(/ > notmatch\b/g, " > 未命中");
+    return where + ":" + devOne(w[2]);
+  }
+  return t;
+};
+export function deviceMsg(text, lang) {
+  if (lang !== "zh-TW" || text == null || text === "") return text ?? "";
+  return String(text).split("; ").map(devOne).join(";");
+}
+
 export function docRules(doc, ctx = {}) {
   const filters = doc?.filters ?? [], outputs = doc?.outputs ?? [];
   const groups = [];

@@ -17,7 +17,7 @@
    would refuse and which rows are never reached, a moment after each edit.
    ============================================================ */
 import React, { useState, useEffect, useRef } from "react";
-import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing } from "./grism-core.js";
+import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing, deviceMsg } from "./grism-core.js";
 
 const LB_TYPES = ["session", "5thash", "rr", "sip", "dip"];
 const splitList = (t) => String(t ?? "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -125,18 +125,28 @@ function PickFilter({ onAdd, onNew, ctx, taken, tr }) {
     </select>);
 }
 
-/* a row's action: nothing, a counted drop, or destinations with a mode */
-function Action({ row, onChange, tr, listId }) {
+/* a row's action: nothing, a counted drop, or destinations with a mode. The
+   destinations are picked from a list as the filters are -- a new output
+   (made in the document and opened in its editor), the ports, the document's
+   outputs -- and an output chip opens that output's editor in place (the
+   user, 2026-12-03: 送往port比照篩選器也多一個新輸出埠的功能). */
+function Action({ row, onChange, ctx, tr, onEditOutput, onNewOutput }) {
   // "send to" chosen with no destination yet has nothing in the row to show
-  // it by (out is ""), so the choice is kept here until a destination is typed
+  // it by (out is ""), so the choice is kept here until a destination is picked
   const [toOpen, setToOpen] = useState(false);
   const kind = row.out === "" ? (toOpen ? "to" : "none") : row.out === "0" ? "drop" : "to";
-  const dests = row.out === "0" ? "" : row.out;
-  const multi = splitList(dests).length > 1;
+  const toks = row.out === "0" ? [] : splitList(row.out);
+  const multi = toks.length > 1;
   const lb = row.attrs?.type === "loadBalance";
   const setKind = (k) => { setToOpen(k === "to"); onChange({ ...row, out: k === "none" ? "" : k === "drop" ? "0" : (row.out !== "0" ? row.out : "") }); };
+  const setDests = (list) => { setToOpen(true); onChange({ ...row, out: list.join(",") }); };
   const setAttrs = (patch) => { const a = { ...(row.attrs || {}) }; Object.entries(patch).forEach(([k, v]) => { if (v == null) delete a[k]; else a[k] = v; }); onChange({ ...row, attrs: a }); };
   const marks = Object.entries(row.attrs || {}).filter(([k]) => k !== "type" && k !== "lbtype").map(([k, v]) => `${k}=${v}`).join(" ");
+  const outs = ctx.outputs || [];
+  const outName = Object.fromEntries(outs.map((o) => [o.id, o.name || ""]));
+  const known = new Set(outs.map((o) => o.id));
+  const portOpts = (ctx.ports || []).filter((p) => !toks.includes(p));
+  const outOpts = outs.filter((o) => !toks.includes(o.id));
   return (
     <div className="acl-act">
       <select value={kind} onChange={(e) => setKind(e.target.value)}>
@@ -144,7 +154,22 @@ function Action({ row, onChange, tr, listId }) {
         <option value="drop">{tr("acl.actDrop")}</option>
         <option value="to">{tr("acl.actTo")}</option>
       </select>
-      {kind === "to" && <Tags value={dests} onChange={(v) => onChange({ ...row, out: v })} placeholder={tr("acl.destPh")} listId={listId} tr={tr} />}
+      {kind === "to" && (
+        <div className="acl-dests">
+          {toks.map((d) => (
+            <span key={d} className="acl-chip dest">
+              {known.has(d) && onEditOutput
+                ? <button type="button" className="acl-fbtn" title={tr("acl.editOutputTip")} onClick={() => onEditOutput(d)}><code>{d}</code>{outName[d] && <span className="nm" title={outName[d]}>{outName[d]}</span>}</button>
+                : <code title={ctx.portDescs?.[d] || (outName[d] || "")}>{d}</code>}
+              <button type="button" className="tag-x" title={tr("acl.remove")} onClick={() => setDests(toks.filter((x) => x !== d))}>×</button>
+            </span>))}
+          <select className="acl-pick acl-pick-dest" value="" title={tr("acl.addDestTip")} onChange={(e) => { const v = e.target.value; if (v === "__new") onNewOutput?.(); else if (v) setDests([...toks, v]); }}>
+            <option value="">{tr("acl.addDest")}</option>
+            {onNewOutput && <option value="__new">{tr("acl.newOutput")}</option>}
+            {portOpts.length > 0 && <optgroup label={tr("acl.portGroup")}>{portOpts.map((p) => <option key={p} value={p}>{ctx.portDescs?.[p] ? `${p} ${ctx.portDescs[p]}` : p}</option>)}</optgroup>}
+            {outOpts.length > 0 && <optgroup label={tr("acl.outGroup")}>{outOpts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>}
+          </select>
+        </div>)}
       {kind === "to" && multi && (
         <span className="acl-mode">
           <select value={lb ? "lb" : "dup"} onChange={(e) => setAttrs(e.target.value === "lb" ? { type: "loadBalance", lbtype: row.attrs?.lbtype || "5thash" } : { type: null, lbtype: null })}>
@@ -157,9 +182,9 @@ function Action({ row, onChange, tr, listId }) {
     </div>);
 }
 
-export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, inst, module }) {
+export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperate, inst, module }) {
   const uid = useRef("acl" + Math.random().toString(36).slice(2, 7)).current;
-  const destsList = uid + "-d", portsList = uid + "-p";
+  const portsList = uid + "-p";
   const tables = form.tables || [];
   const setTables = (fn) => setForm((f) => ({ ...f, tables: fn(f.tables || []) }));
   const patchTable = (ti, patch) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, ...patch } : t)));
@@ -185,6 +210,23 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
     setFedit(null);
   };
   const canEditFilters = !!(ctx.renderFilterEditor && canOperate);
+  // the same for a row's destinations: an output chip opens its editor, "new output…" makes
+  // one in the document and adds it to the row; kept only once Done is pressed
+  const [oedit, setOedit] = useState(null);   // { id, created, ti, ri }
+  const destIn = (r, id, on) => { const toks = splitList(r.out === "0" ? "" : r.out).filter((x) => x !== "O" + id); return { ...r, out: [...toks, ...(on ? ["O" + id] : [])].join(",") }; };
+  const openOutEdit = (tok) => setOedit({ id: Number(String(tok).replace(/^O/i, "")), created: false });
+  const newOutput = (ti, ri) => {
+    const id = ctx.newOutput?.();
+    if (id == null) return;
+    setRules(ti, (rs) => rs.map((r, j) => (j !== ri ? r : destIn(r, id, true))));
+    setOedit({ id, created: true, ti, ri });
+  };
+  const closeOutEdit = () => setOedit(null);
+  const discardNewOut = () => {
+    if (oedit?.created) { setRules(oedit.ti, (rs) => rs.map((r, j) => (j !== oedit.ri ? r : destIn(r, oedit.id, false)))); ctx.deleteOutput?.(oedit.id); }
+    setOedit(null);
+  };
+  const canEditOutputs = !!(ctx.renderOutputEditor && canOperate);
 
   // what the device says about the tables as they stand, a moment after an
   // edit -- built on the document when it holds unsubmitted changes
@@ -213,7 +255,6 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
     <div className="acl-editor">
       <p className="set-hint">{tr("acl.note")}</p>
       {inst?.derived && <p className="set-hint warn">{tr("mod.derived")}</p>}
-      <datalist id={destsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}{(ctx.outputs || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</datalist>
       <datalist id={portsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist>
       {tables.length === 0 && <p className="set-hint dim">{tr("acl.empty")}</p>}
       {tables.map((t, ti) => {
@@ -246,7 +287,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
                     <td className="n">{ri + 1}</td>
                     <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
                       onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} /></td>
-                    <td className="act"><Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={destsList} /></td>
+                    <td className="act"><Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
+                      onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, ri) : null} /></td>
                     <td className="note"><input value={aclRowNote(r)} placeholder={tr("acl.notePh")} title={tr("acl.noteTip")} maxLength={120} onChange={(e) => setRow(ri, aclSetRowNote(r, e.target.value))} /></td>
                     <td className="btns">
                       <button className="icon-btn" title={tr("mod.rowUp")} disabled={ri === 0} onClick={() => moveRow(ri, -1)}>↑</button>
@@ -260,7 +302,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
                 <tr className={"acl-rest mod-row-fixed" + (dead.has(last) ? " dead" : "")} title={dead.has(last) ? tr("acl.dead") : tr("acl.restTip")}>
                   <td className="n">—</td>
                   <td className="mod-tail-label">{tr("acl.rest")}</td>
-                  <td className="act"><Action row={rules[last] || aclDefaultRow()} onChange={(nr) => setRow(last, nr)} ctx={ctx} tr={tr} listId={destsList} /></td>
+                  <td className="act"><Action row={rules[last] || aclDefaultRow()} onChange={(nr) => setRow(last, nr)} ctx={ctx} tr={tr}
+                    onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, last) : null} /></td>
                   <td className="note"><input value={aclRowNote(rules[last] || aclDefaultRow())} placeholder={tr("acl.notePh")} maxLength={120} onChange={(e) => setRow(last, aclSetRowNote(rules[last], e.target.value))} /></td>
                   <td className="btns"><span className="mod-tail-tag">{tr("mod.tailFixed")}</span></td>
                 </tr>
@@ -276,9 +319,9 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
       </div>
       <div className="acl-live">
         {live?.loading && <p className="set-hint dim">{tr("acl.checking")}</p>}
-        {live?.err && <p className="set-hint err">{tr("acl.problems")} {live.err}</p>}
-        {problems.length > 0 && <p className="set-hint err">{tr("acl.problems")} {problems.map((p) => (p.where ? p.where + ": " : "") + p.msg).join("; ")}</p>}
-        {warnings.length > 0 && <p className="set-hint warn">{tr("acl.warnings")} {warnings.join("; ")}</p>}
+        {live?.err && <p className="set-hint err">{tr("acl.problems")} {deviceMsg(live.err, lang)}</p>}
+        {problems.length > 0 && <p className="set-hint err">{tr("acl.problems")} {problems.map((p) => deviceMsg((p.where ? p.where + ": " : "") + p.msg, lang)).join("; ")}</p>}
+        {warnings.length > 0 && <p className="set-hint warn">{tr("acl.warnings")} {warnings.map((w) => deviceMsg(w, lang)).join("; ")}</p>}
       </div>
       {/* a new filter exists only once Done is pressed: closing the window any other
           way (the scrim, Discard) takes it back out of the document (the user, 2026-12-03) */}
@@ -295,6 +338,18 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
                   mid-edit is what the user ran into */}
               {fedit.created && <button className="acl-discard" onClick={discardNew}>{tr("acl.filterCancelNew")}</button>}
               <button className="acl-done" onClick={closeEdit}>{tr("acl.filterDone")}</button>
+            </div>
+          </div>
+        </div>)}
+      {oedit && ctx.renderOutputEditor && (
+        <div className="modal-scrim mod-fixed" onClick={oedit.created ? discardNewOut : closeOutEdit}>
+          <div className="modal acl-fmodal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">{tr(oedit.created ? "acl.newOutputTitle" : "acl.editOutputTitle").replace("{o}", "O" + oedit.id)}</div>
+            <p className="modal-body">{tr("acl.outputModalNote")}</p>
+            <div className="acl-fmodal-body">{ctx.renderOutputEditor(oedit.id) || <p className="set-hint dim">{tr("acl.outputGone")}</p>}</div>
+            <div className="mod-pv-actions">
+              {oedit.created && <button className="acl-discard" onClick={discardNewOut}>{tr("acl.outputCancelNew")}</button>}
+              <button className="acl-done" onClick={closeOutEdit}>{tr("acl.filterDone")}</button>
             </div>
           </div>
         </div>)}

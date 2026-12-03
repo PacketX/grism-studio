@@ -1341,7 +1341,7 @@ export default function GrismStudio() {
             ctx={{ filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
               // the lists the device holds outside the document (run1.xml ...), pickable as conditions
               deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
-              outputs: doc.outputs.map((o) => ({ id: "O" + o.id, label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
+              outputs: doc.outputs.map((o) => ({ id: "O" + o.id, name: outputLabel(o) || "", label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
               ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope,
               // the document goes with an apply while it holds changes the device has
               // not seen (a filter made beside a rule), as the apply's `base`
@@ -1354,7 +1354,13 @@ export default function GrismStudio() {
               // the next id after the hand-written ones: the module slots start at 8000, so a
               // placeholder filter an instance left there must not push a new filter into them
               newFilter: () => { const nextId = Math.max(0, ...doc.filters.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
-              deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })) }} />
+              deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })),
+              // the same for outputs: a destination's editor in place, a new output made beside a rule
+              // (the user, 2026-12-03: 送往port比照篩選器也多一個新輸出埠的功能)
+              renderOutputEditor: (oid) => { const o = doc.outputs.find((x) => x.id === oid); return o ? (
+                <OutputEditorCard doc={doc} setDoc={setDoc} o={o} portOptions={[...(devicePorts ?? DEFAULT_PORTS), ...deviceStorages]} portDescs={portDescs} t={t} />) : null; },
+              newOutput: () => { const nextId = Math.max(0, ...doc.outputs.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, outputs: [...(d.outputs ?? []), mkOutput(nextId)] })); return nextId; },
+              deleteOutput: (oid) => setDoc((d) => ({ ...d, outputs: d.outputs.filter((x) => x.id !== oid) })) }} />
           </div>
         )}
         {tab === "capture" && (
@@ -1436,15 +1442,11 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
       {s.toks.map((x, i) => (
         <React.Fragment key={x.id + i}>
           {i > 0 && <span className="ov-op">{tr(s.op === "and" ? "crit.and" : "crit.or")}</span>}
-          {goto && !x.missing && !x.device ? (
-            <button type="button" className="ov-tok link" title={(x.cond || tokName(x)) + "\n" + tr("ov.gotoFilter").replace("{f}", x.id)} onClick={stop(() => goto(x.id))}>
-              {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
-            </button>
-          ) : (
-            <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
-              {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
-            </span>
-          )}
+          {/* a chip is plain text: the links into the editor went at the user's word
+              (2026-12-03: 首頁規則表 入口以及條件的連結拿掉); the ACL tab is the editor now */}
+          <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
+            {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
+          </span>
         </React.Fragment>))}
       {s.toks.length > 1 && ")"}
     </span>);
@@ -1469,9 +1471,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
     <div className={"ov-rules" + (open ? "" : " folded")}>
       <div className="ov-rules-head" onClick={onToggle}>
         <button type="button" className="ov-rules-caret" aria-expanded={open} aria-label={tr(open ? "ov.showLess" : "ov.showAll")} onClick={stop(onToggle)}>{open ? "▾" : "▸"}</button>
-        {goto && g.cids.length ? (
-          <button type="button" className="ov-link ov-rules-in" title={tr("ov.gotoChain")} onClick={stop(() => goto("chain:" + g.cids[0]))}>{tr("ov.ingress")} <b>{g.ingress}</b></button>
-        ) : <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>}
+        <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>
         {g.desc && <span className="ov-rules-desc" title={g.desc}>{g.desc}</span>}
         {g.chains > 1 && <span className="ov-count" title={tr("ov.chainsOnTip")}>{tr("ov.chainsOn").replace("{n}", String(g.chains))}</span>}
         <span className="ov-count">{g.rows.length} {tr("ov.unit.rules")}</span>
@@ -1489,8 +1489,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
                   {r.conds.length === 0 ? <span className="ov-rest">{tr("ov.rest")}</span>
                     : r.conds.map((s, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op and">{tr("crit.and")}</span>}<Step s={s} /></React.Fragment>)}
                   {r.tags.map((tg) => <span key={tg} className={"ov-tag " + tg} title={tr(tagTip[tg])}>{tr(tagLabel[tg])}</span>)}
-                  {g.chains > 1 && (goto ? <button type="button" className="ov-tag chain link" title={tr("ov.gotoChain")} onClick={stop(() => goto("chain:" + r.cid))}>chain {r.chain}</button>
-                    : <span className="ov-tag chain">chain {r.chain}</span>)}
+                  {g.chains > 1 && <span className="ov-tag chain">chain {r.chain}</span>}
                 </td>
                 <td className="act">{r.acts.length === 0 ? <span className="ov-act none" title={tr("ov.actNoneTip")}>{tr("ov.actNone")}</span>
                   : r.acts.map((a, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op">+</span>}<Act a={a} /></React.Fragment>)}</td>
@@ -1618,7 +1617,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, onGotoScope, lang, 
           ))}
           {rules.unusedFilters.length > 0 && (
             <p className="ov-rules-unused">{tr("ov.unusedFilters")}: {rules.unusedFilters.map((f) => (
-              <button type="button" className="ov-tok link" key={f.id} title={tr("ov.gotoFilter").replace("{f}", f.id)} onClick={() => onGotoScope(f.id)}><code>{f.id}</code>{f.name && <span className="ov-tok-name">{f.name}</span>}</button>))}</p>
+              <span className="ov-tok" key={f.id}><code>{f.id}</code>{f.name && <span className="ov-tok-name">{f.name}</span>}</span>))}</p>
           )}
         </section>
       )}

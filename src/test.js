@@ -6153,7 +6153,13 @@ group("ACL module tables");
   const out = C.serializeRun(dc);
   check("written back as separate lines, the trailing one last", /<!-- hosts -->\n  <!-- grism-module acl#1 [^\n]*-->\n  <filter/.test(out) && /<\/filter>\n  <!-- grism-module acl#2 [^\n]*-->\n<\/run>/.test(out), out);
   check("the comment round trip is stable", C.serializeRun(C.parseRun(out).doc) === out);
-  check("the new ACL editor strings exist in both languages", ["acl.editFilterTip", "acl.newFilter", "acl.newFilterTitle", "acl.editFilterTitle", "acl.filterModalNote", "acl.filterDone", "acl.filterCancelNew", "acl.filterGone", "mod.docDirty", "mod.applyAskDoc", "acl.negOffTip", "acl.docGroup", "acl.devGroup", "acl.devOpt", "acl.devOptNo", "acl.groupDel"]
+  // the device's refusals and warnings in Chinese (2.343.0)
+  check("a validation problem with its place is translated in both halves", C.deviceMsg("chain 2 > match > notmatch: refers to a filter that is not defined: F9", "zh-TW") === "鏈結 2 > 命中 > 未命中:引用了不存在的篩選器:F9", C.deviceMsg("chain 2 > match > notmatch: refers to a filter that is not defined: F9", "zh-TW"));
+  check("an ACL warning is translated", C.deviceMsg("table 1 (P4): row 3 is never reached (the rows above it already decide every packet it could match) and is not written", "zh-TW") === "表 1(P4):第 3 列永遠不會到達(上面的列已決定了它能命中的所有封包),不會寫入");
+  check("a refusal with a row is translated", C.deviceMsg("table 1 row 2: not a filter reference: G1", "zh-TW") === "表 1 第 2 列:不是篩選器編號:G1", C.deviceMsg("table 1 row 2: not a filter reference: G1", "zh-TW"));
+  check("several messages joined by '; ' are translated one by one", C.deviceMsg("filter 7105: no condition: this filter matches every packet (blockifempty=\"yes\" would match none); output 3: no such port on this device: P9", "zh-TW") === "篩選器 7105:沒有任何條件:這個篩選器會命中所有封包(blockifempty=\"yes\" 則一個都不命中);輸出 3:裝置上沒有這個埠:P9");
+  check("an unknown message and English pass through", C.deviceMsg("something new", "zh-TW") === "something new" && C.deviceMsg("duplicate filter id", "en") === "duplicate filter id");
+  check("the new ACL editor strings exist in both languages", ["acl.editFilterTip", "acl.newFilter", "acl.newFilterTitle", "acl.editFilterTitle", "acl.filterModalNote", "acl.filterDone", "acl.filterCancelNew", "acl.filterGone", "mod.docDirty", "mod.applyAskDoc", "acl.negOffTip", "acl.docGroup", "acl.devGroup", "acl.devOpt", "acl.devOptNo", "acl.groupDel", "acl.addDest", "acl.newOutput", "acl.portGroup", "acl.outGroup", "acl.editOutputTip", "acl.newOutputTitle", "acl.outputModalNote", "acl.outputCancelNew", "acl.outputGone"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
 }
 

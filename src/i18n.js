@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.342.0";
+export const STUDIO_VERSION = "2.343.0";
 
 export const I18N = {
   en: {
@@ -508,7 +508,9 @@ export const I18N = {
     "acl.addFilter": "+ F…", "acl.addFilterTip": "Pick a filter for this group: a new one, one of the document's, or a list the device holds", "acl.addGroup": "+ and…", "acl.addGroupTip": "Another condition group: both groups must hold (each is one chain step)",
     "acl.docGroup": "Filters in the document", "acl.devGroup": "Lists on the device", "acl.devOpt": "{f} · device list ({n} entries)", "acl.devOptNo": "{f} · device list", "acl.groupDel": "Take this condition group back",
     "acl.remove": "Remove", "acl.gotoFilter": "Open {f} on the Filters tab",
-    "acl.actNone": "not forwarded", "acl.actDrop": "drop (counted)", "acl.actTo": "send to…", "acl.destPh": "port or output (P1, O3)",
+    "acl.actNone": "not forwarded", "acl.actDrop": "drop (counted)", "acl.actTo": "send to…",
+    "acl.addDest": "+ to…", "acl.addDestTip": "Pick a destination: a new output, a port, or an output in the document", "acl.newOutput": "New output…", "acl.portGroup": "Ports", "acl.outGroup": "Outputs in the document",
+    "acl.editOutputTip": "Edit this output here", "acl.editOutputTitle": "Edit {o}", "acl.newOutputTitle": "New output {o}", "acl.outputModalNote": "The output is edited in the document; it reaches the device when the tables are applied (or the document is submitted from the Export tab).", "acl.outputCancelNew": "Discard this output", "acl.outputGone": "This output is no longer in the document.",
     "acl.modeDup": "copy to each", "acl.modeLb": "load balance", "acl.lbBy": "by",
     "acl.rest": "Anything else (matched no row above)", "acl.restTip": "The table's default: a packet from the ingress that no row matched takes this action. Not forwarded unless an action is set.",
     "acl.notePh": "optional", "acl.noteTip": "Written as the alt of the row's last filter step; shown on the chain and in the Overview's rules table",
@@ -1758,7 +1760,9 @@ export const I18N = {
     "acl.addFilter": "+ F…", "acl.addFilterTip": "從清單挑一個篩選器加進這組:新篩選器、文件裡的,或裝置上的清單", "acl.addGroup": "+ 且…", "acl.addGroupTip": "再加一組條件:兩組都要成立(各自一個鏈結步驟)",
     "acl.docGroup": "文件裡的篩選器", "acl.devGroup": "裝置上的清單", "acl.devOpt": "{f} · 裝置清單({n} 筆)", "acl.devOptNo": "{f} · 裝置清單", "acl.groupDel": "收回這組條件",
     "acl.remove": "移除", "acl.gotoFilter": "到篩選器分頁開啟 {f}",
-    "acl.actNone": "不轉送", "acl.actDrop": "丟棄(計數)", "acl.actTo": "送往…", "acl.destPh": "埠或輸出(P1、O3)",
+    "acl.actNone": "不轉送", "acl.actDrop": "丟棄(計數)", "acl.actTo": "送往…",
+    "acl.addDest": "+ 目的…", "acl.addDestTip": "從清單挑目的地:新輸出、埠,或文件裡的輸出", "acl.newOutput": "新輸出…", "acl.portGroup": "埠", "acl.outGroup": "文件裡的輸出",
+    "acl.editOutputTip": "在這裡編輯這個輸出", "acl.editOutputTitle": "編輯 {o}", "acl.newOutputTitle": "新輸出 {o}", "acl.outputModalNote": "輸出改在文件裡;按規則表的套用(或匯出頁送出)才寫進裝置。", "acl.outputCancelNew": "捨棄這個輸出", "acl.outputGone": "這個輸出已不在文件裡。",
     "acl.modeDup": "複製到每個目的", "acl.modeLb": "負載平衡", "acl.lbBy": "依",
     "acl.rest": "其餘封包(以上都沒命中)", "acl.restTip": "這張表的預設:入口進來、沒有任何一列命中的封包照這個動作處理;沒設動作就是不轉送。",
     "acl.notePh": "選填", "acl.noteTip": "寫成這列最後一個篩選步驟的 alt;鏈結圖與首頁規則表都會顯示",
