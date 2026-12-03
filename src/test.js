@@ -6140,6 +6140,21 @@ group("ACL module tables");
 </run>`);
   const rules = C.docRules(d, { t: tr, hbTargets: [], deviceFilters: [] });
   check("a module marker is not the table's description; a plain comment is", rules.groups[0].desc === "" && rules.groups[1].desc === "the downlink", JSON.stringify(rules.groups.map((g) => g.desc)));
+  // comments: the last one above an element is its own, earlier ones ride along as
+  // separate lines, trailing ones (a module instance with no element) stay at the end
+  const { doc: dc } = C.parseRun(`<run>
+  <!-- hosts -->
+  <!-- grism-module acl#1 {"slot":0,"version":1,"params":{"name":"","tables":[]}} -->
+  <filter id="1" name="a"><or><find name="ip.src" relation="==" content="1.1.1.1"/></or></filter>
+  <!-- grism-module acl#2 {"slot":1,"version":1,"params":{"name":"","tables":[]}} -->
+</run>`);
+  check("several comments above an element keep their lines; a trailing comment is kept", dc.filters[0]._comment.includes("grism-module acl#1") && dc.filters[0]._comments?.length === 1
+    && dc.filters[0]._comments[0].trim() === "hosts" && dc._trailing?.length === 1 && dc._trailing[0].includes("acl#2"), JSON.stringify({ c: dc.filters[0]._comment, cs: dc.filters[0]._comments, t: dc._trailing }));
+  const out = C.serializeRun(dc);
+  check("written back as separate lines, the trailing one last", /<!-- hosts -->\n  <!-- grism-module acl#1 [^\n]*-->\n  <filter/.test(out) && /<\/filter>\n  <!-- grism-module acl#2 [^\n]*-->\n<\/run>/.test(out), out);
+  check("the comment round trip is stable", C.serializeRun(C.parseRun(out).doc) === out);
+  check("the new ACL editor strings exist in both languages", ["acl.editFilterTip", "acl.newFilter", "acl.newFilterTitle", "acl.editFilterTitle", "acl.filterModalNote", "acl.filterDone", "acl.filterCancelNew", "acl.openInTab", "acl.filterGone", "mod.docDirty", "mod.applyAskDoc"]
+    .every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
 }
 
 /* ---------- results ---------- */

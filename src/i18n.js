@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.337.0";
+export const STUDIO_VERSION = "2.338.0";
 
 export const I18N = {
   en: {
@@ -514,7 +514,13 @@ export const I18N = {
     "acl.dead": "Never reached: the rows above already decide every packet it could match; the device does not get it",
     "acl.checking": "Checking with the device…", "acl.problems": "The device would refuse this:", "acl.warnings": "Notes:", "acl.steps": "{n} chain steps",
     "acl.empty": "No table: nothing from any port is forwarded. Add an ingress table to start.",
-    "acl.note": "Top to bottom, the first row that matches decides; a row's condition groups must all hold. Filters are edited on the Filters tab (click a filter id to open it), outputs on the Outputs tab.",
+    "acl.note": "Top to bottom, the first row that matches decides; a row's condition groups must all hold. Click a filter chip to edit the filter here, or make a new one beside a rule; outputs are edited on the Outputs tab.",
+    "acl.editFilterTip": "Edit this filter here", "acl.newFilter": "+ new filter", "acl.newFilterTip": "Make a new filter and add it to this group",
+    "acl.editFilterTitle": "Edit {f}", "acl.newFilterTitle": "New filter {f}",
+    "acl.filterModalNote": "The filter is edited in the document; it reaches the device when the tables are applied (or the document is submitted from the Export tab).",
+    "acl.filterDone": "Done", "acl.filterCancelNew": "Discard this filter", "acl.openInTab": "Open on the Filters tab", "acl.filterGone": "This filter is no longer in the document.",
+    "mod.docDirty": "The document holds filter or output changes the device has not seen: Apply writes them together with the tables.",
+    "mod.applyAskDoc": "The filters and outputs changed in the document go with it.",
     "acl.pre": "Pre-processing at ingress", "acl.inAttrs": "ingress marking {a}", "acl.outAttrs": "marking {a}",
     "set.liveUpdate": "Live filter updates",
     "set.liveUpdateOn": "Apply filter changes without interrupting traffic",
@@ -1757,7 +1763,13 @@ export const I18N = {
     "acl.dead": "永遠不會到達:上面的列已經決定了它能命中的所有封包;不會寫進裝置",
     "acl.checking": "向裝置檢查中…", "acl.problems": "裝置會拒絕:", "acl.warnings": "提醒:", "acl.steps": "{n} 個鏈結步驟",
     "acl.empty": "沒有任何表格:每個埠進來的封包都不轉送。按「新增入口表格」開始。",
-    "acl.note": "由上往下,第一列命中生效;一列的條件群組都要成立。篩選器在篩選器分頁編輯(點篩選器編號可開啟),輸出在輸出分頁。",
+    "acl.note": "由上往下,第一列命中生效;一列的條件群組都要成立。點篩選器 chip 可在這裡直接編輯,也可以在規則旁新增篩選器;輸出在輸出分頁編輯。",
+    "acl.editFilterTip": "在這裡編輯這個篩選器", "acl.newFilter": "+ 新篩選器", "acl.newFilterTip": "新增一個篩選器並加進這組條件",
+    "acl.editFilterTitle": "編輯 {f}", "acl.newFilterTitle": "新篩選器 {f}",
+    "acl.filterModalNote": "篩選器改在文件裡;按規則表的套用(或匯出頁送出)才寫進裝置。",
+    "acl.filterDone": "完成", "acl.filterCancelNew": "捨棄這個篩選器", "acl.openInTab": "到篩選器分頁開啟", "acl.filterGone": "這個篩選器已不在文件裡。",
+    "mod.docDirty": "篩選器/輸出有裝置尚未收到的修改:按套用會連同規則表一起寫入裝置。",
+    "mod.applyAskDoc": "文件裡改過的篩選器與輸出也會一起送出。",
     "acl.pre": "入口前處理", "acl.inAttrs": "入口標記 {a}", "acl.outAttrs": "標記 {a}",
     "set.liveUpdate": "篩選器即時更新",
     "set.liveUpdateOn": "更新篩選器時不中斷流量",

@@ -53,7 +53,7 @@ function Tags({ value, onChange, placeholder, listId, tr, title, disabled }) {
 }
 
 /* one row's conditions: the groups, each its filters as chips */
-function Conds({ row, onChange, ctx, tr, listId }) {
+function Conds({ row, onChange, ctx, tr, listId, onEditFilter, onNewFilter }) {
   const names = Object.fromEntries((ctx.filters || []).map((f) => [f.id, f.name || ""]));
   const known = new Set((ctx.filters || []).map((f) => f.id));
   const groups = row.conds;
@@ -86,14 +86,16 @@ function Conds({ row, onChange, ctx, tr, listId }) {
                 <span key={x.tok} className={"acl-chip" + (x.neg ? " neg" : "")}>
                   <button type="button" className={"acl-neg" + (x.neg ? " on" : "")} title={tr("acl.negTip")}
                     onClick={() => setGroup(gi, { ...g, fids: aclJoin(toks.map((y, j) => (j === i ? { ...y, neg: !y.neg } : y))) })}>{x.neg ? tr("acl.neg") : "!"}</button>
-                  {known.has(x.tok) && ctx.onGotoScope
-                    ? <button type="button" className="ov-tok link" title={tr("acl.gotoFilter").replace("{f}", x.tok)} onClick={() => ctx.onGotoScope(x.tok)}><code>{x.tok}</code></button>
-                    : <code>{x.tok}</code>}
-                  {names[x.tok] && <span className="nm" title={names[x.tok]}>{names[x.tok]}</span>}
+                  {/* a filter of the document opens its editor here (the user, 2026-12-03:
+                      不要再跳到過濾器頁面); one the document does not hold -- a device list -- stays plain */}
+                  {known.has(x.tok) && onEditFilter
+                    ? <button type="button" className="acl-fbtn" title={tr("acl.editFilterTip")} onClick={() => onEditFilter(x.tok)}><code>{x.tok}</code>{names[x.tok] && <span className="nm" title={names[x.tok]}>{names[x.tok]}</span>}</button>
+                    : <><code>{x.tok}</code>{names[x.tok] && <span className="nm" title={names[x.tok]}>{names[x.tok]}</span>}</>}
                   <button type="button" className="tag-x" title={tr("acl.remove")}
                     onClick={() => { const rest = toks.filter((_, j) => j !== i); if (rest.length || groups.length === 1) setGroup(gi, { ...g, fids: aclJoin(rest) }); else dropGroup(gi); }}>×</button>
                 </span>))}
               <AddFilter onAdd={(t) => addTok(gi, t)} listId={listId} tr={tr} />
+              {onNewFilter && <button type="button" className="acl-newf" title={tr("acl.newFilterTip")} onClick={() => onNewFilter(gi)}>{tr("acl.newFilter")}</button>}
             </span>
           </React.Fragment>);
       })}
@@ -153,9 +155,31 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
   const setRules = (ti, fn) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, rules: fn(t.rules) } : t)));
   const moveTable = (ti, d) => setTables((ts) => { const j = ti + d; if (j < 0 || j >= ts.length) return ts; const n = ts.slice(); [n[ti], n[j]] = [n[j], n[ti]]; return n; });
 
-  // what the device says about the tables as they stand, a moment after an edit
+  // the filter editor in place: a chip opens its filter, "+ new filter" makes
+  // one in the document and adds it to the group; the document then rides
+  // with the apply (ctx.docDirty / docXml) so the filter reaches the device
+  const [fedit, setFedit] = useState(null);   // { id, created, ti, ri, gi }
+  const tokIn = (g, id, on) => ({ ...g, fids: aclJoin([...aclTokens(g.fids).filter((x) => x.tok !== "F" + id), ...(on ? [{ tok: "F" + id, neg: false }] : [])]) });
+  const patchGroup = (ti, ri, gi, fn) => setRules(ti, (rs) => rs.map((r, j) => (j !== ri ? r : { ...r, conds: r.conds.map((g, k) => (k !== gi ? g : fn(g))) })));
+  const openEdit = (tok) => setFedit({ id: Number(String(tok).replace(/^F/i, "")), created: false });
+  const newFilter = (ti, ri, gi) => {
+    const id = ctx.newFilter?.();
+    if (id == null) return;
+    patchGroup(ti, ri, gi, (g) => tokIn(g, id, true));
+    setFedit({ id, created: true, ti, ri, gi });
+  };
+  const closeEdit = () => setFedit(null);
+  const discardNew = () => {
+    if (fedit?.created) { patchGroup(fedit.ti, fedit.ri, fedit.gi, (g) => tokIn(g, fedit.id, false)); ctx.deleteFilter?.(fedit.id); }
+    setFedit(null);
+  };
+  const canEditFilters = !!(ctx.renderFilterEditor && canOperate);
+
+  // what the device says about the tables as they stand, a moment after an
+  // edit -- built on the document when it holds unsubmitted changes
   const [live, setLive] = useState(null);     // { loading } | { data } | { err }
-  const key = JSON.stringify(form);
+  const base = ctx.docDirty && ctx.docXml ? ctx.docXml : null;
+  const key = JSON.stringify(form) + "|" + (base || "");
   const missing = aclMissing(form, tr);
   useEffect(() => {
     if (!canOperate || missing.length) { setLive(null); return; }
@@ -163,7 +187,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
     setLive((l) => ({ ...(l || {}), loading: true }));
     const h = setTimeout(async () => {
       try {
-        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace" });
+        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", ...(base ? { base } : {}) });
         if (!gone) setLive({ data });
       } catch (e) { if (!gone) setLive({ err: e.message }); }
     }, 700);
@@ -210,7 +234,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
                 {rules.slice(0, last).map((r, ri) => (
                   <tr key={ri} className={dead.has(ri) ? "dead" : ""} title={dead.has(ri) ? tr("acl.dead") : undefined}>
                     <td className="n">{ri + 1}</td>
-                    <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={filtersList} /></td>
+                    <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={filtersList}
+                      onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} /></td>
                     <td className="act"><Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={destsList} /></td>
                     <td className="note"><input value={aclRowNote(r)} placeholder={tr("acl.notePh")} title={tr("acl.noteTip")} maxLength={120} onChange={(e) => setRow(ri, aclSetRowNote(r, e.target.value))} /></td>
                     <td className="btns">
@@ -245,5 +270,18 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
         {problems.length > 0 && <p className="set-hint err">{tr("acl.problems")} {problems.map((p) => (p.where ? p.where + ": " : "") + p.msg).join("; ")}</p>}
         {warnings.length > 0 && <p className="set-hint warn">{tr("acl.warnings")} {warnings.join("; ")}</p>}
       </div>
+      {fedit && ctx.renderFilterEditor && (
+        <div className="modal-scrim mod-fixed" onClick={closeEdit}>
+          <div className="modal acl-fmodal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">{tr(fedit.created ? "acl.newFilterTitle" : "acl.editFilterTitle").replace("{f}", "F" + fedit.id)}</div>
+            <p className="modal-body">{tr("acl.filterModalNote")}</p>
+            <div className="acl-fmodal-body">{ctx.renderFilterEditor(fedit.id) || <p className="set-hint dim">{tr("acl.filterGone")}</p>}</div>
+            <div className="mod-pv-actions">
+              {fedit.created && <button className="copy-btn danger" onClick={discardNew}>{tr("acl.filterCancelNew")}</button>}
+              {ctx.onGotoScope && <button className="copy-btn" onClick={() => { const id = fedit.id; closeEdit(); ctx.onGotoScope("F" + id); }}>{tr("acl.openInTab")}</button>}
+              <button className="sys-refresh" onClick={closeEdit}>{tr("acl.filterDone")}</button>
+            </div>
+          </div>
+        </div>)}
     </div>);
 }

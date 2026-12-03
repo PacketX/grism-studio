@@ -1333,10 +1333,22 @@ export default function GrismStudio() {
             the editor gets them (and the ports) from the loaded document */}
         {tab === "acl" && (
           <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
-            onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }}
+            onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
             ctx={{ filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
               outputs: doc.outputs.map((o) => ({ id: "O" + o.id, label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
-              ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope }} />
+              ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope,
+              // the document goes with an apply while it holds changes the device has
+              // not seen (a filter made beside a rule), as the apply's `base`
+              docDirty: dirty, docXml: runXml,
+              // the filter editor in place: the ACL tab edits and makes filters beside
+              // the rules (the user, 2026-12-03: 不要再跳到過濾器頁面)
+              renderFilterEditor: (fid) => { const f = doc.filters.find((x) => x.id === fid); return f ? (
+                <FilterEditorCard doc={doc} setDoc={setDoc} f={f} setFilterRoot={setFilterRoot} hbTargets={hbTargets}
+                  portOptions={devicePorts ?? DEFAULT_PORTS} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={t} />) : null; },
+              // the next id after the hand-written ones: the module slots start at 8000, so a
+              // placeholder filter an instance left there must not push a new filter into them
+              newFilter: () => { const nextId = Math.max(0, ...doc.filters.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
+              deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })) }} />
         )}
         {tab === "capture" && (
           <CaptureTab loggedIn={!!login.who} t={t} doc={doc} loopPorts={loopPorts}

@@ -1962,17 +1962,23 @@ export function serializeRun(doc) {
   // re-emit an element's attached comment (if any) on its own line before it
   const withComment = (item, xml) => {
     const indented = xml.split("\n").map((l) => "  " + l).join("\n");
-    if (item && item._comment != null) {
-      const c = `  <!--${item._comment}-->`;
-      return c + "\n" + indented;
-    }
-    return indented;
+    // the comments above the element, each on a line of its own: the earlier
+    // ones (`_comments` -- a module instance's bare marker may be among them)
+    // and then the element's own (`_comment`); one comment holding them all
+    // would break a marker a module finds its instance by
+    const lines = (item && Array.isArray(item._comments)) ? item._comments.map((c) => `  <!--${c}-->`) : [];
+    if (item && item._comment != null) lines.push(`  <!--${item._comment}-->`);
+    lines.push(indented);
+    return lines.join("\n");
   };
   doc.filters.forEach((f) => parts.push(withComment(f, serializeFilter(f))));
   (doc.inputs ?? []).forEach((inp) => parts.push(withComment(inp, serializeInput(inp))));
   (doc.outputs ?? []).forEach((o) => parts.push(withComment(o, serializeOutput(o))));
   (doc.actions ?? []).forEach((a) => parts.push(withComment(a, serializeAction(a))));
   (doc.chains ?? []).forEach((c) => parts.push(withComment(c, serializeChain(c))));
+  // the comments after the last element: a module instance that writes no
+  // element (the ACL module with no chain) keeps its marker there
+  (doc._trailing ?? []).forEach((c) => parts.push(`  <!--${c}-->`));
   return `<run>\n${parts.join("\n")}\n</run>`;
 }
 
@@ -2221,7 +2227,11 @@ export function parseRun(xmlText) {
     }
     if (node.nodeType !== 1) return; // ignore text/whitespace
     const el = node;
-    const comment = pendingComment.length ? pendingComment.join("\n") : null;
+    // the last comment above the element is its own; earlier ones ride along
+    // as `_comments`, written back as separate lines (a module's bare marker
+    // sits above the next element's own marker)
+    const comment = pendingComment.length ? pendingComment[pendingComment.length - 1] : null;
+    const earlier = pendingComment.length > 1 ? pendingComment.slice(0, -1) : null;
     pendingComment = [];
     let parsed = null;
     switch (el.tagName) {
@@ -2233,6 +2243,7 @@ export function parseRun(xmlText) {
       default: warnings.push(`unexpected top-level <${el.tagName}>`);
     }
     if (parsed && comment != null) parsed._comment = comment;
+    if (parsed && earlier) parsed._comments = earlier;
   });
   // A parser must not invent content. Loading a device config that has no
   // <chain> once produced a default P0→F1→P1 here, which serialised straight
@@ -2247,7 +2258,11 @@ export function parseRun(xmlText) {
      here. Ids the XML did give are kept, so a device round trip does not
      renumber what the user is looking at. */
   [filters, inputs, outputs, actions, chains].forEach(renumber);
-  return { doc: { filters, inputs, outputs, actions, chains }, warnings };
+  const doc = { filters, inputs, outputs, actions, chains };
+  // comments after the last element (a module instance with no element keeps
+  // its marker there) go back where they were
+  if (pendingComment.length) doc._trailing = pendingComment;
+  return { doc, warnings };
 }
 
 /* A device that was never configured has no run.xml at all — the web server

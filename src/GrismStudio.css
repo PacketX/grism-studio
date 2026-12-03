@@ -2563,3 +2563,12 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-add-row{padding:6px 10px 10px; margin-top:0;}
 .acl-live{margin-top:8px;}
 .acl-live .set-hint{margin:2px 0;}
+/* the filter editor in place (a chip or "+ new filter" opens it over the ACL tab) */
+.modal.acl-fmodal{width:min(1120px,100%); max-height:calc(100vh - 48px); display:flex; flex-direction:column;}
+.acl-fmodal-body{flex:1 1 auto; min-height:220px; max-height:68vh; overflow:auto; display:flex; flex-direction:column;}
+.acl-fmodal-body .filter-editor{flex:1 1 auto; min-height:0;}
+.acl-fmodal-body .tree-scroll{min-height:160px;}
+.acl-newf{border:1px dashed var(--line-2); background:transparent; color:var(--txt-faint); border-radius:6px; padding:1px 6px; font-size:11px; cursor:pointer; white-space:nowrap;}
+.acl-newf:hover{border-color:var(--accent); color:var(--accent);}
+.acl-chip .acl-fbtn{border:none; background:transparent; padding:0; font:inherit; color:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:3px; min-width:0;}
+.acl-chip .acl-fbtn:hover code, .acl-chip .acl-fbtn:hover .nm{text-decoration:underline;}

@@ -279,7 +279,9 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
   const [form, setForm] = useState(initial);
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const reset = () => setForm(initial());
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial());
+  // the document's own unsubmitted changes count for a module that rides with it
+  const docDirty = !!(custom && ctx?.docDirty);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial()) || docDirty;
   // the preview: null, { loading }, { data } (preview_module's answer) or { err }
   const [preview, setPreview] = useState(null);
   const [pvView, setPvView] = useState("xml");     // xml (the module's elements) | run (the whole run.xml) | args
@@ -287,7 +289,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
   const doPreview = async () => {
     setPreview({ loading: true }); setPvView("xml"); setCopied(false);
     try {
-      const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace" });
+      const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", ...(docDirty && ctx?.docXml ? { base: ctx.docXml } : {}) });
       setPreview({ data });
     } catch (e) { setPreview({ err: e.message }); }
   };
@@ -378,6 +380,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
           {showAdvFields && renderSegments(segmentsOf(advFields))}
         </div>)}
       {notice &&<p className={"set-hint " + (notice.kind === "ok" ? "ok" : "err")}>{notice.msg}</p>}
+      {docDirty && <p className="set-hint warn">{tr("mod.docDirty")}</p>}
       {missing.length > 0 && <p className="set-hint dim">{tr("mod.missing")}: {missing.join(", ")}</p>}
       <div className="set-actions">
         <button className="copy-btn mod-preview-btn" disabled={!canOperate || busy != null || !!preview?.loading} onClick={doPreview}>{preview?.loading ? tr("mod.previewing") : tr("mod.previewXml")}</button>
@@ -475,13 +478,16 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const doApply = async (type, id, form) => {
     setBusy("apply"); setNotice(null);
     try {
-      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace" });
+      // a module edited beside the document (the ACL tables name its filters)
+      // carries the document's unsubmitted changes as the apply's base
+      const carryDoc = !!(CUSTOM[type] && ctx?.docDirty && ctx?.docXml);
+      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace", ...(carryDoc ? { base: ctx.docXml } : {}) });
       const argsChanged = r.args && (Object.keys(r.args.args || {}).length || Object.keys(r.args["in-tunnels"] || {}).length);
       setNotice({ type, kind: "ok", msg: trFor(tr, type, "applied") + (argsChanged ? " " + tr("mod.appliedArgs") : "") + (r.snapshot ? " " + tr("mod.appliedSnapshot") : "")
         + (r.warnings?.length ? " " + r.warnings.filter((w) => !/field catalogue/.test(w)).join("; ") : "") });
       setFormKey((k) => k + 1);
       reloadSoon(load);
-      if (onDeviceChanged) setTimeout(onDeviceChanged, 3000);
+      if (onDeviceChanged) setTimeout(() => onDeviceChanged({ carriedDoc: carryDoc }), 3000);
     } catch (e) { setNotice({ type, kind: "err", msg: e.message }); }
     setBusy(null);
   };
@@ -524,7 +530,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
         <div className="modal-title">{tr(confirm.kind === "release" ? "mod.releaseAskTitle" : "mod.applyAskTitle").replace("{name}", confirm.name)}</div>
         <p className="modal-body">{confirm.kind === "release" ? trFor(tr, confirm.type, confirm.blank ? "releaseAskBodyBlank" : "releaseAskBody")
           : confirm.kind === "enable" ? (confirm.type === "acl" && handwrittenChains === 0 ? trFor(tr, confirm.type, "enableAskBodyNone") : trFor(tr, confirm.type, "enableAskBody").replace("{n}", String(handwrittenChains)))
-          : trFor(tr, confirm.type, confirm.update ? "applyAskBodyUpdate" : "applyAskBody")}</p>
+          : trFor(tr, confirm.type, confirm.update ? "applyAskBodyUpdate" : "applyAskBody") + (confirm.carryDoc ? " " + tr("mod.applyAskDoc") : "")}</p>
         <button className="opt drop" onClick={runConfirm}>
           <span className="opt-name">{tr(confirm.kind === "release" ? "mod.releaseGo" : "mod.applyGo")}</span>
           <span className="opt-desc">{confirm.kind === "release" ? trFor(tr, confirm.type, "releaseGoDesc") : confirm.kind === "enable" ? trFor(tr, confirm.type, "enableGoDesc") : tr("mod.applyGoDesc")}</span>
@@ -548,7 +554,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
         {m && list.map((inst) => (
           <ModuleForm key={formKey + ":" + inst.id + ":" + JSON.stringify(inst.params)} module={m} inst={inst} fields={m.schema} lang={lang} tr={tr}
             canOperate={canOperate} busy={busy} notice={noticeFor(inst.type)} suggest={suggest} ctx={ctx}
-            onApply={(form) => setConfirm({ kind: "apply", type: inst.type, id: inst.id, form, name: L(m.name, lang), update: !handwritten })}
+            onApply={(form) => setConfirm({ kind: "apply", type: inst.type, id: inst.id, form, name: L(m.name, lang), update: !handwritten, carryDoc: !!(CUSTOM[inst.type] && ctx?.docDirty) })}
             title={<>
               {/* no "#1" in the title (the user, 2026-11-20): one instance is the
                   rule, and the slot number meant nothing to the reader */}
