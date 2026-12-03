@@ -428,7 +428,6 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const [notice, setNotice] = useState(null);           // { type, kind: ok|err, msg }
   const [confirm, setConfirm] = useState(null);         // { kind: apply|release, type, id, form, name, update }
   const [sessions, setSessions] = useState(null);       // MEC table fill, where a MEC instance exists
-  const [portLinks, setPortLinks] = useState({});       // port name -> link up (true/false)
   const [formKey, setFormKey] = useState(0);            // remounts the forms after an apply or release
   const [handwritten, setHandwritten] = useState(false); // run.xml still holds configuration outside the modules
   const [suggest, setSuggest] = useState({});             // values the device has seen, for the list columns that name a source
@@ -450,22 +449,14 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   }, []);
   useEffect(() => { if (loggedIn) load(); }, [loggedIn, load]);
 
-  // live figures: each port's link, and the MEC table's fill where a MEC
-  // instance exists -- once every ten seconds while the page is open
+  // a live figure: the MEC table's fill where a MEC instance exists -- once
+  // every ten seconds while the page is open (the ports' link chips went at
+  // the user's word, 2026-12-03, and their poll with them)
   useEffect(() => {
-    if (!loggedIn || instances.length === 0) { setSessions(null); setPortLinks({}); return; }
-    const hasMec = instances.some((i) => i.type === "mec");
+    if (!loggedIn || !instances.some((i) => i.type === "mec")) { setSessions(null); return; }
     const tick = async () => {
-      try {
-        const st = await getJson("/grism/task/get_lite_statistics_json");
-        const links = {};
-        (st.statistics || []).forEach((r) => { if (r.name) links[r.name] = r.linkStatus === 1; });
-        setPortLinks(links);
-      } catch { /* keep the last reading */ }
-      if (hasMec) {
-        try { const d = await getJson("/grism/task/get_s1ap_items?offset=0&limit=1"); const c = d.s1ap_items_count; setSessions(Array.isArray(c) ? c.map((x) => Number(x).toLocaleString()).join(" / ") : (c == null ? null : String(c))); }
-        catch { setSessions(null); }
-      }
+      try { const d = await getJson("/grism/task/get_s1ap_items?offset=0&limit=1"); const c = d.s1ap_items_count; setSessions(Array.isArray(c) ? c.map((x) => Number(x).toLocaleString()).join(" / ") : (c == null ? null : String(c))); }
+      catch { setSessions(null); }
     };
     tick();
     timer.current = setInterval(tick, 10000);
@@ -491,15 +482,6 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   }, [loggedIn, mode, instances]);
 
   const moduleOf = (type) => (catalogue || []).find((m) => m.type === type);
-  // the RAN and core ports, then each row's edge port (version 1 instances
-  // came with edge_port; the device migrates them, but be safe)
-  const instPorts = (inst) => [...new Set([inst.params?.ran_port, inst.params?.core_port, inst.params?.edge_port,
-    ...((inst.params?.edges || []).map((e) => e?.port)),
-    ...((inst.params?.rules || []).filter((r) => (r?.action || "breakout") === "breakout").map((r) => r?.port)),
-    // the ACL module: every table's ingress ports
-    ...((inst.params?.tables || []).flatMap((tb) => String(tb?.in || "").split(",").map((s) => s.trim())))].filter(Boolean))];
-  const portChips = (inst) => instPorts(inst).map((p) => (
-    <span key={p} className={"mod-port " + (portLinks[p] === true ? "ok" : portLinks[p] === false ? "bad" : "")} title={portLinks[p] === true ? tr("mod.linkUp") : portLinks[p] === false ? tr("mod.linkDown") : ""}>{p}</span>));
   const noticeFor = (type) => (notice && notice.type === type ? notice : null);
 
   const doApply = async (type, id, form) => {
@@ -638,9 +620,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               <h3 className="sys-card-title">{L(m.name, lang)}{inst.name ? <span className="dim"> · {inst.name}</span> : null}
                 <span className="sys-card-metric">{inst.type === "mec" && sessions != null ? tr("mod.sessions") + " " + sessions : ""}</span></h3>
               <p className="set-hint">{L(m.description, lang)}</p>
-              {inst.configured === false
-                ? <p className="set-hint warn">{tr("mod.unconfiguredHere")}</p>
-                : instPorts(inst).length > 0 ? <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span></p> : null}
+              {inst.configured === false && <p className="set-hint warn">{tr("mod.unconfiguredHere")}</p>}
               <p className="set-hint dim">{trFor(tr, inst.type, "detailNote")}</p>
             </>} />
         ))}
@@ -673,10 +653,9 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               <span className={"mod-status" + (inst ? (unconfigured ? " on part" : " on") : "")}>{inst ? tr(unconfigured ? "mod.activeUnconfigured" : "mod.active") : tr("mod.inactive")}</span>
               <span className="sys-card-metric">{inst && inst.type === "mec" && sessions != null ? tr("mod.sessions") + " " + sessions : ""}</span></h3>
             <p className="set-hint">{L(m.description, lang)}</p>
-            {/* the ports' link state and any problem; no "#1 -- 2 tables, 5 rules" line
-                (the user, 2026-12-03: 好像也沒有顯示的必要) */}
-            {inst && !unconfigured && (instPorts(inst).length > 0 || inst.problems?.length > 0) && <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span>
-              {inst.problems?.length > 0 && <span className="err"> {inst.problems.map((x) => deviceMsg(x, lang)).join("; ")}</span>}</p>}
+            {/* any problem of the instance; no "#1 -- 2 tables, 5 rules" line and no port
+                chips (the user, 2026-12-03: 好像也沒有顯示的必要; 入口埠的連線狀態小標籤也拿掉) */}
+            {inst && !unconfigured && inst.problems?.length > 0 && <p className="set-hint err">{inst.problems.map((x) => deviceMsg(x, lang)).join("; ")}</p>}
             {unconfigured && <p className="set-hint warn">{tr("mod.unconfigured")}</p>}
             {mine.length > 1 && <p className="set-hint warn">{tr("mod.otherInstances").replace("{n}", String(mine.length - 1))}</p>}
             <p className="set-hint dim">{trFor(tr, m.type, inst ? "detailWhere" : "replaceNote")}</p>
