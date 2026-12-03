@@ -902,6 +902,9 @@ const DEV_MSG_ZH = [
   [/^(.+) is required$/, "$1 為必填"], [/^not a number: (.+)$/, "不是數字:$1"], [/^(\d+) is outside (\d+)\.\.(\d+)$/, "$1 超出 $2..$3"],
   [/^base: not a <run> document: (.*)$/, "base:不是 <run> 文件:$1"], [/^base: the run\.xml text$/, "base:要是 run.xml 文字"],
   [/^mode: replace or merge$/, "mode 只能是 replace 或 merge"],
+  [/^Apply timed out — .*$/, "套用逾時:裝置還在處理或連不上,請直接查看裝置狀態。"],
+  [/^Lost contact with the device while applying\..*$/, "套用途中與裝置失去聯繫:請確認仍在登入狀態、裝置連得到。"],
+  [/^applying configuration…$/, "套用設定中…"],
   [/^the module has to change settings \((.+)\): that takes a config-level account$/, "這個模組需要更改系統設定($1):要設定等級以上的帳號"],
   [/^the configuration this module would replace could not be kept as a snapshot: nothing was changed$/, "模組要取代的設定存不成快照:什麼都沒改"],
   // the MEC module's refusals
@@ -928,6 +931,41 @@ const devOne = (text) => {
   }
   return t;
 };
+/* The device applies a submitted configuration a moment after the call
+   returns: poll get_status until it is no longer loading. Resolves "" when it
+   is done, or a note when it timed out or stopped answering, so a screen
+   locked behind it can never stay locked. Shared by the Export tab's submit
+   and the module pages' apply (2.344.0). */
+export async function waitForDeviceApply(onProgress, opts = {}) {
+  // a module apply that changes a setting restarts the engine on the ARM64
+  // models, during which the status call may fail for a while: the caller
+  // raises maxFails for that
+  const POLL_MS = 1000, TIMEOUT_MS = opts.timeoutMs || 90000, MAX_FAILS = opts.maxFails || 5;
+  const started = Date.now();
+  let fails = 0;
+  // small initial delay before the first status check
+  await new Promise((r) => setTimeout(r, POLL_MS));
+  while (true) {
+    if (Date.now() - started > TIMEOUT_MS) {
+      return "Apply timed out — the device is still working or unreachable. Check its status directly.";
+    }
+    try {
+      const res = await fetch("/grism/task/get_status", { credentials: "include" });
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const data = await res.json();
+      fails = 0;
+      if (!data.loading) return "";
+      onProgress?.(data.message || "applying configuration…");
+    } catch {
+      fails += 1;
+      if (fails >= MAX_FAILS) {
+        return "Lost contact with the device while applying. Check that you're signed in and the device is reachable.";
+      }
+    }
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+}
+
 export function deviceMsg(text, lang) {
   if (lang !== "zh-TW" || text == null || text === "") return text ?? "";
   return String(text).split("; ").map(devOne).join(";");

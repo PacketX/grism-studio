@@ -27,7 +27,7 @@ import {
   inputFieldsFor, inputProblems, isDrop, isEmptyFilter, isUnset, layoutChain,
   mkAction, mkActionMod, mkChain, firstTwoPorts, mkDrop, mkFind, lastFindField, mkGroup,
   mkInput, mkNot, mkOut, mkOutput, mkOutputMod, mkUnset,
-  buildInstantCapture, captureProblems, captureRewriteRisk, buildLoopFix, filterLabel, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
+  buildInstantCapture, captureProblems, captureRewriteRisk, buildLoopFix, filterLabel, waitForDeviceApply, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
   createPcapReader, decodePacket, packetRowText, hexDump, fmtPacketTime, captureFileHref, finishedCaptureName, parseFilterExpr,
   branchConditions, outDestinations, destPitch, compactPorts, fitNodeText, vlanOpText, plainPortRuns, portChoices, advancedInUse, selectAfterRemoval, dirCrumbs, joinDir, parentDir, trafficGenDefaults, parseStorageDirs, parseStorageFiles, parseStorages, storagePath, namesOnly, nid, portLabel, protocolName, signedInUser, sortPortNames,
   summarizeCountries, summarizeCountryExtras, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
@@ -10813,32 +10813,6 @@ async function loadRunSchema() {
    finished applying. Shared by the run.xml submit and the extra-files pane so
    both hold the screen the same way and neither can spin forever. Resolves to
    a warning to show the user, or "" when it completed cleanly. */
-async function waitForDeviceApply(onProgress) {
-  const POLL_MS = 1000, TIMEOUT_MS = 90000, MAX_FAILS = 5;
-  const started = Date.now();
-  let fails = 0;
-  // small initial delay before the first status check
-  await new Promise((r) => setTimeout(r, POLL_MS));
-  while (true) {
-    if (Date.now() - started > TIMEOUT_MS) {
-      return "Apply timed out — the device is still working or unreachable. Check its status directly.";
-    }
-    try {
-      const res = await fetch("/grism/task/get_status", { credentials: "include" });
-      if (!res.ok) throw new Error(`status ${res.status}`);
-      const data = await res.json();
-      fails = 0;
-      if (!data.loading) return "";
-      onProgress?.(data.message || "applying configuration…");
-    } catch {
-      fails += 1;
-      if (fails >= MAX_FAILS) {
-        return "Lost contact with the device while applying. Check that you're signed in and the device is reachable.";
-      }
-    }
-    await new Promise((r) => setTimeout(r, POLL_MS));
-  }
-}
 
 
 /* ============================================================

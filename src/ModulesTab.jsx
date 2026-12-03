@@ -33,7 +33,7 @@
    ============================================================ */
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import AclEditor from "./AclModule.jsx";
-import { aclFormFromParams, aclMissing } from "./grism-core.js";
+import { aclFormFromParams, aclMissing, deviceMsg, waitForDeviceApply } from "./grism-core.js";
 
 const L = (d, lang) => (d && typeof d === "object" ? (d[lang === "zh-TW" ? "zh" : "en"] || d.en || "") : (d ?? ""));
 /* a module may word a message its own way: "mod.<type>.<key>" when the
@@ -305,12 +305,12 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
       <div className="modal mod-preview" onClick={(e) => e.stopPropagation()}>
         <div className="modal-title">{tr("mod.previewTitle").replace("{name}", L(module.name, lang))}</div>
         {preview.loading && <p className="modal-body">{tr("mod.previewing")}</p>}
-        {preview.err && <p className="set-hint err">{tr("mod.previewFailed")} {preview.err}</p>}
+        {preview.err && <p className="set-hint err">{tr("mod.previewFailed")} {deviceMsg(preview.err, lang)}</p>}
         {pv && (<>
           <p className="modal-body">{tr("mod.previewNote")}{pv.replaced_config ? " " + tr("mod.previewReplaces") : ""}</p>
           {pv.validate && pv.validate.valid === false && (
-            <p className="set-hint err">{tr("mod.previewInvalid")} {(pv.validate.problems || []).map((p) => (p.where ? p.where + ": " : "") + p.msg).join("; ")}</p>)}
-          {pv.warnings?.length > 0 && <p className="set-hint warn">{tr("mod.previewWarn")} {pv.warnings.join("; ")}</p>}
+            <p className="set-hint err">{tr("mod.previewInvalid")} {(pv.validate.problems || []).map((p) => deviceMsg((p.where ? p.where + ": " : "") + p.msg, lang)).join("; ")}</p>)}
+          {pv.warnings?.length > 0 && <p className="set-hint warn">{tr("mod.previewWarn")} {pv.warnings.map((w) => deviceMsg(w, lang)).join("; ")}</p>}
           <div className="mod-pv-tabs">
             <button className={"copy-btn" + (pvView === "xml" ? " on" : "")} onClick={() => setPvView("xml")}>{tr("mod.previewBlock")}</button>
             <button className={"copy-btn" + (pvView === "run" ? " on" : "")} onClick={() => setPvView("run")}>{tr("mod.previewRun")}</button>
@@ -394,6 +394,33 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
 export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx }) {
   const tr = t || ((k) => k);
   const [handwrittenChains, setHandwrittenChains] = useState(0); // chains outside the modules: what the ACL module's apply reads in
+  /* An apply goes the way the Export tab's submit does (the user, 2026-12-03:
+     套用的話要比照匯出到裝置 有還原跟等待的畫面): the screen is locked behind an
+     overlay while the device loads the configuration, and the confirm offers
+     the hold -- the device rolls the submit back by itself unless it is
+     confirmed in time, with the same banner to confirm or roll back now.
+     The pending state is the device's (get_pending_submit), so a submit made
+     elsewhere shows here too. */
+  const [applying, setApplying] = useState({ active: false, msg: "" });
+  const [hold, setHold] = useState(false);
+  const [holdSecs, setHoldSecs] = useState(60);
+  const [pending, setPending] = useState(null);
+  const [pendingMsg, setPendingMsg] = useState("");
+  const refreshPending = useCallback(async () => {
+    try { const r = await fetch("/grism/task/get_pending_submit", { credentials: "include" }); if (!r.ok) return; const p = await r.json(); setPending(p.pending ? p : null); } catch { /* the next poll tells */ }
+  }, []);
+  useEffect(() => {
+    if (!loggedIn || mode !== "detail") return undefined;
+    refreshPending();
+    const id = setInterval(refreshPending, pending ? 2000 : 5000);
+    return () => clearInterval(id);
+  }, [loggedIn, mode, pending, refreshPending]);
+  const waitApplied = async (restarts = false) => {
+    setApplying({ active: true, msg: tr("ex.applying") });
+    const warn = await waitForDeviceApply((m) => setApplying({ active: true, msg: deviceMsg(m, lang) }), restarts ? { maxFails: 40, timeoutMs: 150000 } : {});
+    setApplying({ active: false, msg: "" });
+    return warn;
+  };
   const [catalogue, setCatalogue] = useState(null);     // [{type, name, description, schema, version}]
   const [instances, setInstances] = useState([]);
   const [listState, setListState] = useState("idle");  // idle | loading | ok | error
@@ -481,14 +508,19 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
       // a module edited beside the document (the ACL tables name its filters)
       // carries the document's unsubmitted changes as the apply's base
       const carryDoc = !!(CUSTOM[type] && ctx?.docDirty && ctx?.docXml);
-      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace", ...(carryDoc ? { base: ctx.docXml } : {}) });
+      const secs = hold ? Math.min(3600, Math.max(10, Number(holdSecs) || 60)) : 0;
+      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace", ...(carryDoc ? { base: ctx.docXml } : {}), ...(secs ? { confirm: secs } : {}) });
       const argsChanged = r.args && (Object.keys(r.args.args || {}).length || Object.keys(r.args["in-tunnels"] || {}).length);
-      setNotice({ type, kind: "ok", msg: trFor(tr, type, "applied") + (argsChanged ? " " + tr("mod.appliedArgs") : "") + (r.snapshot ? " " + tr("mod.appliedSnapshot") : "")
-        + (r.warnings?.length ? " " + r.warnings.filter((w) => !/field catalogue/.test(w)).join("; ") : "") });
+      // the device applies it now: the screen waits for it, as the Export tab does
+      // (a settings change -- the MEC module's -- restarts the engine on ARM64, hence the patience)
+      const warn = await waitApplied(!!argsChanged);
+      if (secs) refreshPending();
+      setNotice({ type, kind: warn ? "err" : "ok", msg: (warn ? deviceMsg(warn, lang) + " " : "") + trFor(tr, type, "applied") + (argsChanged ? " " + tr("mod.appliedArgs") : "") + (r.snapshot ? " " + tr("mod.appliedSnapshot") : "")
+        + (r.warnings?.length ? " " + r.warnings.filter((w) => !/field catalogue/.test(w)).map((w) => deviceMsg(w, lang)).join("; ") : "") });
       setFormKey((k) => k + 1);
-      reloadSoon(load);
-      if (onDeviceChanged) setTimeout(() => onDeviceChanged({ carriedDoc: carryDoc }), 3000);
-    } catch (e) { setNotice({ type, kind: "err", msg: e.message }); }
+      load(); reloadSoon(load);
+      if (onDeviceChanged) onDeviceChanged({ carriedDoc: carryDoc });
+    } catch (e) { setNotice({ type, kind: "err", msg: deviceMsg(e.message, lang) }); }
     setBusy(null);
   };
   /* Settings > Modules' Apply: an empty instance, which the device keeps on
@@ -498,24 +530,48 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     setBusy("apply"); setNotice(null);
     try {
       await postJson("/grism/task/apply_module", { type, params: {}, mode: "merge" });
-      setNotice({ type, kind: "ok", msg: trFor(tr, type, "enabled") });
+      const warn = await waitApplied();
+      setNotice({ type, kind: warn ? "err" : "ok", msg: (warn ? deviceMsg(warn, lang) + " " : "") + trFor(tr, type, "enabled") });
       setFormKey((k) => k + 1);
-      reloadSoon(load);
-      if (onDeviceChanged) setTimeout(onDeviceChanged, 3000);
-    } catch (e) { setNotice({ type, kind: "err", msg: e.message }); }
+      load(); reloadSoon(load);
+      if (onDeviceChanged) onDeviceChanged();
+    } catch (e) { setNotice({ type, kind: "err", msg: deviceMsg(e.message, lang) }); }
     setBusy(null);
   };
   const doRelease = async (type, id) => {
     setBusy("release"); setNotice(null);
     try {
       await postJson("/grism/task/remove_module", { type, id });
-      setNotice({ type, kind: "ok", msg: trFor(tr, type, "released") });
+      const warn = await waitApplied();
+      setNotice({ type, kind: warn ? "err" : "ok", msg: (warn ? deviceMsg(warn, lang) + " " : "") + trFor(tr, type, "released") });
       setFormKey((k) => k + 1);
-      reloadSoon(load);
-      if (onDeviceChanged) setTimeout(onDeviceChanged, 3000);
-    } catch (e) { setNotice({ type, kind: "err", msg: e.message }); }
+      load(); reloadSoon(load);
+      if (onDeviceChanged) onDeviceChanged();
+    } catch (e) { setNotice({ type, kind: "err", msg: deviceMsg(e.message, lang) }); }
     setBusy(null);
   };
+  const settlePending = async (keep) => {
+    try {
+      const r = await fetch(keep ? "/grism/task/confirm_submit" : "/grism/task/rollback_submit", { method: "POST", credentials: "include" });
+      if (!r.ok) throw new Error((await r.text()).trim().slice(0, 200) || "HTTP " + r.status);
+      setPending(null); setPendingMsg(keep ? tr("ex.pendingDone") : tr("ex.pendingRolled"));
+      setTimeout(() => setPendingMsg(""), 4000);
+      if (!keep) {
+        // the device is loading the previous configuration again
+        await waitApplied();
+        setFormKey((k) => k + 1); load();
+        if (onDeviceChanged) onDeviceChanged({ carriedDoc: true });
+      }
+    } catch (e) { setPendingMsg(deviceMsg(String(e.message || e), lang)); }
+  };
+  const applyOverlay = applying.active && (
+    <div className="apply-overlay">
+      <div className="apply-card">
+        <div className="apply-spinner" />
+        <div className="apply-msg">{applying.msg}</div>
+        <div className="apply-sub">{tr("ex.applyingToDevice")}</div>
+      </div>
+    </div>);
   const runConfirm = () => {
     const c = confirm; setConfirm(null);
     if (!c) return;
@@ -531,6 +587,13 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
         <p className="modal-body">{confirm.kind === "release" ? trFor(tr, confirm.type, confirm.blank ? "releaseAskBodyBlank" : "releaseAskBody")
           : confirm.kind === "enable" ? (confirm.type === "acl" && handwrittenChains === 0 ? trFor(tr, confirm.type, "enableAskBodyNone") : trFor(tr, confirm.type, "enableAskBody").replace("{n}", String(handwrittenChains)))
           : trFor(tr, confirm.type, confirm.update ? "applyAskBodyUpdate" : "applyAskBody") + (confirm.carryDoc ? " " + tr("mod.applyAskDoc") : "")}</p>
+        {confirm.kind === "apply" && (<>
+          <label className="hold-row">
+            <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> {tr("ex.confirmHold")}{" "}
+            <input type="number" className="al-num" min="10" max="3600" value={holdSecs} disabled={!hold} onChange={(e) => setHoldSecs(e.target.value)} /> {tr("ex.confirmHoldSecs")}
+          </label>
+          {hold && <p className="modal-body dim">{tr("ex.confirmHoldDesc")}</p>}
+        </>)}
         <button className="opt drop" onClick={runConfirm}>
           <span className="opt-name">{tr(confirm.kind === "release" ? "mod.releaseGo" : "mod.applyGo")}</span>
           <span className="opt-desc">{confirm.kind === "release" ? trFor(tr, confirm.type, "releaseGoDesc") : confirm.kind === "enable" ? trFor(tr, confirm.type, "enableGoDesc") : tr("mod.applyGoDesc")}</span>
@@ -547,6 +610,17 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     const m = moduleOf(moduleType);
     return (
       <div className="sys-wrap set-page mod-tab">
+        {applyOverlay}
+        {pending && (
+          <div className="tmpl-banner pending-banner">
+            <div className="tmpl-banner-text">
+              <b>{tr("ex.pendingTitle")} · {pending.remaining} s</b>
+              <span>{tr("ex.holdBody").replace("{file}", pending.filename || "run.xml").replace("{who}", pending.who || "?").replace("{s}", String(pending.remaining))}</span>
+            </div>
+            <button className="tmpl-btn on" onClick={() => settlePending(true)}>{tr("ex.pendingKeep")}</button>
+            <button className="tmpl-btn" onClick={() => settlePending(false)}>{tr("ex.pendingRollback")}</button>
+          </div>)}
+        {pendingMsg && <p className="set-hint ok pending-msg">{pendingMsg}</p>}
         {listState === "error" && <p className="set-hint err">{tr("mod.unavailable")}</p>}
         {listState === "ok" && list.length === 0 && (
           <section className="sys-card"><h3 className="sys-card-title">{m ? L(m.name, lang) : moduleType}</h3>
@@ -574,6 +648,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   /* ---- Settings > Modules: one card per module of the catalogue, Apply and Release only ---- */
   return (
     <div className="set-forms mod-tab">
+      {applyOverlay}
       <section className="sys-card">
         <h3 className="sys-card-title">{tr("mod.title")}
           <span className="sys-card-metric">{instances.length}</span>
@@ -596,7 +671,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               <span className="sys-card-metric">{inst && inst.type === "mec" && sessions != null ? tr("mod.sessions") + " " + sessions : ""}</span></h3>
             <p className="set-hint">{L(m.description, lang)}</p>
             {inst && !unconfigured && <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span> #{inst.id}{inst.name ? " · " + inst.name : ""}{inst.summary ? " — " + inst.summary : ""}
-              {inst.problems?.length > 0 && <span className="err"> {inst.problems.join("; ")}</span>}</p>}
+              {inst.problems?.length > 0 && <span className="err"> {inst.problems.map((x) => deviceMsg(x, lang)).join("; ")}</span>}</p>}
             {unconfigured && <p className="set-hint warn">{tr("mod.unconfigured")}</p>}
             {mine.length > 1 && <p className="set-hint warn">{tr("mod.otherInstances").replace("{n}", String(mine.length - 1))}</p>}
             <p className="set-hint dim">{trFor(tr, m.type, inst ? "detailWhere" : "replaceNote")}</p>
