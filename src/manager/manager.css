@@ -141,6 +141,9 @@
 .mgr-checks{display:flex; flex-wrap:wrap; margin:4px 0 10px;}
 .mgr-plan{margin:8px 0; padding-left:18px; line-height:1.7;}
 .mgr-job .sys-card-title{margin:0;}
+/* a block heading inside a card (the Firmware page's images and nodes, 2.351.0) */
+.mgr-sub{font-size:12px; font-weight:650; color:var(--txt-dim); margin:14px 0 6px; letter-spacing:.2px;}
+.mgr-sub:first-of-type{margin-top:4px;}
 
 @media (max-width: 900px){
   .mgr-split{flex-direction:column;}

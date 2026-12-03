@@ -967,14 +967,16 @@ function FirmwareView({ t, call }) {
 
       <HostUpdateCard t={t} call={call} />
 
+      {/* one card (Studio 2.351.0; the user: 韌體映像放到更新節點裡面): the images are the first block of the update card, the nodes the second */}
       <div className="sys-card">
         <div className="mgr-toolbar">
-          <h3 className="sys-card-title">{t("fw.images")}</h3>
+          <h3 className="sys-card-title">{t("fw.batch")}</h3>
           <span className="mgr-spacer" />
           <input ref={fileRef} type="file" accept=".tgz,.tar.gz,application/gzip" hidden onChange={(e) => pick(e.target.files[0])} />
           <button className="sys-refresh" disabled={!!up} onClick={() => fileRef.current?.click()}>{t("fw.upload")}</button>
         </div>
-        <p className="set-hint">{t("fw.imagesLead")}</p>
+        <p className="set-hint">{t("fw.batchLead")} {t("fw.imagesLead")}</p>
+        <h4 className="mgr-sub">{t("fw.images")}</h4>
         {up && <p><span className="mgr-bar wide"><i style={{ width: up.pct + "%" }} />
           <b>{up.name} · {up.phase === "check" ? t("fw.checking") : up.pct + "%"}</b></span></p>}
         {images && images.length === 0 && <p className="mgr-dim">{t("fw.noImages")}</p>}
@@ -995,11 +997,7 @@ function FirmwareView({ t, call }) {
             </tbody>
           </table>
         )}
-      </div>
-
-      <div className="sys-card">
-        <h3 className="sys-card-title">{t("fw.batch")}</h3>
-        <p className="set-hint">{t("fw.batchLead")}</p>
+        <h4 className="mgr-sub">{t("fw.nodes")}</h4>
         <table className="acct-table mgr-table">
           <thead><tr>
             <th><input type="checkbox" checked={updatable.length > 0 && updatable.every((n) => sel.has(n.id))}
