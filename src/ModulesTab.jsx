@@ -515,8 +515,11 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
       // (a settings change -- the MEC module's -- restarts the engine on ARM64, hence the patience)
       const warn = await waitApplied(!!argsChanged);
       if (secs) refreshPending();
-      setNotice({ type, kind: warn ? "err" : "ok", msg: (warn ? deviceMsg(warn, lang) + " " : "") + trFor(tr, type, "applied") + (argsChanged ? " " + tr("mod.appliedArgs") : "") + (r.snapshot ? " " + tr("mod.appliedSnapshot") : "")
-        + (r.warnings?.length ? " " + r.warnings.filter((w) => !/field catalogue/.test(w)).map((w) => deviceMsg(w, lang)).join("; ") : "") });
+      // no "applied, the device reloads" line: the overlay has just waited for that (the
+      // user, 2026-12-03); what is left to say is a settings change, a snapshot or a note
+      const parts = [warn ? deviceMsg(warn, lang) : "", argsChanged ? tr("mod.appliedArgs") : "", r.snapshot ? tr("mod.appliedSnapshot") : "",
+        ...(r.warnings || []).filter((w) => !/field catalogue/.test(w)).map((w) => deviceMsg(w, lang))].filter(Boolean);
+      setNotice(parts.length ? { type, kind: warn ? "err" : "ok", msg: parts.join(" ") } : null);
       setFormKey((k) => k + 1);
       load(); reloadSoon(load);
       if (onDeviceChanged) onDeviceChanged({ carriedDoc: carryDoc });
