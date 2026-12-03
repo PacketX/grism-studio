@@ -563,7 +563,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               <p className="set-hint">{L(m.description, lang)}</p>
               {inst.configured === false
                 ? <p className="set-hint warn">{tr("mod.unconfiguredHere")}</p>
-                : <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span> {inst.summary}</p>}
+                : (instPorts(inst).length > 0 || inst.summary) ? <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span> {inst.summary}</p> : null}
               <p className="set-hint dim">{trFor(tr, inst.type, "detailNote")}</p>
             </>} />
         ))}
@@ -595,7 +595,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               <span className={"mod-status" + (inst ? (unconfigured ? " on part" : " on") : "")}>{inst ? tr(unconfigured ? "mod.activeUnconfigured" : "mod.active") : tr("mod.inactive")}</span>
               <span className="sys-card-metric">{inst && inst.type === "mec" && sessions != null ? tr("mod.sessions") + " " + sessions : ""}</span></h3>
             <p className="set-hint">{L(m.description, lang)}</p>
-            {inst && !unconfigured && <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span> #{inst.id}{inst.name ? " · " + inst.name : ""} — {inst.summary}
+            {inst && !unconfigured && <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span> #{inst.id}{inst.name ? " · " + inst.name : ""}{inst.summary ? " — " + inst.summary : ""}
               {inst.problems?.length > 0 && <span className="err"> {inst.problems.join("; ")}</span>}</p>}
             {unconfigured && <p className="set-hint warn">{tr("mod.unconfigured")}</p>}
             {mine.length > 1 && <p className="set-hint warn">{tr("mod.otherInstances").replace("{n}", String(mine.length - 1))}</p>}

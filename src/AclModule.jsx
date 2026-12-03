@@ -97,8 +97,7 @@ function Conds({ row, onChange, ctx, tr, onEditFilter, onNewFilter }) {
                   <button type="button" className="tag-x" title={tr("acl.remove")}
                     onClick={() => { const rest = toks.filter((_, j) => j !== i); if (rest.length || groups.length === 1) setGroup(gi, { ...g, fids: aclJoin(rest) }); else dropGroup(gi); }}>×</button>
                 </span>))}
-              <PickFilter onAdd={(t) => addTok(gi, t)} ctx={ctx} taken={new Set(groups.flatMap((x) => aclTokens(x.fids).map((y) => y.tok)))} tr={tr} />
-              {onNewFilter && <button type="button" className="acl-newf" title={tr("acl.newFilterTip")} onClick={() => onNewFilter(gi)}>{tr("acl.newFilter")}</button>}
+              <PickFilter onAdd={(t) => addTok(gi, t)} onNew={onNewFilter ? () => onNewFilter(gi) : null} ctx={ctx} taken={new Set(groups.flatMap((x) => aclTokens(x.fids).map((y) => y.tok)))} tr={tr} />
               {/* "+ and…" can be taken back: a group goes with its ×, while another group remains */}
               {groups.length > 1 && <button type="button" className="tag-x acl-gx" title={tr("acl.groupDel")} onClick={() => dropGroup(gi)}>×</button>}
             </span>
@@ -112,13 +111,15 @@ function Conds({ row, onChange, ctx, tr, onEditFilter, onNewFilter }) {
 /* a filter is picked from a list, never typed (the user, 2026-12-03): the
    document's filters and the lists the device holds outside the document
    (run1.xml and the like), minus the ones the row already names */
-function PickFilter({ onAdd, ctx, taken, tr }) {
+function PickFilter({ onAdd, onNew, ctx, taken, tr }) {
   const docOpts = (ctx.filters || []).filter((f) => !taken.has(f.id));
   const devOpts = (ctx.deviceFilters || []).filter((f) => !taken.has(f.id));
-  if (!docOpts.length && !devOpts.length) return null;
+  if (!docOpts.length && !devOpts.length && !onNew) return null;
   return (
-    <select className="acl-pick" value="" title={tr("acl.addFilterTip")} onChange={(e) => { if (e.target.value) onAdd(e.target.value); }}>
+    <select className="acl-pick" value="" title={tr("acl.addFilterTip")} onChange={(e) => { const v = e.target.value; if (v === "__new") onNew(); else if (v) onAdd(v); }}>
       <option value="">{tr("acl.addFilter")}</option>
+      {/* a new filter is the list's first entry (the user, 2026-12-03), not a button of its own */}
+      {onNew && <option value="__new">{tr("acl.newFilter")}</option>}
       {docOpts.length > 0 && <optgroup label={tr("acl.docGroup")}>{docOpts.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</optgroup>}
       {devOpts.length > 0 && <optgroup label={tr("acl.devGroup")}>{devOpts.map((f) => <option key={f.id} value={f.id}>{(f.refs ? tr("acl.devOpt").replace("{n}", Number(f.refs).toLocaleString()) : tr("acl.devOptNo")).replace("{f}", f.id)}</option>)}</optgroup>}
     </select>);
@@ -288,10 +289,12 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
             <p className="modal-body">{tr("acl.filterModalNote")}</p>
             <div className="acl-fmodal-body">{ctx.renderFilterEditor(fedit.id) || <p className="set-hint dim">{tr("acl.filterGone")}</p>}</div>
             <div className="mod-pv-actions">
-              {fedit.created && <button className="copy-btn danger" onClick={discardNew}>{tr("acl.filterCancelNew")}</button>}
-              {/* no "open on the Filters tab" here: the editor is the same, and leaving
-                  the ACL tab mid-edit is what the user ran into (2026-12-03) */}
-              <button className="sys-refresh" onClick={closeEdit}>{tr("acl.filterDone")}</button>
+              {/* Discard is a quiet text button, Done the one button that matters (the
+                  user, 2026-12-03: 捨棄這個篩選器按鈕太大 完成按鈕太小); no "open on the
+                  Filters tab" here: the editor is the same, and leaving the ACL tab
+                  mid-edit is what the user ran into */}
+              {fedit.created && <button className="acl-discard" onClick={discardNew}>{tr("acl.filterCancelNew")}</button>}
+              <button className="acl-done" onClick={closeEdit}>{tr("acl.filterDone")}</button>
             </div>
           </div>
         </div>)}

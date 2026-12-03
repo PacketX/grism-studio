@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.341.0";
+export const STUDIO_VERSION = "2.342.0";
 
 export const I18N = {
   en: {
@@ -505,7 +505,7 @@ export const I18N = {
     "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table", "acl.tableUp": "Move the table up", "acl.tableDown": "Move the table down",
     "acl.rowAdd": "+ Add a rule", "acl.rowIns": "Insert a row below", "acl.rules": "rules",
     "acl.any": "any of", "acl.all": "all of", "acl.and": "and", "acl.neg": "not", "acl.negTip": "Negate: this filter must not match", "acl.negOffTip": "Negated: this filter must not match; click to match it again",
-    "acl.addFilter": "+ F…", "acl.addFilterTip": "Pick a filter for this group: one of the document's, or a list the device holds", "acl.addGroup": "+ and…", "acl.addGroupTip": "Another condition group: both groups must hold (each is one chain step)",
+    "acl.addFilter": "+ F…", "acl.addFilterTip": "Pick a filter for this group: a new one, one of the document's, or a list the device holds", "acl.addGroup": "+ and…", "acl.addGroupTip": "Another condition group: both groups must hold (each is one chain step)",
     "acl.docGroup": "Filters in the document", "acl.devGroup": "Lists on the device", "acl.devOpt": "{f} · device list ({n} entries)", "acl.devOptNo": "{f} · device list", "acl.groupDel": "Take this condition group back",
     "acl.remove": "Remove", "acl.gotoFilter": "Open {f} on the Filters tab",
     "acl.actNone": "not forwarded", "acl.actDrop": "drop (counted)", "acl.actTo": "send to…", "acl.destPh": "port or output (P1, O3)",
@@ -516,7 +516,7 @@ export const I18N = {
     "acl.checking": "Checking with the device…", "acl.problems": "The device would refuse this:", "acl.warnings": "Notes:", "acl.steps": "{n} chain steps",
     "acl.empty": "No table: nothing from any port is forwarded. Add an ingress table to start.",
     "acl.note": "Top to bottom, the first row that matches decides; a row's condition groups must all hold. Click a filter chip to edit the filter here, or make a new one beside a rule; hover a chip and press \"not\" to negate it. Outputs are edited on the Outputs tab.",
-    "acl.editFilterTip": "Edit this filter here", "acl.newFilter": "+ new filter", "acl.newFilterTip": "Make a new filter and add it to this group",
+    "acl.editFilterTip": "Edit this filter here", "acl.newFilter": "New filter…", "acl.newFilterTip": "Make a new filter and add it to this group",
     "acl.editFilterTitle": "Edit {f}", "acl.newFilterTitle": "New filter {f}",
     "acl.filterModalNote": "The filter is edited in the document; it reaches the device when the tables are applied (or the document is submitted from the Export tab).",
     "acl.filterDone": "Done", "acl.filterCancelNew": "Discard this filter", "acl.filterGone": "This filter is no longer in the document.",
@@ -1755,7 +1755,7 @@ export const I18N = {
     "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表", "acl.tableUp": "表格上移", "acl.tableDown": "表格下移",
     "acl.rowAdd": "+ 新增規則", "acl.rowIns": "在下方插入一列", "acl.rules": "列",
     "acl.any": "任一", "acl.all": "全部", "acl.and": "且", "acl.neg": "非", "acl.negTip": "反向:這個篩選器不命中才算", "acl.negOffTip": "已反向:這個篩選器不命中才算;再按一次取消",
-    "acl.addFilter": "+ F…", "acl.addFilterTip": "從清單挑一個篩選器加進這組:文件裡的,或裝置上的清單", "acl.addGroup": "+ 且…", "acl.addGroupTip": "再加一組條件:兩組都要成立(各自一個鏈結步驟)",
+    "acl.addFilter": "+ F…", "acl.addFilterTip": "從清單挑一個篩選器加進這組:新篩選器、文件裡的,或裝置上的清單", "acl.addGroup": "+ 且…", "acl.addGroupTip": "再加一組條件:兩組都要成立(各自一個鏈結步驟)",
     "acl.docGroup": "文件裡的篩選器", "acl.devGroup": "裝置上的清單", "acl.devOpt": "{f} · 裝置清單({n} 筆)", "acl.devOptNo": "{f} · 裝置清單", "acl.groupDel": "收回這組條件",
     "acl.remove": "移除", "acl.gotoFilter": "到篩選器分頁開啟 {f}",
     "acl.actNone": "不轉送", "acl.actDrop": "丟棄(計數)", "acl.actTo": "送往…", "acl.destPh": "埠或輸出(P1、O3)",
@@ -1766,7 +1766,7 @@ export const I18N = {
     "acl.checking": "向裝置檢查中…", "acl.problems": "裝置會拒絕:", "acl.warnings": "提醒:", "acl.steps": "{n} 個鏈結步驟",
     "acl.empty": "沒有任何表格:每個埠進來的封包都不轉送。按「新增入口表格」開始。",
     "acl.note": "由上往下,第一列命中生效;一列的條件群組都要成立。點篩選器 chip 可在這裡直接編輯,也可以在規則旁新增篩選器;滑到 chip 上按「非」可反向。輸出在輸出分頁編輯。",
-    "acl.editFilterTip": "在這裡編輯這個篩選器", "acl.newFilter": "+ 新篩選器", "acl.newFilterTip": "新增一個篩選器並加進這組條件",
+    "acl.editFilterTip": "在這裡編輯這個篩選器", "acl.newFilter": "新篩選器…", "acl.newFilterTip": "新增一個篩選器並加進這組條件",
     "acl.editFilterTitle": "編輯 {f}", "acl.newFilterTitle": "新篩選器 {f}",
     "acl.filterModalNote": "篩選器改在文件裡;按規則表的套用(或匯出頁送出)才寫進裝置。",
     "acl.filterDone": "完成", "acl.filterCancelNew": "捨棄這個篩選器", "acl.filterGone": "這個篩選器已不在文件裡。",
