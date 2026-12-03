@@ -278,7 +278,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, ins
             <div className="acl-fmodal-body">{ctx.renderFilterEditor(fedit.id) || <p className="set-hint dim">{tr("acl.filterGone")}</p>}</div>
             <div className="mod-pv-actions">
               {fedit.created && <button className="copy-btn danger" onClick={discardNew}>{tr("acl.filterCancelNew")}</button>}
-              {ctx.onGotoScope && <button className="copy-btn" onClick={() => { const id = fedit.id; closeEdit(); ctx.onGotoScope("F" + id); }}>{tr("acl.openInTab")}</button>}
+              {/* no "open on the Filters tab" here: the editor is the same, and leaving
+                  the ACL tab mid-edit is what the user ran into (2026-12-03) */}
               <button className="sys-refresh" onClick={closeEdit}>{tr("acl.filterDone")}</button>
             </div>
           </div>

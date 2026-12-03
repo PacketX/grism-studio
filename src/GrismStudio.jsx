@@ -1330,8 +1330,12 @@ export default function GrismStudio() {
             onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }} />
         )}
         {/* the ACL module's tables name the document's filters and outputs, so
-            the editor gets them (and the ports) from the loaded document */}
-        {tab === "acl" && (
+            the editor gets them (and the ports) from the loaded document. It
+            stays mounted while the instance exists and is only hidden on the
+            other tabs, so an edit in progress survives a trip to the Filters
+            tab and back (the user, 2026-12-03: 過去之後 就回不到ACL). */}
+        {moduleTabs.includes("acl") && (
+          <div style={tab === "acl" ? { display: "contents" } : { display: "none" }}>
           <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
             onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
             ctx={{ filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
@@ -1349,6 +1353,7 @@ export default function GrismStudio() {
               // placeholder filter an instance left there must not push a new filter into them
               newFilter: () => { const nextId = Math.max(0, ...doc.filters.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
               deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })) }} />
+          </div>
         )}
         {tab === "capture" && (
           <CaptureTab loggedIn={!!login.who} t={t} doc={doc} loopPorts={loopPorts}

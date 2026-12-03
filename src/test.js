@@ -6153,7 +6153,7 @@ group("ACL module tables");
   const out = C.serializeRun(dc);
   check("written back as separate lines, the trailing one last", /<!-- hosts -->\n  <!-- grism-module acl#1 [^\n]*-->\n  <filter/.test(out) && /<\/filter>\n  <!-- grism-module acl#2 [^\n]*-->\n<\/run>/.test(out), out);
   check("the comment round trip is stable", C.serializeRun(C.parseRun(out).doc) === out);
-  check("the new ACL editor strings exist in both languages", ["acl.editFilterTip", "acl.newFilter", "acl.newFilterTitle", "acl.editFilterTitle", "acl.filterModalNote", "acl.filterDone", "acl.filterCancelNew", "acl.openInTab", "acl.filterGone", "mod.docDirty", "mod.applyAskDoc"]
+  check("the new ACL editor strings exist in both languages", ["acl.editFilterTip", "acl.newFilter", "acl.newFilterTitle", "acl.editFilterTitle", "acl.filterModalNote", "acl.filterDone", "acl.filterCancelNew", "acl.filterGone", "mod.docDirty", "mod.applyAskDoc"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
 }
 

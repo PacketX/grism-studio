@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.338.0";
+export const STUDIO_VERSION = "2.339.0";
 
 export const I18N = {
   en: {
@@ -518,7 +518,7 @@ export const I18N = {
     "acl.editFilterTip": "Edit this filter here", "acl.newFilter": "+ new filter", "acl.newFilterTip": "Make a new filter and add it to this group",
     "acl.editFilterTitle": "Edit {f}", "acl.newFilterTitle": "New filter {f}",
     "acl.filterModalNote": "The filter is edited in the document; it reaches the device when the tables are applied (or the document is submitted from the Export tab).",
-    "acl.filterDone": "Done", "acl.filterCancelNew": "Discard this filter", "acl.openInTab": "Open on the Filters tab", "acl.filterGone": "This filter is no longer in the document.",
+    "acl.filterDone": "Done", "acl.filterCancelNew": "Discard this filter", "acl.filterGone": "This filter is no longer in the document.",
     "mod.docDirty": "The document holds filter or output changes the device has not seen: Apply writes them together with the tables.",
     "mod.applyAskDoc": "The filters and outputs changed in the document go with it.",
     "acl.pre": "Pre-processing at ingress", "acl.inAttrs": "ingress marking {a}", "acl.outAttrs": "marking {a}",
@@ -1767,7 +1767,7 @@ export const I18N = {
     "acl.editFilterTip": "在這裡編輯這個篩選器", "acl.newFilter": "+ 新篩選器", "acl.newFilterTip": "新增一個篩選器並加進這組條件",
     "acl.editFilterTitle": "編輯 {f}", "acl.newFilterTitle": "新篩選器 {f}",
     "acl.filterModalNote": "篩選器改在文件裡;按規則表的套用(或匯出頁送出)才寫進裝置。",
-    "acl.filterDone": "完成", "acl.filterCancelNew": "捨棄這個篩選器", "acl.openInTab": "到篩選器分頁開啟", "acl.filterGone": "這個篩選器已不在文件裡。",
+    "acl.filterDone": "完成", "acl.filterCancelNew": "捨棄這個篩選器", "acl.filterGone": "這個篩選器已不在文件裡。",
     "mod.docDirty": "篩選器/輸出有裝置尚未收到的修改:按套用會連同規則表一起寫入裝置。",
     "mod.applyAskDoc": "文件裡改過的篩選器與輸出也會一起送出。",
     "acl.pre": "入口前處理", "acl.inAttrs": "入口標記 {a}", "acl.outAttrs": "標記 {a}",
