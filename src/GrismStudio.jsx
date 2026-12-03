@@ -195,10 +195,14 @@ export default function GrismStudio() {
       setModInstances(Array.isArray(d?.instances) ? d.instances : []);
     } catch { setModInstances([]); }
   }, []);
-  const moduleMode = modInstances.some((i) => i.type === "mec");
+  // the module pages the pipeline may show, in this order (MEC breakout, the
+  // ACL rule tables); one per module type the device holds an instance of
+  const MODULE_TABS = ["mec", "acl"];
+  const moduleTabs = MODULE_TABS.filter((m) => modInstances.some((i) => i.type === m));
+  const moduleMode = moduleTabs.length > 0;
   const WORKSPACES = [
     { id: "overview", tabs: ["overview"] },
-    { id: "pipeline", tabs: [...(moduleMode ? ["mec"] : []), "chain", "inputs", "outputs", "actions", "filters", "simulate", "export", "capture"] },
+    { id: "pipeline", tabs: [...moduleTabs, "chain", "inputs", "outputs", "actions", "filters", "simulate", "export", "capture"] },
     { id: "traffic", tabs: ["trafficPorts", "trafficSessions", "trafficServices", "trafficCountries", "trafficL2gre", "trafficMec", "trafficBlocked"] },
     { id: "system", tabs: ["status", "syslog", "settings"] },
   ];
@@ -212,10 +216,12 @@ export default function GrismStudio() {
     if (workspace !== "pipeline") { setHealthOpen(false); setAdvOpen(false); setEditorOpen(false); }
   }, [workspace]);
   const gotoWorkspace = (wid) => { const w = WORKSPACES.find((x) => x.id === wid); if (w) setTab(w.tabs[0]); };
-  // the MEC tab goes with the instance: released while it is open, the editor shows
+  // a module's tab goes with its instance: released while it is open, the
+  // next module's page shows, else the editor
+  const moduleTabsKey = moduleTabs.join(",");
   useEffect(() => {
-    if (!moduleMode && tab === "mec") setTab("chain");
-  }, [moduleMode, tab]);
+    if (MODULE_TABS.includes(tab) && !moduleTabs.includes(tab)) setTab(moduleTabs[0] || "chain");
+  }, [moduleTabsKey, tab]);
 
   // --- per-section undo/redo history (filters / inputs / outputs / actions / chains) ---
   // Each section keeps its own past/future stacks of JSON snapshots. We snapshot a
@@ -953,13 +959,13 @@ export default function GrismStudio() {
                   const editorKeys = ["chain", "filters", "inputs", "outputs", "actions", "simulate", "export"];
                   const onEditorTab = editorKeys.includes(tab);
                   const editorShown = !moduleMode || editorOpen || onEditorTab;
-                  const foldEditor = () => { setEditorOpen(false); setAdvOpen(false); if (onEditorTab) setTab("mec"); };
+                  const foldEditor = () => { setEditorOpen(false); setAdvOpen(false); if (onEditorTab) setTab(moduleTabs[0]); };
                   const editorCount = (doc.chains?.length ?? 0) + (doc.filters?.length ?? 0) + advCount;
                   return (
                     <nav className="tabs ws-tabs">
                       {/* the module's own page first, set apart from the editor's
                           tabs: it rewrites the configuration they show */}
-                      {moduleMode && tabBtn("mec")}
+                      {moduleMode && moduleTabs.map(tabBtn)}
                       {moduleMode && <span className="tab-divider" aria-hidden="true" />}
                       {moduleMode && (
                         <span className={"tab-group" + (editorShown ? "" : " collapsed")}>
@@ -1323,6 +1329,15 @@ export default function GrismStudio() {
           <ModulesTab mode="detail" moduleType="mec" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
             onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }} />
         )}
+        {/* the ACL module's tables name the document's filters and outputs, so
+            the editor gets them (and the ports) from the loaded document */}
+        {tab === "acl" && (
+          <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
+            onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }}
+            ctx={{ filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
+              outputs: doc.outputs.map((o) => ({ id: "O" + o.id, label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
+              ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope }} />
+        )}
         {tab === "capture" && (
           <CaptureTab loggedIn={!!login.who} t={t} doc={doc} loopPorts={loopPorts}
             ports={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs}
@@ -1472,7 +1487,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, onGotoScope, lang, 
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
   const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
-  const [openTables, setOpenTables] = React.useState({}); // Overview: the ingress tables the reader folded (all open by default)
+  const [openTables, setOpenTables] = React.useState({}); // Overview: the ingress tables the reader opened (all folded by default, 2.337.0)
 
   /* templateName holds the English title -- it is the key the gallery is looked
      up by -- so anything shown to the reader goes through tmplText. */
@@ -1575,10 +1590,12 @@ function OverviewTab({ doc, docSource, templateName, onGoto, onGotoScope, lang, 
             )}
           </h3>
           <p className="ov-rules-note">{tr("ov.rulesNote")}</p>
-          {/* every table open until the reader folds one (2.331.0; the user: 登入後全部展開應該沒關係) */}
+          {/* every table folded until the reader opens one, or opens them all
+              (2.337.0; the user: 預設首頁的規則表改成全部收合 -- 2.331.0 had them
+              all open) */}
           {rules.groups.map((g) => (
             <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs} goto={onGotoScope}
-              open={openTables[g.ingress] ?? true} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? true) }))} />
+              open={openTables[g.ingress] ?? false} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? false) }))} />
           ))}
           {rules.unusedFilters.length > 0 && (
             <p className="ov-rules-unused">{tr("ov.unusedFilters")}: {rules.unusedFilters.map((f) => (

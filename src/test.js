@@ -6094,6 +6094,54 @@ group("rules table (docRules)");
   check("the parse leaves a chain without comments as it was", !("fidNote" in d.chains[0].tree) && !("note" in d.chains[2].tree));
 }
 
+/* ---------- the ACL module's tables (AclModule.jsx helpers; pywww modules.py AclModule renders them) ---------- */
+group("ACL module tables");
+{
+  const f = C.aclFormFromParams({ name: " ACL ", tables: [
+    { in: "P0,P1", name: "uplink", rules: [{ conds: [{ fids: "f2", op: "OR", alt: "vlan921" }, { fids: "F1", op: "and" }], out: "O1" }, { conds: [{ fids: "F1,!F2", op: "and" }], out: "0", note: "" }] },
+    { in: "P2", rules: [{ conds: [], out: "P3", note: "the rest" }] },
+    { in: "P4" },
+  ] });
+  check("the form keeps the tables and closes each with a default row", f.name === "ACL" && f.tables.length === 3
+    && f.tables[0].rules.length === 3 && f.tables[0].rules[2].conds.length === 0 && f.tables[0].rules[2].out === ""
+    && f.tables[1].rules.length === 1 && f.tables[1].rules[0].out === "P3" && f.tables[2].rules.length === 1);
+  check("the groups are normalised (op lower-case, strings trimmed)", f.tables[0].rules[0].conds[0].op === "or" && f.tables[0].rules[0].conds[1].op === "and" && f.tables[0].rules[0].conds[0].fids === "f2");
+  check("a row's note is its last step's alt, a default row's its own", C.aclRowNote(f.tables[0].rules[0]) === "" && C.aclRowNote({ conds: [{ fids: "F1", op: "or", alt: "x" }], out: "", note: "y" }) === "x"
+    && C.aclRowNote(f.tables[1].rules[0]) === "the rest");
+  const r1 = C.aclSetRowNote(f.tables[0].rules[0], "listed");
+  check("setting the note writes the last step's alt", r1.conds[1].alt === "listed" && r1.conds[0].alt === "vlan921" && r1.note === "");
+  const r2 = C.aclSetRowNote(f.tables[1].rules[0], "all else");
+  check("and a default row's own note", r2.note === "all else" && r2.conds.length === 0);
+  check("tokens: negation and case", JSON.stringify(C.aclTokens(" !f2, F1 ,")) === JSON.stringify([{ tok: "F2", neg: true }, { tok: "F1", neg: false }]) && C.aclJoin(C.aclTokens("!f2,F1")) === "!F2,F1");
+  const tr = makeT("en");
+  check("a complete form has nothing missing", C.aclMissing(f, tr).length === 0, JSON.stringify(C.aclMissing(f, tr)));
+  const bad = C.aclFormFromParams({ tables: [{ in: "", rules: [{ conds: [{ fids: "", op: "or" }], out: "P1" }, { conds: [{ fids: "G7", op: "or" }], out: "" }] }] });
+  const miss = C.aclMissing(bad, tr);
+  check("an empty ingress, an empty group and a non-filter token are named", miss.length === 3 && /no ingress/.test(miss[0]) && /names no filter/.test(miss[1]) && /not a filter reference/.test(miss[2]), JSON.stringify(miss));
+  check("the new-row and new-table shapes", C.aclEmptyRow().conds.length === 1 && C.aclEmptyRow().conds[0].fids === "" && C.aclEmptyTable("P5").in === "P5" && C.aclEmptyTable().rules.length === 1 && C.aclEmptyTable().rules[0].conds.length === 0);
+  check("the ACL strings exist in both languages", ["tab.acl", "mod.acl.enableAskBody", "mod.acl.enableAskBodyNone", "mod.acl.releaseAskBody", "mod.acl.applyAskBody", "mod.derived",
+    "acl.ingress", "acl.tableAdd", "acl.rowAdd", "acl.any", "acl.all", "acl.and", "acl.neg", "acl.addFilter", "acl.addGroup", "acl.actNone", "acl.actDrop", "acl.actTo",
+    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "acl.note", "acl.missingIn", "acl.missingFilter", "acl.badFilter", "acl.tableN", "acl.rowN"]
+    .every((k) => I18N.en[k] && I18N["zh-TW"][k] && (I18N.en[k] !== I18N["zh-TW"][k] || ["tab.acl", "acl.addFilter"].includes(k))));
+  // the Overview does not take a module's marker comment for a table's name
+  const { doc: d } = C.parseRun(`<run>
+  <filter id="1" name="a"><or><find name="ip.src" relation="==" content="1.1.1.1"/></or></filter>
+  <!-- grism-module acl#1 {"slot":0,"version":1,"params":{"name":"","tables":[]}} -->
+  <chain>
+    <in>P0</in>
+    <fid>F1</fid>
+    <out>P1</out>
+  </chain>
+  <!-- the downlink -->
+  <chain>
+    <in>P1</in>
+    <out>P0</out>
+  </chain>
+</run>`);
+  const rules = C.docRules(d, { t: tr, hbTargets: [], deviceFilters: [] });
+  check("a module marker is not the table's description; a plain comment is", rules.groups[0].desc === "" && rules.groups[1].desc === "the downlink", JSON.stringify(rules.groups.map((g) => g.desc)));
+}
+
 /* ---------- results ---------- */
 console.log("\n" + "=".repeat(40));
 console.log(`  ${_pass} passed, ${_fail} failed`);

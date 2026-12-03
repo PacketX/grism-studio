@@ -790,6 +790,52 @@ export function chainRules(chain, ctx) {
 /* Every chain of the document as rules, grouped by ingress (chains naming the
    same ports go in one table, each row saying which chain), with the ingress
    actions that run before any chain and the filters no chain names. */
+/* ===================== the ACL module's tables =====================
+   pywww's AclModule (modules.py) keeps the chains as ordered rule tables:
+   tables: [{name, in, in_attrs, attrs, rules: [{conds: [{fids, op, alt}],
+   out, attrs, note}]}], every table ending in a row with no conditions -- its
+   default, what no row matched. The editor (AclModule.jsx) works on that
+   shape; these keep it in order. A row's note, as the Overview reads it, is
+   the alt of its last step, or the row's own note when it has no step. */
+export const aclDefaultRow = () => ({ conds: [], out: "", attrs: {}, note: "" });
+export const aclEmptyRow = () => ({ conds: [{ fids: "", op: "or", alt: "" }], out: "", attrs: {}, note: "" });
+export const aclEmptyTable = (ingress = "") => ({ name: "", in: ingress, in_attrs: {}, attrs: {}, rules: [aclDefaultRow()] });
+const aclStr = (v) => String(v ?? "").trim();
+export function aclFormFromParams(params) {
+  const tables = Array.isArray(params?.tables) ? params.tables : [];
+  return {
+    name: aclStr(params?.name),
+    tables: tables.map((t) => {
+      const rules = (Array.isArray(t?.rules) ? t.rules : []).map((r) => ({
+        conds: (Array.isArray(r?.conds) ? r.conds : []).map((s) => ({ fids: aclStr(s?.fids), op: aclStr(s?.op).toLowerCase() === "and" ? "and" : "or", alt: aclStr(s?.alt) })),
+        out: aclStr(r?.out), attrs: { ...(r?.attrs && typeof r.attrs === "object" ? r.attrs : {}) }, note: aclStr(r?.note) }));
+      // the default row closes every table
+      if (!rules.length || rules[rules.length - 1].conds.length) rules.push(aclDefaultRow());
+      return { name: aclStr(t?.name), in: aclStr(t?.in), in_attrs: { ...(t?.in_attrs || {}) }, attrs: { ...(t?.attrs || {}) }, rules };
+    }),
+  };
+}
+export const aclRowNote = (r) => (r.conds.length ? r.conds[r.conds.length - 1].alt : r.note) || "";
+export const aclSetRowNote = (r, text) => (r.conds.length
+  ? { ...r, note: "", conds: r.conds.map((s, i) => (i === r.conds.length - 1 ? { ...s, alt: text } : s)) }
+  : { ...r, note: text });
+/* the tokens of a group: [{tok: "F7", neg: true}] */
+export const aclTokens = (fids) => aclStr(fids).split(",").map((s) => s.trim()).filter(Boolean).map((s) => ({ tok: s.replace(/^!/, "").toUpperCase(), neg: s.startsWith("!") }));
+export const aclJoin = (toks) => toks.map((x) => (x.neg ? "!" : "") + x.tok).join(",");
+/* what still has to be filled in before the device can take the tables: [string] */
+export function aclMissing(form, tr = (k) => k) {
+  const out = [];
+  (form?.tables || []).forEach((t, ti) => {
+    const tn = tr("acl.tableN").replace("{n}", String(ti + 1));
+    if (!aclStr(t.in)) out.push(tn + ": " + tr("acl.missingIn"));
+    t.rules.forEach((r, ri) => {
+      if (r.conds.some((s) => !aclTokens(s.fids).length)) out.push(tn + " " + tr("acl.rowN").replace("{n}", String(ri + 1)) + ": " + tr("acl.missingFilter"));
+      if (r.conds.some((s) => aclTokens(s.fids).some((x) => !/^F\d+$/.test(x.tok)))) out.push(tn + " " + tr("acl.rowN").replace("{n}", String(ri + 1)) + ": " + tr("acl.badFilter"));
+    });
+  });
+  return out;
+}
+
 export function docRules(doc, ctx = {}) {
   const filters = doc?.filters ?? [], outputs = doc?.outputs ?? [];
   const groups = [];
@@ -799,9 +845,10 @@ export function docRules(doc, ctx = {}) {
     if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, cids: [], pre: [], rows: [], desc: "" }; groups.push(g); }
     g.chains++;
     g.cids.push(c.cid);   // what a link from the table opens in the chains tab
-    // the comment above the <chain> ("packets from V101 (Left UG_1)") names the table
+    // the comment above the <chain> ("packets from V101 (Left UG_1)") names the
+    // table; a module's marker comment (grism-module acl#1 {...}) is not a name
     const desc = String(c._comment || "").trim();
-    if (desc && !g.desc.includes(desc)) g.desc = g.desc ? g.desc + " / " + desc : desc;
+    if (desc && !/^grism-module\b/.test(desc) && !g.desc.includes(desc)) g.desc = g.desc ? g.desc + " / " + desc : desc;
     chainRules(c, { ...ctx, filters, outputs }).forEach((r) => g.rows.push({ ...r, chain: i + 1, cid: c.cid }));
   });
   groups.forEach((g) => {

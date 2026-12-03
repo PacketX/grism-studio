@@ -32,8 +32,16 @@
    required only then); `wide` gives it the whole row.
    ============================================================ */
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import AclEditor from "./AclModule.jsx";
+import { aclFormFromParams, aclMissing } from "./grism-core.js";
 
 const L = (d, lang) => (d && typeof d === "object" ? (d[lang === "zh-TW" ? "zh" : "en"] || d.en || "") : (d ?? ""));
+/* a module may word a message its own way: "mod.<type>.<key>" when the
+   dictionary has it, else the generic "mod.<key>" (the ACL module reads the
+   chains in where the MEC module replaces the configuration) */
+const trFor = (tr, type, key) => { const k = "mod." + type + "." + key; const v = tr(k); return v !== k ? v : tr("mod." + key); };
+/* the module whose form is not drawn from the schema */
+const CUSTOM = { acl: { editor: AclEditor, fromParams: aclFormFromParams, missing: aclMissing } };
 
 async function getJson(path) {
   const r = await fetch(path, { credentials: "include" });
@@ -265,11 +273,13 @@ function TableField({ f, rows, onChange, lang, tr, suggest }) {
    show. Apply goes through the confirm the parent shows; Cancel puts the
    fields back to what the device holds; Preview XML asks the device what it
    would write for the fields as they stand and shows it, writing nothing. */
-function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, onApply, title, suggest }) {
-  const [form, setForm] = useState(() => formFromParams(module.schema, inst?.params || {}));
+function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, onApply, title, suggest, ctx }) {
+  const custom = CUSTOM[module.type];
+  const initial = () => (custom ? custom.fromParams(inst?.params || {}) : formFromParams(module.schema, inst?.params || {}));
+  const [form, setForm] = useState(initial);
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const reset = () => setForm(formFromParams(module.schema, inst?.params || {}));
-  const dirty = JSON.stringify(form) !== JSON.stringify(formFromParams(module.schema, inst?.params || {}));
+  const reset = () => setForm(initial());
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial());
   // the preview: null, { loading }, { data } (preview_module's answer) or { err }
   const [preview, setPreview] = useState(null);
   const [pvView, setPvView] = useState("xml");     // xml (the module's elements) | run (the whole run.xml) | args
@@ -321,10 +331,12 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
   // a required field is empty; a table is missing when it must have a row and
   // has none, or when any row leaves a required column empty
   const blank = isBlank;
-  const missing = visible.filter((f) => (f.type === "table"
+  // what is missing: the generic form's required fields by label, a custom
+  // editor's own list of words
+  const missing = custom ? custom.missing(form, tr) : visible.filter((f) => (f.type === "table"
     ? ((f.required && (form[f.key] || []).length === 0)
       || (form[f.key] || []).some((row) => (f.columns || []).some((c) => c.required && colOn(c, row) && blank(row[c.key]))))
-    : (f.required && blank(form[f.key]))));
+    : (f.required && blank(form[f.key])))).map((f) => L(f.label, lang));
   // the advanced fields fold away, unless one of them is set off its default
   const isAdv = (f) => f.group === "advanced";
   const advUsed = (f) => { const v = form[f.key]; if (f.type === "bool") return !!v !== !!f.default; if (f.type === "table") return (v || []).length > 0; return !blank(v) && String(v) !== String(f.default ?? ""); };
@@ -351,11 +363,14 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
           dependent={!!f.when} suggest={suggest} />
       ))}
     </div>));
+  const Editor = custom?.editor;
   return (
     <section className="sys-card wide mod-form-card mod-card">
       {title}
-      {renderSegments(segmentsOf(visible.filter((f) => !isAdv(f))))}
-      {advFields.length > 0 && (
+      {Editor
+        ? <Editor form={form} setForm={setForm} ctx={ctx || {}} tr={tr} lang={lang} canOperate={canOperate} inst={inst} module={module} />
+        : renderSegments(segmentsOf(visible.filter((f) => !isAdv(f))))}
+      {!Editor && advFields.length > 0 && (
         <div className="mod-adv-section">
           <button type="button" className="copy-btn mod-adv-toggle" aria-expanded={showAdvFields} disabled={advInUse}
             title={advInUse ? tr("mod.advFieldsKeep") : undefined} onClick={() => setAdvOpened((v) => !v)}>
@@ -363,7 +378,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
           {showAdvFields && renderSegments(segmentsOf(advFields))}
         </div>)}
       {notice &&<p className={"set-hint " + (notice.kind === "ok" ? "ok" : "err")}>{notice.msg}</p>}
-      {missing.length > 0 && <p className="set-hint dim">{tr("mod.missing")}: {missing.map((f) => L(f.label, lang)).join(", ")}</p>}
+      {missing.length > 0 && <p className="set-hint dim">{tr("mod.missing")}: {missing.join(", ")}</p>}
       <div className="set-actions">
         <button className="copy-btn mod-preview-btn" disabled={!canOperate || busy != null || !!preview?.loading} onClick={doPreview}>{preview?.loading ? tr("mod.previewing") : tr("mod.previewXml")}</button>
         <button className="copy-btn" disabled={busy != null || !dirty} onClick={reset}>{tr("mod.cancel")}</button>
@@ -373,8 +388,9 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
     </section>);
 }
 
-export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec" }) {
+export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx }) {
   const tr = t || ((k) => k);
+  const [handwrittenChains, setHandwrittenChains] = useState(0); // chains outside the modules: what the ACL module's apply reads in
   const [catalogue, setCatalogue] = useState(null);     // [{type, name, description, schema, version}]
   const [instances, setInstances] = useState([]);
   const [listState, setListState] = useState("idle");  // idle | loading | ok | error
@@ -398,6 +414,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
       setCatalogue(cat.modules || []);
       setInstances(inst.instances || []);
       setHandwritten(!!inst.handwritten);
+      setHandwrittenChains(Number(inst.handwritten_chains) || 0);
       setListState("ok");
     } catch { setListState("error"); }
   }, []);
@@ -448,7 +465,9 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   // came with edge_port; the device migrates them, but be safe)
   const instPorts = (inst) => [...new Set([inst.params?.ran_port, inst.params?.core_port, inst.params?.edge_port,
     ...((inst.params?.edges || []).map((e) => e?.port)),
-    ...((inst.params?.rules || []).filter((r) => (r?.action || "breakout") === "breakout").map((r) => r?.port))].filter(Boolean))];
+    ...((inst.params?.rules || []).filter((r) => (r?.action || "breakout") === "breakout").map((r) => r?.port)),
+    // the ACL module: every table's ingress ports
+    ...((inst.params?.tables || []).flatMap((tb) => String(tb?.in || "").split(",").map((s) => s.trim())))].filter(Boolean))];
   const portChips = (inst) => instPorts(inst).map((p) => (
     <span key={p} className={"mod-port " + (portLinks[p] === true ? "ok" : portLinks[p] === false ? "bad" : "")} title={portLinks[p] === true ? tr("mod.linkUp") : portLinks[p] === false ? tr("mod.linkDown") : ""}>{p}</span>));
   const noticeFor = (type) => (notice && notice.type === type ? notice : null);
@@ -458,7 +477,8 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     try {
       const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace" });
       const argsChanged = r.args && (Object.keys(r.args.args || {}).length || Object.keys(r.args["in-tunnels"] || {}).length);
-      setNotice({ type, kind: "ok", msg: tr("mod.applied") + (argsChanged ? " " + tr("mod.appliedArgs") : "") + (r.snapshot ? " " + tr("mod.appliedSnapshot") : "") });
+      setNotice({ type, kind: "ok", msg: trFor(tr, type, "applied") + (argsChanged ? " " + tr("mod.appliedArgs") : "") + (r.snapshot ? " " + tr("mod.appliedSnapshot") : "")
+        + (r.warnings?.length ? " " + r.warnings.filter((w) => !/field catalogue/.test(w)).join("; ") : "") });
       setFormKey((k) => k + 1);
       reloadSoon(load);
       if (onDeviceChanged) setTimeout(onDeviceChanged, 3000);
@@ -472,7 +492,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     setBusy("apply"); setNotice(null);
     try {
       await postJson("/grism/task/apply_module", { type, params: {}, mode: "merge" });
-      setNotice({ type, kind: "ok", msg: tr("mod.enabled") });
+      setNotice({ type, kind: "ok", msg: trFor(tr, type, "enabled") });
       setFormKey((k) => k + 1);
       reloadSoon(load);
       if (onDeviceChanged) setTimeout(onDeviceChanged, 3000);
@@ -483,7 +503,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     setBusy("release"); setNotice(null);
     try {
       await postJson("/grism/task/remove_module", { type, id });
-      setNotice({ type, kind: "ok", msg: tr("mod.released") });
+      setNotice({ type, kind: "ok", msg: trFor(tr, type, "released") });
       setFormKey((k) => k + 1);
       reloadSoon(load);
       if (onDeviceChanged) setTimeout(onDeviceChanged, 3000);
@@ -502,10 +522,12 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     <div className="modal-scrim mod-fixed" onClick={() => setConfirm(null)}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-title">{tr(confirm.kind === "release" ? "mod.releaseAskTitle" : "mod.applyAskTitle").replace("{name}", confirm.name)}</div>
-        <p className="modal-body">{confirm.kind === "release" ? tr(confirm.blank ? "mod.releaseAskBodyBlank" : "mod.releaseAskBody") : confirm.kind === "enable" ? tr("mod.enableAskBody") : tr(confirm.update ? "mod.applyAskBodyUpdate" : "mod.applyAskBody")}</p>
+        <p className="modal-body">{confirm.kind === "release" ? trFor(tr, confirm.type, confirm.blank ? "releaseAskBodyBlank" : "releaseAskBody")
+          : confirm.kind === "enable" ? (confirm.type === "acl" && handwrittenChains === 0 ? trFor(tr, confirm.type, "enableAskBodyNone") : trFor(tr, confirm.type, "enableAskBody").replace("{n}", String(handwrittenChains)))
+          : trFor(tr, confirm.type, confirm.update ? "applyAskBodyUpdate" : "applyAskBody")}</p>
         <button className="opt drop" onClick={runConfirm}>
           <span className="opt-name">{tr(confirm.kind === "release" ? "mod.releaseGo" : "mod.applyGo")}</span>
-          <span className="opt-desc">{tr(confirm.kind === "release" ? "mod.releaseGoDesc" : confirm.kind === "enable" ? "mod.enableGoDesc" : "mod.applyGoDesc")}</span>
+          <span className="opt-desc">{confirm.kind === "release" ? trFor(tr, confirm.type, "releaseGoDesc") : confirm.kind === "enable" ? trFor(tr, confirm.type, "enableGoDesc") : tr("mod.applyGoDesc")}</span>
         </button>
         <button className="opt-cancel" onClick={() => setConfirm(null)}>{tr("mod.cancel")}</button>
       </div>
@@ -522,10 +544,10 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
         {listState === "error" && <p className="set-hint err">{tr("mod.unavailable")}</p>}
         {listState === "ok" && list.length === 0 && (
           <section className="sys-card"><h3 className="sys-card-title">{m ? L(m.name, lang) : moduleType}</h3>
-            <p className="set-hint">{tr("mod.noInstance")}</p></section>)}
+            <p className="set-hint">{trFor(tr, moduleType, "noInstance")}</p></section>)}
         {m && list.map((inst) => (
           <ModuleForm key={formKey + ":" + inst.id + ":" + JSON.stringify(inst.params)} module={m} inst={inst} fields={m.schema} lang={lang} tr={tr}
-            canOperate={canOperate} busy={busy} notice={noticeFor(inst.type)} suggest={suggest}
+            canOperate={canOperate} busy={busy} notice={noticeFor(inst.type)} suggest={suggest} ctx={ctx}
             onApply={(form) => setConfirm({ kind: "apply", type: inst.type, id: inst.id, form, name: L(m.name, lang), update: !handwritten })}
             title={<>
               {/* no "#1" in the title (the user, 2026-11-20): one instance is the
@@ -536,7 +558,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               {inst.configured === false
                 ? <p className="set-hint warn">{tr("mod.unconfiguredHere")}</p>
                 : <p className="set-hint"><span className="mod-ports">{portChips(inst)}</span> {inst.summary}</p>}
-              <p className="set-hint dim">{tr("mod.detailNote")}</p>
+              <p className="set-hint dim">{trFor(tr, inst.type, "detailNote")}</p>
             </>} />
         ))}
         {confirmModal}
@@ -571,7 +593,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               {inst.problems?.length > 0 && <span className="err"> {inst.problems.join("; ")}</span>}</p>}
             {unconfigured && <p className="set-hint warn">{tr("mod.unconfigured")}</p>}
             {mine.length > 1 && <p className="set-hint warn">{tr("mod.otherInstances").replace("{n}", String(mine.length - 1))}</p>}
-            <p className="set-hint dim">{tr(inst ? "mod.detailWhere" : "mod.replaceNote")}</p>
+            <p className="set-hint dim">{trFor(tr, m.type, inst ? "detailWhere" : "replaceNote")}</p>
             {n && <p className={"set-hint " + (n.kind === "ok" ? "ok" : "err")}>{n.msg}</p>}
             <div className="set-actions">
               <button className="copy-btn danger" disabled={!canOperate || busy != null || !inst}

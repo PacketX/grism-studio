@@ -1,0 +1,249 @@
+/* ============================================================
+   ACL module -- the chains as ordered rule tables
+
+   The device (pywww modules.py, AclModule) owns the tables: applying the
+   module reads the chains the device runs into tables, one per chain, and
+   writes the chains back from the tables. This editor works on that shape --
+   tables: [{name, in, rules: [{conds: [{fids, op, alt}], out, attrs, note}]}],
+   every table ending in its default row (no conditions) -- the way the
+   Overview's rules table reads a chain: top to bottom, the first row that
+   matches decides; a row's condition groups all hold; each group is one
+   chain step (ANY or ALL of its filters, a filter negated with !).
+
+   It draws no form from the schema: the generic module form (ModulesTab.jsx)
+   hands the whole form state here. Filters and outputs are the document's
+   own, edited on their tabs; a filter chip opens its filter. While the form
+   is complete, the device is asked (preview_module, nothing written) what it
+   would refuse and which rows are never reached, a moment after each edit.
+   ============================================================ */
+import React, { useState, useEffect, useRef } from "react";
+import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing } from "./grism-core.js";
+
+const LB_TYPES = ["session", "5thash", "rr", "sip", "dip"];
+const splitList = (t) => String(t ?? "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+
+async function postJson(path, body) {
+  const r = await fetch(path, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const text = await r.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* a plain-text refusal */ }
+  if (!r.ok) throw new Error(data?.problems?.length ? data.problems.map((p) => (p.where ? p.where + ": " : "") + p.msg).join("; ") : (text || ("HTTP " + r.status)));
+  return data;
+}
+
+/* a few values as tags, typed or picked from a datalist */
+function Tags({ value, onChange, placeholder, listId, tr, title, disabled }) {
+  const [draft, setDraft] = useState("");
+  const vals = splitList(value);
+  const add = (text) => {
+    const parts = splitList(text);
+    if (parts.length) { const next = [...vals]; parts.forEach((x) => { if (!next.includes(x)) next.push(x); }); onChange(next.join(",")); }
+    setDraft("");
+  };
+  const remove = (i) => onChange(vals.filter((_, j) => j !== i).join(","));
+  return (
+    <div className={"taglist acl-tags" + (disabled ? " off" : "")} title={title} onClick={(e) => { if (!disabled) e.currentTarget.querySelector("input")?.focus(); }}>
+      {vals.map((v, i) => (
+        <span key={v} className="tag">{v}{!disabled && <button type="button" className="tag-x" title={tr("acl.remove")} onClick={(e) => { e.stopPropagation(); remove(i); }}>×</button>}</span>))}
+      <input className="tag-input" list={listId} value={draft} disabled={disabled} placeholder={vals.length ? "" : (placeholder || "")}
+        onChange={(e) => { const t = e.target.value; if (/[,;\s]/.test(t)) add(t); else setDraft(t); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(draft); } else if (e.key === "Backspace" && !draft && vals.length) remove(vals.length - 1); }}
+        onBlur={() => add(draft)} />
+    </div>);
+}
+
+/* one row's conditions: the groups, each its filters as chips */
+function Conds({ row, onChange, ctx, tr, listId }) {
+  const names = Object.fromEntries((ctx.filters || []).map((f) => [f.id, f.name || ""]));
+  const known = new Set((ctx.filters || []).map((f) => f.id));
+  const groups = row.conds;
+  const setGroup = (gi, g) => onChange({ ...row, conds: groups.map((x, j) => (j === gi ? g : x)) });
+  const dropGroup = (gi) => onChange({ ...row, conds: groups.filter((_, j) => j !== gi) });
+  const addTok = (gi, text) => {
+    const toks = aclTokens(groups[gi].fids);
+    splitList(text).forEach((raw) => {
+      const neg = raw.startsWith("!");
+      let tok = raw.replace(/^!/, "").toUpperCase();
+      if (/^\d+$/.test(tok)) tok = "F" + tok;
+      if (!toks.some((x) => x.tok === tok)) toks.push({ tok, neg });
+    });
+    setGroup(gi, { ...groups[gi], fids: aclJoin(toks) });
+  };
+  return (
+    <div className="acl-conds">
+      {groups.map((g, gi) => {
+        const toks = aclTokens(g.fids);
+        return (
+          <React.Fragment key={gi}>
+            {gi > 0 && <span className="acl-and">{tr("acl.and")}</span>}
+            <span className="acl-group" title={g.alt || undefined}>
+              {toks.length > 1 && (
+                <select className="acl-op" value={g.op} onChange={(e) => setGroup(gi, { ...g, op: e.target.value })}>
+                  <option value="or">{tr("acl.any")}</option>
+                  <option value="and">{tr("acl.all")}</option>
+                </select>)}
+              {toks.map((x, i) => (
+                <span key={x.tok} className={"acl-chip" + (x.neg ? " neg" : "")}>
+                  <button type="button" className={"acl-neg" + (x.neg ? " on" : "")} title={tr("acl.negTip")}
+                    onClick={() => setGroup(gi, { ...g, fids: aclJoin(toks.map((y, j) => (j === i ? { ...y, neg: !y.neg } : y))) })}>{x.neg ? tr("acl.neg") : "!"}</button>
+                  {known.has(x.tok) && ctx.onGotoScope
+                    ? <button type="button" className="ov-tok link" title={tr("acl.gotoFilter").replace("{f}", x.tok)} onClick={() => ctx.onGotoScope(x.tok)}><code>{x.tok}</code></button>
+                    : <code>{x.tok}</code>}
+                  {names[x.tok] && <span className="nm" title={names[x.tok]}>{names[x.tok]}</span>}
+                  <button type="button" className="tag-x" title={tr("acl.remove")}
+                    onClick={() => { const rest = toks.filter((_, j) => j !== i); if (rest.length || groups.length === 1) setGroup(gi, { ...g, fids: aclJoin(rest) }); else dropGroup(gi); }}>×</button>
+                </span>))}
+              <AddFilter onAdd={(t) => addTok(gi, t)} listId={listId} tr={tr} />
+            </span>
+          </React.Fragment>);
+      })}
+      {groups.length > 0 && groups.length < 8 && aclTokens(groups[groups.length - 1].fids).length > 0 && (
+        <button type="button" className="acl-addgroup" title={tr("acl.addGroupTip")} onClick={() => onChange({ ...row, conds: [...groups, { fids: "", op: "or", alt: "" }] })}>{tr("acl.addGroup")}</button>)}
+    </div>);
+}
+
+function AddFilter({ onAdd, listId, tr }) {
+  const [draft, setDraft] = useState("");
+  const commit = (t) => { if (t.trim()) onAdd(t); setDraft(""); };
+  return (
+    <input className="acl-add" list={listId} value={draft} placeholder={tr("acl.addFilter")} title={tr("acl.addFilterTip")}
+      onChange={(e) => { const t = e.target.value; if (/^!?F?\d+$/i.test(t.trim()) && (e.nativeEvent?.inputType === "insertReplacementText" || e.nativeEvent?.inputType == null)) commit(t); else if (/[,;\s]/.test(t)) commit(t); else setDraft(t); }}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(draft); } }}
+      onBlur={() => commit(draft)} />);
+}
+
+/* a row's action: nothing, a counted drop, or destinations with a mode */
+function Action({ row, onChange, ctx, tr, listId }) {
+  // "send to" chosen with no destination yet has nothing in the row to show
+  // it by (out is ""), so the choice is kept here until a destination is typed
+  const [toOpen, setToOpen] = useState(false);
+  const kind = row.out === "" ? (toOpen ? "to" : "none") : row.out === "0" ? "drop" : "to";
+  const dests = row.out === "0" ? "" : row.out;
+  const multi = splitList(dests).length > 1;
+  const lb = row.attrs?.type === "loadBalance";
+  const setKind = (k) => { setToOpen(k === "to"); onChange({ ...row, out: k === "none" ? "" : k === "drop" ? "0" : (row.out !== "0" ? row.out : "") }); };
+  const setAttrs = (patch) => { const a = { ...(row.attrs || {}) }; Object.entries(patch).forEach(([k, v]) => { if (v == null) delete a[k]; else a[k] = v; }); onChange({ ...row, attrs: a }); };
+  const marks = Object.entries(row.attrs || {}).filter(([k]) => k !== "type" && k !== "lbtype").map(([k, v]) => `${k}=${v}`).join(" ");
+  return (
+    <div className="acl-act">
+      <select value={kind} onChange={(e) => setKind(e.target.value)}>
+        <option value="none">{tr("acl.actNone")}</option>
+        <option value="drop">{tr("acl.actDrop")}</option>
+        <option value="to">{tr("acl.actTo")}</option>
+      </select>
+      {kind === "to" && <Tags value={dests} onChange={(v) => onChange({ ...row, out: v })} placeholder={tr("acl.destPh")} listId={listId} tr={tr} />}
+      {kind === "to" && multi && (
+        <span className="acl-mode">
+          <select value={lb ? "lb" : "dup"} onChange={(e) => setAttrs(e.target.value === "lb" ? { type: "loadBalance", lbtype: row.attrs?.lbtype || "5thash" } : { type: null, lbtype: null })}>
+            <option value="dup">{tr("acl.modeDup")}</option>
+            <option value="lb">{tr("acl.modeLb")}</option>
+          </select>
+          {lb && <select value={row.attrs?.lbtype || "5thash"} title={tr("acl.lbBy")} onChange={(e) => setAttrs({ lbtype: e.target.value })}>{LB_TYPES.map((o) => <option key={o} value={o}>{o}</option>)}</select>}
+        </span>)}
+      {marks && <span className="acl-marks dim" title={marks}>{tr("acl.outAttrs").replace("{a}", marks)}</span>}
+    </div>);
+}
+
+export default function AclEditor({ form, setForm, ctx = {}, tr, canOperate, inst, module }) {
+  const uid = useRef("acl" + Math.random().toString(36).slice(2, 7)).current;
+  const filtersList = uid + "-f", destsList = uid + "-d", portsList = uid + "-p";
+  const tables = form.tables || [];
+  const setTables = (fn) => setForm((f) => ({ ...f, tables: fn(f.tables || []) }));
+  const patchTable = (ti, patch) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, ...patch } : t)));
+  const setRules = (ti, fn) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, rules: fn(t.rules) } : t)));
+  const moveTable = (ti, d) => setTables((ts) => { const j = ti + d; if (j < 0 || j >= ts.length) return ts; const n = ts.slice(); [n[ti], n[j]] = [n[j], n[ti]]; return n; });
+
+  // what the device says about the tables as they stand, a moment after an edit
+  const [live, setLive] = useState(null);     // { loading } | { data } | { err }
+  const key = JSON.stringify(form);
+  const missing = aclMissing(form, tr);
+  useEffect(() => {
+    if (!canOperate || missing.length) { setLive(null); return; }
+    let gone = false;
+    setLive((l) => ({ ...(l || {}), loading: true }));
+    const h = setTimeout(async () => {
+      try {
+        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace" });
+        if (!gone) setLive({ data });
+      } catch (e) { if (!gone) setLive({ err: e.message }); }
+    }, 700);
+    return () => { gone = true; clearTimeout(h); };
+  }, [key, canOperate]);
+  const detail = live?.data?.detail?.tables || [];
+  const problems = live?.data?.validate?.problems || [];
+  const warnings = (live?.data?.warnings || []).filter((w) => !/field catalogue/.test(w));
+
+  const portOptions = (ctx.ports || []).map((p) => ({ value: p, label: ctx.portDescs?.[p] ? `${p} ${ctx.portDescs[p]}` : p }));
+  return (
+    <div className="acl-editor">
+      <p className="set-hint">{tr("acl.note")}</p>
+      {inst?.derived && <p className="set-hint warn">{tr("mod.derived")}</p>}
+      <datalist id={filtersList}>{(ctx.filters || []).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</datalist>
+      <datalist id={destsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}{(ctx.outputs || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</datalist>
+      <datalist id={portsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist>
+      {tables.length === 0 && <p className="set-hint dim">{tr("acl.empty")}</p>}
+      {tables.map((t, ti) => {
+        const rules = t.rules;
+        const last = rules.length - 1;      // the default row
+        const dead = new Set(detail[ti]?.unreachable || []);
+        const inAttrs = Object.entries(t.in_attrs || {}).map(([k, v]) => `${k}=${v}`).join(" ");
+        const n = rules.filter((r) => r.conds.length || r.out).length;
+        const setRow = (ri, r) => setRules(ti, (rs) => rs.map((x, j) => (j === ri ? r : x)));
+        const moveRow = (ri, d) => setRules(ti, (rs) => { const j = ri + d; if (j < 0 || j >= last) return rs; const nn = rs.slice(); [nn[ri], nn[j]] = [nn[j], nn[ri]]; return nn; });
+        return (
+          <div className="acl-table" key={ti}>
+            <div className="acl-table-head">
+              <span className="acl-lbl">{tr("acl.ingress")}</span>
+              <div className="acl-in"><Tags value={t.in} onChange={(v) => patchTable(ti, { in: v })} placeholder={tr("acl.ingressPh")} listId={portsList} tr={tr} title={tr("acl.ingressTip")} /></div>
+              <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => patchTable(ti, { name: e.target.value })} />
+              <span className="acl-count">{n} {tr("acl.rules")}{detail[ti] ? ` · ${tr("acl.steps").replace("{n}", String(detail[ti].steps))}` : ""}</span>
+              <span className="acl-table-btns">
+                <button className="icon-btn" title={tr("acl.tableUp")} disabled={ti === 0} onClick={() => moveTable(ti, -1)}>↑</button>
+                <button className="icon-btn" title={tr("acl.tableDown")} disabled={ti === tables.length - 1} onClick={() => moveTable(ti, 1)}>↓</button>
+                <button className="icon-btn" title={tr("acl.tableDel")} onClick={() => setTables((ts) => ts.filter((_, j) => j !== ti))}>✕</button>
+              </span>
+            </div>
+            {inAttrs && <p className="set-hint dim acl-pre">{tr("acl.pre")}: {tr("acl.inAttrs").replace("{a}", inAttrs)}</p>}
+            <table className="acl-rules">
+              <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th className="act">{tr("ov.col.act")}</th><th className="note">{tr("ov.col.note")}</th><th className="btns" /></tr></thead>
+              <tbody>
+                {rules.slice(0, last).map((r, ri) => (
+                  <tr key={ri} className={dead.has(ri) ? "dead" : ""} title={dead.has(ri) ? tr("acl.dead") : undefined}>
+                    <td className="n">{ri + 1}</td>
+                    <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={filtersList} /></td>
+                    <td className="act"><Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr} listId={destsList} /></td>
+                    <td className="note"><input value={aclRowNote(r)} placeholder={tr("acl.notePh")} title={tr("acl.noteTip")} maxLength={120} onChange={(e) => setRow(ri, aclSetRowNote(r, e.target.value))} /></td>
+                    <td className="btns">
+                      <button className="icon-btn" title={tr("mod.rowUp")} disabled={ri === 0} onClick={() => moveRow(ri, -1)}>↑</button>
+                      <button className="icon-btn" title={tr("mod.rowDown")} disabled={ri === last - 1} onClick={() => moveRow(ri, 1)}>↓</button>
+                      <button className="icon-btn" title={tr("acl.rowIns")} onClick={() => setRules(ti, (rs) => [...rs.slice(0, ri + 1), aclEmptyRow(), ...rs.slice(ri + 1)])}>＋</button>
+                      <button className="icon-btn" title={tr("mod.rowDel")} onClick={() => setRules(ti, (rs) => rs.filter((_, j) => j !== ri))}>✕</button>
+                    </td>
+                  </tr>))}
+              </tbody>
+              <tfoot>
+                <tr className={"acl-rest mod-row-fixed" + (dead.has(last) ? " dead" : "")} title={dead.has(last) ? tr("acl.dead") : tr("acl.restTip")}>
+                  <td className="n">—</td>
+                  <td className="mod-tail-label">{tr("acl.rest")}</td>
+                  <td className="act"><Action row={rules[last] || aclDefaultRow()} onChange={(nr) => setRow(last, nr)} ctx={ctx} tr={tr} listId={destsList} /></td>
+                  <td className="note"><input value={aclRowNote(rules[last] || aclDefaultRow())} placeholder={tr("acl.notePh")} maxLength={120} onChange={(e) => setRow(last, aclSetRowNote(rules[last], e.target.value))} /></td>
+                  <td className="btns"><span className="mod-tail-tag">{tr("mod.tailFixed")}</span></td>
+                </tr>
+              </tfoot>
+            </table>
+            <div className="add-row acl-add-row">
+              <button className="add-btn" onClick={() => setRules(ti, (rs) => [...rs.slice(0, last), aclEmptyRow(), rs[last]])}>{tr("acl.rowAdd")}</button>
+            </div>
+          </div>);
+      })}
+      <div className="add-row">
+        <button className="add-btn" onClick={() => setTables((ts) => [...ts, aclEmptyTable()])}>{tr("acl.tableAdd")}</button>
+      </div>
+      <div className="acl-live">
+        {live?.loading && <p className="set-hint dim">{tr("acl.checking")}</p>}
+        {live?.err && <p className="set-hint err">{tr("acl.problems")} {live.err}</p>}
+        {problems.length > 0 && <p className="set-hint err">{tr("acl.problems")} {problems.map((p) => (p.where ? p.where + ": " : "") + p.msg).join("; ")}</p>}
+        {warnings.length > 0 && <p className="set-hint warn">{tr("acl.warnings")} {warnings.join("; ")}</p>}
+      </div>
+    </div>);
+}
