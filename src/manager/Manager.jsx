@@ -1093,6 +1093,7 @@ function BackupsView({ t, call }) {
   const [rows, setRows] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [sched, setSched] = useState(null);
+  const [usage, setUsage] = useState(null);     // what the backups take on disk, and what is free
   const [form, setForm] = useState(null);
   const [sel, setSel] = useState(null);           // null: every node
   const [only, setOnly] = useState("");
@@ -1109,8 +1110,8 @@ function BackupsView({ t, call }) {
     try {
       const [n, b, j, s] = await Promise.all([call("/api/v1/nodes"), call("/api/v1/backups"),
         call("/api/v1/jobs?kind=backup&limit=10"), call("/api/v1/settings/backup-schedule")]);
-      setNodes(n.nodes); setRows(b.backups); setJobs(j.jobs); setSched(s); setErr("");
-      setForm((f) => f ?? { enabled: s.enabled, time: M.utcMinuteToLocal(s.utc_minute, offset), keep: s.keep });
+      setNodes(n.nodes); setRows(b.backups); setUsage({ ...(b.usage || {}), disk: b.disk }); setJobs(j.jobs); setSched(s); setErr("");
+      setForm((f) => f ?? { enabled: s.enabled, time: M.utcMinuteToLocal(s.utc_minute, offset), keep: s.keep, keep_host: s.keep_host ?? 7 });
       const run = j.jobs.find((x) => x.state === "running");
       if (run) setJob((cur) => cur ?? run.id);
     } catch (e) { if (e.status !== 401) setErr(e.message); }
@@ -1140,8 +1141,8 @@ function BackupsView({ t, call }) {
     if (um == null) { setErr(t("bk.badTime")); return; }
     try {
       const s = await call("/api/v1/settings/backup-schedule", { method: "PUT",
-        body: { enabled: form.enabled, utc_minute: um, keep: Number(form.keep) } });
-      setSched(s); setMsg(t("common.saved"));
+        body: { enabled: form.enabled, utc_minute: um, keep: Number(form.keep), keep_host: Number(form.keep_host) } });
+      setSched(s); setMsg(t("common.saved")); await load();
     } catch (e) { setErr(e.message); }
   };
   const shown = (rows || []).filter((b) => !only || String(b.node_id) === only);
@@ -1201,6 +1202,8 @@ function BackupsView({ t, call }) {
                   <input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} /></label>
                 <label className="ml"><span>{t("bk.keep")}</span>
                   <input type="number" min={1} max={1000} value={form.keep} onChange={(e) => setForm({ ...form, keep: e.target.value })} /></label>
+                <label className="ml"><span>{t("bk.keepHost")}</span>
+                  <input type="number" min={1} max={1000} value={form.keep_host} onChange={(e) => setForm({ ...form, keep_host: e.target.value })} /></label>
               </div>
               <p className="set-hint dim">{t("bk.dailyHint")}{sched?.last_day ? " " + t("bk.lastDay").replace("{d}", sched.last_day) : ""}</p>
               <button className="sys-refresh" onClick={saveSched}>{t("common.save")}</button>{msg && <span className="mgr-ok"> {msg}</span>}
@@ -1218,6 +1221,12 @@ function BackupsView({ t, call }) {
             {nodes.map((n) => <option key={n.id} value={String(n.id)}>{n.name}</option>)}
           </select>
         </div>
+        {usage && usage.host && (
+          <p className="set-hint dim mgr-bk-usage">
+            {t("bk.usage").replace("{hn}", usage.host.n).replace("{h}", fmtBytes(usage.host.bytes)).replace("{nn}", usage.nodes.n).replace("{n}", fmtBytes(usage.nodes.bytes))}
+            {usage.disk ? " " + t("bk.usageDisk").replace("{free}", fmtBytes(usage.disk.free)).replace("{total}", fmtBytes(usage.disk.total)) : ""}
+          </p>
+        )}
         {rows && shown.length === 0 && <p className="mgr-dim">{t("bk.none")}</p>}
         {shown.length > 0 && (
           <table className="acct-table mgr-table">
