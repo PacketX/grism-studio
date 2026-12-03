@@ -2547,9 +2547,11 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-chip .ov-tok.link{display:inline;}
 .acl-chip .tag-x{border:none; background:transparent; color:var(--txt-dim); cursor:pointer; padding:0 2px; font-size:13px; line-height:1; font-family:inherit;}
 .acl-chip .tag-x:hover{color:var(--notmatch);}
-.acl-neg{border:1px solid transparent; background:transparent; color:var(--txt-faint); border-radius:4px; padding:0 4px; font-size:11px; cursor:pointer; font-family:var(--mono); line-height:1.4;}
-.acl-neg:hover{border-color:var(--line-2);}
-.acl-neg.on{color:var(--accent-2); border-color:var(--accent-2); font-weight:700; font-family:inherit;}
+/* the negation mark: shown when on; off, it appears when the chip is hovered
+   or focused, as the way to switch it on (a mark on every chip read as set) */
+.acl-neg{border:1px solid transparent; background:transparent; color:var(--txt-faint); border-radius:4px; padding:0 4px; font-size:11px; cursor:pointer; line-height:1.4; opacity:0; transition:opacity .12s;}
+.acl-chip:hover .acl-neg, .acl-neg:focus-visible{opacity:.75; border-color:var(--line-2);}
+.acl-neg.on, .acl-chip:hover .acl-neg.on{opacity:1; color:var(--accent-2); border-color:var(--accent-2); font-weight:700;}
 .acl-add{border:none; background:transparent; width:58px; min-width:0; font:inherit; font-size:12px; color:var(--txt); outline:none; padding:1px 2px;}
 .acl-add::placeholder{color:var(--txt-faint);}
 .acl-addgroup{border:1px dashed var(--line-2); background:transparent; color:var(--txt-faint); border-radius:6px; padding:2px 7px; font-size:11px; cursor:pointer;}

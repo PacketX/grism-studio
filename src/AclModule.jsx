@@ -84,8 +84,11 @@ function Conds({ row, onChange, ctx, tr, listId, onEditFilter, onNewFilter }) {
                 </select>)}
               {toks.map((x, i) => (
                 <span key={x.tok} className={"acl-chip" + (x.neg ? " neg" : "")}>
-                  <button type="button" className={"acl-neg" + (x.neg ? " on" : "")} title={tr("acl.negTip")}
-                    onClick={() => setGroup(gi, { ...g, fids: aclJoin(toks.map((y, j) => (j === i ? { ...y, neg: !y.neg } : y))) })}>{x.neg ? tr("acl.neg") : "!"}</button>
+                  {/* the negation mark shows only when it is on; off, it appears on hover
+                      as the way to switch it on (the user, 2026-12-03: a "!" on every chip
+                      read as if it were set) */}
+                  <button type="button" className={"acl-neg" + (x.neg ? " on" : "")} title={tr(x.neg ? "acl.negOffTip" : "acl.negTip")} aria-pressed={x.neg}
+                    onClick={() => setGroup(gi, { ...g, fids: aclJoin(toks.map((y, j) => (j === i ? { ...y, neg: !y.neg } : y))) })}>{tr("acl.neg")}</button>
                   {/* a filter of the document opens its editor here (the user, 2026-12-03:
                       不要再跳到過濾器頁面); one the document does not hold -- a device list -- stays plain */}
                   {known.has(x.tok) && onEditFilter
