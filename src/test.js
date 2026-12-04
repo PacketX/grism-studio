@@ -6116,6 +6116,27 @@ group("rules table (docRules)");
   check("the parse leaves a chain without comments as it was", !("fidNote" in d.chains[0].tree) && !("note" in d.chains[2].tree));
 }
 
+/* ---------- Xtunnel interfaces: ifcfgs role ft.. (2.356.0) ---------- */
+group("Xtunnel interfaces");
+{
+  const xml = `<configSet><ifcfgs>
+    <find role="management"><enable>True</enable><ip>192.168.1.160</ip><name>M0</name><eth>eth0</eth><netmask>255.255.255.0</netmask><gateway>192.168.1.1</gateway></find>
+    <find role="ft"><gateway></gateway><enable>True</enable><ip>192.168.1.161</ip><name>P8</name><netmask>255.255.255.0</netmask></find>
+    <find role="ft1"><gateway></gateway><ip></ip><enable>False</enable><name>P2</name><netmask>255.255.255.0</netmask></find>
+  </ifcfgs></configSet>`;
+  const rows = C.parseXtunnelIfaces(xml);
+  check("the ft roles are read, the management ones are not", rows.length === 2 && rows[0].role === "ft" && rows[0].fields.ip === "192.168.1.161" && rows[0].fields.name === "P8" && rows[1].role === "ft1" && rows[1].fields.enable === "False", JSON.stringify(rows));
+  check("no ft role, no rows", C.parseXtunnelIfaces("<configSet><ifcfgs><find role=\"management\"><ip>1.1.1.1</ip></find></ifcfgs></configSet>").length === 0);
+  check("a disabled row with no address is fine; an enabled one needs a port and an address", C.xtunnelProblems(rows[1]).length === 0
+    && C.xtunnelProblems({ role: "ft1", fields: { ...rows[1].fields, enable: "True" } }).includes("set.xtNoIp")
+    && C.xtunnelProblems({ role: "ft", fields: { ...rows[0].fields, name: "" } }).includes("set.xtNoPort"));
+  check("bad addresses are named", C.xtunnelProblems({ role: "ft", fields: { ...rows[0].fields, ip: "192.168.1.300", netmask: "x", gateway: "1.2.3" } }).join() === "set.xtBadIp,set.xtBadMask,set.xtBadGw");
+  const cs = C.buildXtunnelConfigSet([{ role: "ft", fields: { ...rows[0].fields, ip: "192.168.1.231" } }, rows[1]]);
+  check("one <find> per row as the 6.5 console sent them; no empty address; an empty gateway is sent", cs.includes('<find role="ft"><enable>true</enable><name>P8</name><ip>192.168.1.231</ip><netmask>255.255.255.0</netmask><gateway></gateway></find>')
+    && cs.includes('<find role="ft1"><enable>false</enable><name>P2</name><netmask>255.255.255.0</netmask><gateway></gateway></find>') && /^<configSet reboot="no">/.test(cs), cs);
+  check("the i18n keys exist in both languages", ["set.xtTitle", "set.xtNote", "set.xtRow", "set.xtPort", "set.xtNoPort", "set.xtNoIp", "set.xtBadIp", "set.xtBadMask", "set.xtBadGw", "set.xtunnelTitle", "set.xtunnelBody"].every((k) => I18N.en[k] && I18N["zh-TW"][k]));
+}
+
 /* ---------- comments inside filters and chains survive the editor (2.354.0) ---------- */
 group("comments inside filters and chains");
 {

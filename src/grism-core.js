@@ -2659,6 +2659,55 @@ export function parseMgmtIfaces(xmlText) {
     });
   } catch { return []; }
 }
+/* Xtunnel interfaces (2.356.0): the ifcfgs of role ft, ft1 .. ft7 -- an address on a
+   data port that the MIPS engine answers ARP for and takes tunnelled traffic on
+   (UDP 3060/3070 encapsulation, VXLAN 4789), and the source address of a log
+   sent out of that port. The 6.5 console set them on its Xtunnel page; the Studio
+   never had one, so a box updated from 6.5 kept them working with no way to
+   change them. The dpdk engine does not use them and its configs carry none. */
+export function parseXtunnelIfaces(xmlText) {
+  try {
+    const dom = parseXml(xmlText);
+    if (dom.querySelector("parsererror")) return [];
+    const finds = [...dom.querySelectorAll("ifcfgs > find")].filter((f) => /^ft\d*$/.test(f.getAttribute("role") || ""));
+    return finds.map((f) => {
+      const fields = {};
+      ["enable", "ip", "name", "netmask", "gateway"].forEach((k) => { const el = f.querySelector(":scope > " + k); fields[k] = el ? el.textContent.trim() : ""; });
+      return { role: f.getAttribute("role"), fields };
+    });
+  } catch { return []; }
+}
+export const isIPv4 = (s) => /^\d{1,3}(\.\d{1,3}){3}$/.test(String(s ?? "").trim()) && String(s).trim().split(".").every((n) => Number(n) <= 255);
+/* What stops an Xtunnel row from being applied: an enabled one needs a port and an
+   address; any address given must be one. Keys of i18n. */
+export function xtunnelProblems(row) {
+  const f = row.fields, on = /^true$/i.test(f.enable), out = [];
+  if (on && !f.name) out.push("set.xtNoPort");
+  if (on && !f.ip) out.push("set.xtNoIp");
+  if (f.ip && !isIPv4(f.ip)) out.push("set.xtBadIp");
+  if (f.netmask && !isIPv4(f.netmask)) out.push("set.xtBadMask");
+  if (f.gateway && !isIPv4(f.gateway)) out.push("set.xtBadGw");
+  return out;
+}
+/* The rows that changed, as the 6.5 console sent them: one <find> each. An empty
+   address or mask is left out -- an emptied element changes nothing on the device
+   -- while an emptied gateway is "no gateway" (the device writes it for the exact
+   role). The device matches a role by substring, "ft" being part of "ft1": a value
+   goes to the first entry that matches, which is the role itself in every shipped
+   file (ft before ft1). */
+export function buildXtunnelConfigSet(rows) {
+  const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  const finds = rows.map((r) => {
+    const f = r.fields;
+    const parts = [`<enable>${/^true$/i.test(f.enable) ? "true" : "false"}</enable>`];
+    if (f.name) parts.push(`<name>${esc(f.name)}</name>`);
+    if (f.ip) parts.push(`<ip>${esc(f.ip)}</ip>`);
+    if (f.netmask) parts.push(`<netmask>${esc(f.netmask)}</netmask>`);
+    parts.push(`<gateway>${esc(f.gateway)}</gateway>`);
+    return `        <find role="${esc(r.role)}">${parts.join("")}</find>`;
+  }).join("\n");
+  return `<configSet reboot="no">\n    <ifcfgs>\n${finds}\n    </ifcfgs>\n</configSet>`;
+}
 // Build the minimal <configSet> holding just one management ifcfgs section.
 export function buildMgmtConfigSet(iface) {
   const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));

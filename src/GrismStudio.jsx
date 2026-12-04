@@ -6,7 +6,7 @@ import { PacketxLogo } from "./PacketxLogo.jsx";
 import ModulesTab from "./ModulesTab.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
-  OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet,
+  OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
   buildArgsConfigSet, buildInTunnelsConfigSet, buildPortConfigSet, buildServicesConfigSet,
   cUpdate, removeTestKeeping, chainProblems, changedPorts, sideChangedPorts, changedServices, deviceFilterList, deviceOnlyFilters, runXmlFilterIds, diffDoc, docSnapshot, isDeviceFilterId,
   buildHeartbeatConfigSet, buildServiceExtrasConfigSet, currentTimezone, heartbeatProblems,
@@ -2512,6 +2512,8 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   const readOnly = roProp || level < PRIV.CONFIG;
   const [raw, setRaw] = React.useState("");
   const [ifaces, setIfaces] = React.useState([]);
+  const [xt, setXt] = React.useState([]);              // Xtunnel interfaces (ifcfgs ft..), as edited
+  const [xtBase, setXtBase] = React.useState([]);      // and as the device holds them
   const [state, setState] = React.useState("idle");     // idle | loading | ok | error
   const [errMsg, setErrMsg] = React.useState("");
   const [submit, setSubmit] = React.useState({ state: "idle", msg: "" }); // idle|sending|ok|error
@@ -2862,6 +2864,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       const text = await res.text();
       let pretty = text; try { pretty = formatXml(text); } catch { /* keep raw if unbalanced */ }
       setRaw(pretty); setIfaces(parseMgmtIfaces(text)); setState("ok"); setErrMsg("");
+      const x = parseXtunnelIfaces(text); setXt(x); setXtBase(x);
     } catch (e) { setState("error"); setErrMsg(String(e.message || e)); }
   }, []);
   React.useEffect(() => { if (loggedIn) load(); }, [loggedIn, load]);
@@ -3898,6 +3901,9 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
     [...SDWAN_ARG_KEYS, "tun_GRE", "tun_VXLAN"].some((k) => (sys[k] ?? "") !== (sysBase[k] ?? ""));
 
   const setIfaceField = (idx, k, v) => setIfaces((arr) => arr.map((it, i) => i === idx ? { ...it, fields: { ...it.fields, [k]: v } } : it));
+  const setXtField = (idx, k, v) => setXt((arr) => arr.map((it, i) => i === idx ? { ...it, fields: { ...it.fields, [k]: v } } : it));
+  const xtChanged = xt.filter((r, i) => JSON.stringify(r.fields) !== JSON.stringify(xtBase[i]?.fields));
+  const xtIssues = xt.map(xtunnelProblems);
 
 
   /* Its own variable, not inline in the section below: a read-only account is
@@ -4582,6 +4588,40 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               </div>
             ))}
           </section>
+
+          {/* the Xtunnel addresses on data ports, where the device's configuration has them */}
+          {xt.length > 0 && (
+            <section className="sys-card" id="sec-xtunnel">
+              <h3 className="sys-card-title">{tr("set.xtTitle")}</h3>
+              <p className="set-hint">{tr("set.xtNote")}</p>
+              {xt.map((it, idx) => (
+                <div className="mgmt-row" key={it.role}>
+                  <div className="mgmt-head">
+                    <span className="mgmt-name">{tr("set.xtRow").replace("{n}", String(idx + 1))}</span>
+                    <span className="set-role">{tr("set.role")}: {it.role}</span>
+                    <label className="set-enable"><input type="checkbox" checked={/^true$/i.test(it.fields.enable)}
+                      onChange={(e) => setXtField(idx, "enable", e.target.checked ? "True" : "False")} /> {tr("set.enabled")}</label>
+                  </div>
+                  <div className="set-grid">
+                    <label className="set-field"><span>{tr("set.xtPort")}</span>
+                      <select value={it.fields.name} onChange={(e) => setXtField(idx, "name", e.target.value)}>
+                        {!it.fields.name && <option value="">—</option>}
+                        {[...new Set([...(portOptions || []), it.fields.name].filter(Boolean))].map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select></label>
+                    {[["ip", "set.ip", ""], ["netmask", "set.netmask", ""], ["gateway", "set.gateway", tr("common.optional")]].map(([k, lbl, ph]) => (
+                      <label className="set-field" key={k}><span>{tr(lbl)}</span>
+                        <input value={it.fields[k]} placeholder={ph} onChange={(e) => setXtField(idx, k, e.target.value)} /></label>
+                    ))}
+                  </div>
+                  {xtIssues[idx].length > 0 && <p className="set-hint err">{xtIssues[idx].map((k) => tr(k)).join(";")}</p>}
+                </div>
+              ))}
+              <div className="set-actions">
+                <button className="sys-refresh" disabled={submit.state === "sending" || xtChanged.length === 0 || xtIssues.some((x) => x.length)}
+                  onClick={() => setConfirm({ kind: "xtunnel" })}>{submit.state === "sending" ? tr("set.submitting") : tr("set.apply")}</button>
+              </div>
+            </section>
+          )}
 
           {!sys ? <p className="sys-note dim">{tr("set.loading")}</p> : (<>
             <section className="sys-card">
@@ -6268,13 +6308,13 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           {/* data-kind so the read-only rule can single one out: this dialog is
               shared by every write on the tab, and changePw is the exception. */}
           <div className="modal modal-warn" data-kind={confirm.kind} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title">{confirm.kind === "ip" ? tr("set.confirmTitle") : confirm.kind === "ports" ? tr("set.confirmPortsTitle") : confirm.kind === "raw" ? tr("set.confirmXmlTitle") : confirm.kind === "reboot" ? tr("set.confirmRebootTitle") : confirm.kind === "halt" ? tr("set.confirmHaltTitle") : confirm.kind === "template" ? tr("set.tplConfirmTitle") : confirm.kind === "vport" ? tr("set.vportConfirmTitle") : confirm.kind === "speed" ? tr("set.speedConfirmTitle") : confirm.kind === "portMode" ? tr("set.portModeConfirmTitle") : confirm.kind === "bypass" ? tr("set.bypassConfirmTitle") : confirm.kind === "delUser" ? tr("set.acctConfirmDeleteTitle") : ["restoreFile","factory","fwUpload","fwOnline","switchMode","switchRows","switchCustom","cpssRestart","changePw","upload","mgmtAccess","syslogd","snmpV3"].includes(confirm.kind) ? tr("set." + confirm.kind + "Title") : tr("set.confirmApplyTitle")}</div>
+            <div className="modal-title">{confirm.kind === "ip" ? tr("set.confirmTitle") : confirm.kind === "ports" ? tr("set.confirmPortsTitle") : confirm.kind === "raw" ? tr("set.confirmXmlTitle") : confirm.kind === "reboot" ? tr("set.confirmRebootTitle") : confirm.kind === "halt" ? tr("set.confirmHaltTitle") : confirm.kind === "template" ? tr("set.tplConfirmTitle") : confirm.kind === "vport" ? tr("set.vportConfirmTitle") : confirm.kind === "speed" ? tr("set.speedConfirmTitle") : confirm.kind === "portMode" ? tr("set.portModeConfirmTitle") : confirm.kind === "bypass" ? tr("set.bypassConfirmTitle") : confirm.kind === "delUser" ? tr("set.acctConfirmDeleteTitle") : ["restoreFile","factory","fwUpload","fwOnline","switchMode","switchRows","switchCustom","cpssRestart","changePw","upload","mgmtAccess","syslogd","snmpV3","xtunnel"].includes(confirm.kind) ? tr("set." + confirm.kind + "Title") : tr("set.confirmApplyTitle")}</div>
             <p className="modal-body">{confirm.kind === "ip" ? `${confirm.iface.fields.name || confirm.iface.role} (${confirm.iface.fields.ip || "—"}) — ${tr("set.confirmBody")}`
               : ["switchMode", "switchRows", "switchCustom", "cpssRestart"].includes(confirm.kind)
               ? `${tr("set." + confirm.kind + "Body")} ${tr("set.switchRestartNote").replace("{n}", String(SWITCH_RESTART_SECONDS))}`
               : confirm.kind === "ports" ? [tr("set.confirmPortsBody"), portEnableChanged ? tr("set.portsNeedReboot") : "", sideChangedPorts(portsBase, ports).length > 0 ? tr("set.portsSideReload") : ""].filter(Boolean).join(" ") : confirm.kind === "raw" ? tr("set.confirmXmlBody") : confirm.kind === "reboot" ? tr("set.confirmRebootBody") : confirm.kind === "halt" ? tr("set.confirmHaltBody") : confirm.kind === "template" ? `${confirm.label} — ${tr("set.tplConfirmBody")}` : confirm.kind === "vport" ? `${vpAdds.map((a) => "+" + a.name).concat(vpDeletes.map((n) => "−" + n)).join(" ")} — ${tr("set.vportConfirmBody")}` : confirm.kind === "speed" ? `${spChanged.map((g) => `${g.ports.join(" · ")} → ${formatPortSpeed(spDraft[g.qlm])}`).join("; ")} — ${tr("set.speedConfirmBody")}` : confirm.kind === "portMode" ? `${pmWant ? pmWant.label : ""} — ${tr(pmWant && pmWant.mode === portMode.mode ? "set.portModeFecConfirmBody" : "set.portModeConfirmBody")}` : confirm.kind === "bypass" ? `${confirm.pair.ports.join(" · ")} — ${confirm.on ? tr("set.bypassConfirmOff") : tr("set.bypassConfirmOn")}` : confirm.kind === "delUser" ? `${tr("set.acctConfirmDeleteBody")} (${confirm.name})` : confirm.kind === "services" && changedServices(svcBase, svc).some((x) => x.name === "pyhttpd" && !x.enable)
               ? `${tr("set.confirmApplyBody")} ${tr("set.svcWebWarn")}`
-              : confirm.kind === "upload" ? `${tr("set.uploadBody")} (${confirm.target} · ${confirm.name})` : ["fwUpload","fwOnline"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body" + (firmwareRestartsOnly(fw.version) ? "R" : "")) : confirm.kind === "factory" ? tr(factoryKeepIp ? "set.factoryBodyKeep" : "set.factoryBody") : ["restoreFile","changePw"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body")
+              : confirm.kind === "upload" ? `${tr("set.uploadBody")} (${confirm.target} · ${confirm.name})` : ["fwUpload","fwOnline"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body" + (firmwareRestartsOnly(fw.version) ? "R" : "")) : confirm.kind === "factory" ? tr(factoryKeepIp ? "set.factoryBodyKeep" : "set.factoryBody") : ["restoreFile","changePw","xtunnel"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body")
               : confirm.kind === "snmpV3" ? tr("set.snmpV3Body").replace("{list}", v3Users.map((u) => `${u.name.trim()} (${tr("snmp.v3Ro")})`).join(", ") || tr("snmp.v3None"))
               : confirm.kind === "mgmtAccess" ? (confirm.entries.length
                 ? tr("set.mgmtAccessBody").replace("{list}", confirm.entries.join(", "))
@@ -6405,6 +6445,8 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                  now the page changed only the first. Apply both, so the row
                  the user just ticked matches what is actually running. */
               if (k === "syslogd") { applySyslogd(); return; }
+              // the device reloads its configuration for it; read the rows back once it has
+              if (k === "xtunnel") { submitConfig(buildXtunnelConfigSet(xtChanged)).then(() => setTimeout(load, 3000)); return; }
               if (k === "services") {
                 const changes = changedServices(svcBase, svc);
                 submitConfig(buildServicesConfigSet(changes));
