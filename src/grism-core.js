@@ -295,18 +295,27 @@ export function tRemove(node, id) {
   if (!node.children) return node;
   return { ...node, children: node.children.filter((c) => c.id !== id).map((c) => tRemove(c, id)) };
 }
+/* XML comments inside a filter or a chain ride on the model (2.354.0): the ones
+   above an element as that element's own, kept in the order they came, and
+   written back where they stood. A hand-written list labels its entries that
+   way (`<!-- 20231125 bitdefender relay server bypass -->` above an address),
+   and the serialiser used to drop every one of them. Text verbatim. */
+export const commentLines = (list, pad) => (Array.isArray(list) ? list : []).map((c) => `${pad}<!--${c}-->`);
 export function serializeCriterion(node, depth) {
   const pad = "  ".repeat(depth);
+  const pre = commentLines(node._comments, pad);
   if (node.t === "find") {
     // every find emits relation + content; exists-type fields carry an empty
     // content ("") since they have no value.
     const kind = FIELD_INDEX[node.field]?.kind ?? "str";
     const rel = node.rel || "==";
     const val = kind === "exists" ? "" : node.val;
-    return `${pad}<find name="${node.field}" relation="${rel}" content="${esc(val)}" />`;
+    return [...pre, `${pad}<find name="${node.field}" relation="${rel}" content="${esc(val)}" />`].join("\n");
   }
-  const inner = (node.children ?? []).map((c) => serializeCriterion(c, depth + 1)).join("\n");
-  return `${pad}<${node.t}>\n${inner}\n${pad}</${node.t}>`;
+  // comments after a group's last condition (or in an empty one) stay inside it
+  const inner = [...(node.children ?? []).map((c) => serializeCriterion(c, depth + 1)),
+    ...commentLines(node._tail, "  ".repeat(depth + 1))].join("\n");
+  return [...pre, `${pad}<${node.t}>\n${inner}\n${pad}</${node.t}>`].join("\n");
 }
 export function serializeFilter(f) {
   const fa = f.fattrs ?? {};
@@ -322,7 +331,9 @@ export function serializeFilter(f) {
     fa.within ? `within="${esc(fa.within)}"` : null,
     fa.mpslog ? `mpslog="${esc(fa.mpslog)}"` : null,
     f.blockifempty === "yes" ? `blockifempty="yes"` : null].filter(Boolean).join(" ");
-  return `<filter ${attrs}>\n${serializeCriterion(f.root, 1)}\n</filter>`;
+  // comments inside <filter> around its condition tree
+  const head = commentLines(f._head, "  "), foot = commentLines(f._foot, "  ");
+  return [`<filter ${attrs}>`, ...head, serializeCriterion(f.root, 1), ...foot, `</filter>`].join("\n");
 }
 
 /* ===================== human-readable summary (Overview page) ===================== */
@@ -1331,20 +1342,27 @@ export function serializeChain(chain) {
     const attr = (n.mode === "loadBalance" && multi) ? ` type="loadBalance" lbtype="${n.lb}"` : "";
     return `${pad}<out${attr}${vlanAttrs(n)}>${n.ports}</out>`;
   };
+  /* A step's comments, by the element they stood above: `_cBefore` its <fid>
+     (or a bare <out>), `_cMatch` the match side, `_cNot` the notmatch <next>,
+     `_cEnd` after the last element of the block. A side taken out takes the
+     comments above it along. */
   function body(node, depth) {
     const pad = "  ".repeat(depth);
     if (!node || isUnset(node)) return null;
-    if (node.t === "out") return emitOut(node, pad);
+    if (node.t === "out") return [...commentLines(node._cBefore, pad), emitOut(node, pad), ...commentLines(node._cEnd, pad)].join("\n");
     const fidType = node.fidOp && node.fidOp !== "or" ? ` type="${node.fidOp}"` : "";
     const fidAlt = node.fidAlt ? ` alt="${esc(node.fidAlt)}"` : "";
-    const lines = [`${pad}<fid${fidType}${fidAlt}>${node.fids}</fid>`];
+    const lines = [...commentLines(node._cBefore, pad), `${pad}<fid${fidType}${fidAlt}>${node.fids}</fid>`];
     if (node.match && !isUnset(node.match)) {
-      if (node.match.t === "out") lines.push(emitOut(node.match, pad));
+      lines.push(...commentLines(node._cMatch, pad));
+      if (node.match.t === "out") lines.push(...commentLines(node.match._cBefore, pad), emitOut(node.match, pad), ...commentLines(node.match._cEnd, pad));
       else { lines.push(`${pad}<next>`); const i = body(node.match, depth+1); if (i) lines.push(i); lines.push(`${pad}</next>`); }
     }
     if (node.notmatch && !isUnset(node.notmatch)) {
+      lines.push(...commentLines(node._cNot, pad));
       lines.push(`${pad}<next type="notmatch">`); const i = body(node.notmatch, depth+1); if (i) lines.push(i); lines.push(`${pad}</next>`);
     }
+    lines.push(...commentLines(node._cEnd, pad));
     return lines.join("\n");
   }
   /* An unset tree makes body() return null, and interpolating that writes the
@@ -1352,7 +1370,10 @@ export function serializeChain(chain) {
      objects, and the device parses it as chain text. Emit the chain without a
      body instead; chainProblems reports the empty chain. */
   const inner = body(chain.tree, 1);
-  return `<chain>\n  <in${vlanAttrs(chain.inVlan)}>${inPorts}</in>` + (inner ? `\n${inner}` : "") + `\n</chain>`;
+  // `_cHead`: comments inside <chain> above its <in>; `_cTail`: those of a chain with no body
+  const head = commentLines(chain._cHead, "  ").map((l) => l + "\n").join("");
+  const tail = commentLines(chain._cTail, "  ").map((l) => "\n" + l).join("");
+  return `<chain>\n${head}  <in${vlanAttrs(chain.inVlan)}>${inPorts}</in>` + (inner ? `\n${inner}` : "") + tail + `\n</chain>`;
 }
 export function chainProblems(tree, out) {
   // A chain whose root is unset routes nothing at all. It used to serialise as
@@ -2170,7 +2191,19 @@ export function parseRun(xmlText) {
       return { id: nid(), t: "find", field, rel: rel || "==", val: kind === "exists" ? "" : val };
     }
     if (tag === "or" || tag === "and" || tag === "not") {
-      return { id: nid(), t: tag, children: elemChildren(el).map(parseCriterion) };
+      // a comment rides on the condition below it; the ones after the last stay as the group's `_tail`
+      const children = [];
+      let pend = [];
+      [...el.childNodes].forEach((n) => {
+        if (n.nodeType === 8) { pend.push(n.nodeValue); return; }
+        if (n.nodeType !== 1) return;
+        const c = parseCriterion(n);
+        if (pend.length) { c._comments = pend; pend = []; }
+        children.push(c);
+      });
+      const g = { id: nid(), t: tag, children };
+      if (pend.length) g._tail = pend;
+      return g;
     }
     warnings.push(`unexpected element <${tag}> in filter`);
     return { id: nid(), t: "or", children: [] };
@@ -2191,7 +2224,17 @@ export function parseRun(xmlText) {
     // name and alt are both free-text labels; we surface one "name" field but
     // remember which attribute the label came from so we write it back the same way.
     const labelAttr = name ? "name" : alt ? "alt" : "name";
-    return { id, name, alt, labelAttr, sessionBase, matchedlog, blockifempty, fattrs, root };
+    const f = { id, name, alt, labelAttr, sessionBase, matchedlog, blockifempty, fattrs, root };
+    // comments inside <filter> above and below its condition tree
+    const head = [], foot = [];
+    let seen = false;
+    [...el.childNodes].forEach((n) => {
+      if (n.nodeType === 1) { if (n === first) seen = true; return; }
+      if (n.nodeType === 8) (seen ? foot : head).push(n.nodeValue);
+    });
+    if (head.length) f._head = head;
+    if (foot.length) f._foot = foot;
+    return f;
   }
 
   // --- output ---
@@ -2297,9 +2340,10 @@ export function parseRun(xmlText) {
      chain's body is walked by raw child nodes: the comment right after a
      <fid> -- or, failing that, right before it -- rides on the branch as
      `fidNote`, the one before a bare <out> on the out node as `note`, both
-     only when there is one. The Overview's rules table shows them; the
-     serialiser does not write them back (as before: a comment inside a chain
-     never survived the editor). */
+     only when there is one. The Overview's rules table shows them. Since
+     2.354.0 every comment of the body is also kept by position (`_cBefore`,
+     `_cMatch`, `_cNot`, `_cEnd`, see serializeChain), which is what the
+     serialiser writes back; fidNote and note are for the table alone. */
   const skipBlank = (n) => n.nodeType === 3 && !String(n.nodeValue || "").trim();
   const commentAt = (nodes, i, dir) => {
     for (let j = i + dir; j >= 0 && j < nodes.length; j += dir) {
@@ -2309,9 +2353,22 @@ export function parseRun(xmlText) {
     }
     return "";
   };
+  /* The comments of a block by the element they stand above, for the elements
+     the model keeps (`slots`: element -> key); a comment above an element the
+     model drops goes on to the next kept one, and the ones after the last kept
+     element come back as the block's end. */
+  function placeComments(nodes, target, slots) {
+    let pend = [];
+    nodes.forEach((n) => {
+      if (n.nodeType === 8) { pend.push(n.nodeValue); return; }
+      if (n.nodeType !== 1 || !slots.has(n) || !pend.length) return;
+      target[slots.get(n)] = pend; pend = [];
+    });
+    if (pend.length) target._cEnd = pend;
+  }
   // parse the body of a <chain> or <next> (its child nodes, <in> left out) into a node
-  function parseBody(parent) {
-    const nodes = [...parent.childNodes];
+  function parseBody(parent) { return parseBodyNodes([...parent.childNodes]); }
+  function parseBodyNodes(nodes) {
     const els = nodes.filter((n) => n.nodeType === 1 && n.tagName !== "in");
     if (!els.length) return mkUnset();
     const fidEl = els.find((e) => e.tagName === "fid");
@@ -2322,6 +2379,7 @@ export function parseRun(xmlText) {
       const o = parseOutNode(outEl);
       const c = commentAt(nodes, nodes.indexOf(outEl), -1);
       if (c) o.note = c;
+      placeComments(nodes, o, new Map([[outEl, "_cBefore"]]));
       return o;
     }
     const node = { id: nid(), t: "branch", fids: fidEl.textContent.trim(), fidOp: fidEl.getAttribute("type") || "or",
@@ -2332,14 +2390,19 @@ export function parseRun(xmlText) {
     if (fidNote) node.fidNote = fidNote;
     // walk siblings after the fid: first <out> or plain <next> = match; <next type="notmatch"> = notmatch
     const after = els.slice(els.indexOf(fidEl) + 1);
+    let matchEl = null, notEl = null;
     after.forEach((e) => {
-      if (e.tagName === "out") { node.match = parseOutNode(e); }
+      if (e.tagName === "out") { node.match = parseOutNode(e); matchEl = e; }
       else if (e.tagName === "next") {
         const isNot = e.getAttribute("type") === "notmatch";
         const inner = parseBody(e);
-        if (isNot) node.notmatch = inner; else node.match = inner;
+        if (isNot) { node.notmatch = inner; notEl = e; } else { node.match = inner; matchEl = e; }
       }
     });
+    const slots = new Map([[fidEl, "_cBefore"]]);
+    if (matchEl) slots.set(matchEl, "_cMatch");
+    if (notEl) slots.set(notEl, "_cNot");
+    placeComments(nodes, node, slots);
     return node;
   }
   function parseChain(el) {
@@ -2347,7 +2410,17 @@ export function parseRun(xmlText) {
     const ports = inEl ? inEl.textContent.trim() : "P0";
     const chain = { cid: nid(), ports, tree: null };
     if (inEl) { const iv = {}; parseVlan(inEl, iv); if (iv.vlantype) chain.inVlan = iv; }
-    chain.tree = parseBody(el);
+    // comments above <in> are the chain's own (`_cHead`); the body starts after it
+    const nodes = [...el.childNodes];
+    const at = inEl ? nodes.indexOf(inEl) : -1;
+    const head = nodes.slice(0, at + 1).filter((n) => n.nodeType === 8).map((n) => n.nodeValue);
+    if (head.length) chain._cHead = head;
+    const rest = nodes.slice(at + 1);
+    chain.tree = parseBodyNodes(rest);
+    if (isUnset(chain.tree)) {
+      const tail = rest.filter((n) => n.nodeType === 8).map((n) => n.nodeValue);
+      if (tail.length) chain._cTail = tail;
+    }
     return chain;
   }
 

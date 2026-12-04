@@ -6116,6 +6116,96 @@ group("rules table (docRules)");
   check("the parse leaves a chain without comments as it was", !("fidNote" in d.chains[0].tree) && !("note" in d.chains[2].tree));
 }
 
+/* ---------- comments inside filters and chains survive the editor (2.354.0) ---------- */
+group("comments inside filters and chains");
+{
+  const src = `<run>
+  <filter id="20001" name="ip.addr allow list" sessionBase="no" blockifempty="yes">
+    <!-- the allow list -->
+    <or>
+      <!--  Internal IP  -->
+      <find name="ip.addr" relation="==" content="10.0.0.1" />
+      <find name="ip.addr" relation="==" content="10.0.0.2" />
+      <!--  20231125 bitdefender relay server bypass  -->
+      <find name="ip.addr" relation="==" content="10.0.0.3" />
+      <!-- the end of the list -->
+    </or>
+    <!-- below the tree -->
+  </filter>
+  <filter id="10001" name="ip.addr block list" sessionBase="no" blockifempty="yes">
+    <or>
+      <!--  nothing yet  -->
+    </or>
+  </filter>
+  <chain>
+    <!--  juniper switch forward all except 443/tcp  -->
+    <in>V141</in>
+    <!--  the first test  -->
+    <fid>F20001</fid>
+    <!--  如果白名單就直接送到Left CS_1  -->
+    <out>O102</out>
+    <!--  before the notmatch side  -->
+    <next type="notmatch">
+      <!--  不是的話  -->
+      <out>0</out>
+      <!--  after the drop  -->
+    </next>
+    <!--  the chain's end  -->
+  </chain>
+</run>`;
+  const { doc: d } = C.parseRun(src);
+  const f = d.filters[0];
+  check("a comment rides on the condition below it", f.root.children[0]._comments?.[0] === "  Internal IP  " && !f.root.children[1]._comments
+    && f.root.children[2]._comments?.[0] === "  20231125 bitdefender relay server bypass  ", JSON.stringify(f.root.children.map((c) => c._comments)));
+  check("a group keeps the comments after its last condition, and an empty group its own", f.root._tail?.[0] === " the end of the list " && d.filters[1].root._tail?.[0] === "  nothing yet  ");
+  check("comments inside <filter> around its tree are kept", f._head?.[0] === " the allow list " && f._foot?.[0] === " below the tree ");
+  const ch = d.chains[0], t = ch.tree;
+  check("a chain keeps the comment above its <in> and every comment of its steps by position",
+    ch._cHead?.[0] === "  juniper switch forward all except 443/tcp  " && t._cBefore?.[0] === "  the first test  " && t._cMatch?.[0] === "  如果白名單就直接送到Left CS_1  "
+    && t._cNot?.[0] === "  before the notmatch side  " && t._cEnd?.[0] === "  the chain's end  "
+    && t.notmatch._cBefore?.[0] === "  不是的話  " && t.notmatch._cEnd?.[0] === "  after the drop  ", JSON.stringify({ h: ch._cHead, t }));
+  check("the table's notes read as before", t.fidNote === "如果白名單就直接送到Left CS_1" && t.notmatch.note === "不是的話");
+  const out = C.serializeRun(d);
+  const cm = (x) => (x.match(/<!--[\s\S]*?-->/g) || []);
+  check("every comment is written back", cm(out).length === cm(src).length, `${cm(out).length} of ${cm(src).length}`);
+  check("written where it stood", /<!--  Internal IP  -->\n\s*<find name="ip.addr" relation="==" content="10.0.0.1" \/>/.test(out)
+    && /<!--  20231125 bitdefender relay server bypass  -->\n\s*<find [^>]*content="10.0.0.3"/.test(out)
+    && /content="10.0.0.3" \/>\n\s*<!-- the end of the list -->\n\s*<\/or>/.test(out)
+    && /<filter id="20001"[^>]*>\n\s*<!-- the allow list -->\n\s*<or>/.test(out) && /<\/or>\n\s*<!-- below the tree -->\n\s*<\/filter>/.test(out)
+    && /<chain>\n\s*<!--  juniper switch[^\n]*-->\n\s*<in>V141<\/in>\n\s*<!--  the first test  -->\n\s*<fid>F20001<\/fid>\n\s*<!--  如果白名單[^\n]*-->\n\s*<out>O102<\/out>/.test(out)
+    && /<!--  before the notmatch side  -->\n\s*<next type="notmatch">\n\s*<!--  不是的話  -->\n\s*<out>0<\/out>\n\s*<!--  after the drop  -->\n\s*<\/next>\n\s*<!--  the chain's end  -->\n\s*<\/chain>/.test(out), out);
+  check("the round trip is stable", C.serializeRun(C.parseRun(out).doc) === out);
+  // edits: a changed value keeps its label, a removed condition takes its own along
+  const id3 = f.root.children[2].id;
+  const r1 = C.tUpdate(f.root, id3, (n) => ({ ...n, val: "10.0.0.33" }));
+  check("an edited condition keeps its comment", r1.children[2]._comments?.[0] === "  20231125 bitdefender relay server bypass  " && r1.children[2].val === "10.0.0.33");
+  const r2 = C.tRemove(f.root, f.root.children[0].id);
+  const x2 = C.serializeFilter({ ...f, root: r2 });
+  check("a removed condition takes its comment with it, the others stay", !x2.includes("Internal IP") && x2.includes("bitdefender") && x2.includes("the end of the list"), x2);
+  // a side taken out takes the comment above it; the step and the other side keep theirs
+  const t2 = C.setSide(t, t.id, "notmatch", C.mkUnset());
+  const x3 = C.serializeChain({ ...ch, tree: t2 });
+  check("a side taken out takes the comment above it along", !x3.includes("before the notmatch side") && !x3.includes("不是的話") && x3.includes("如果白名單") && x3.includes("the chain's end"), x3);
+  // a document without comments is written exactly as before
+  const plain = `<run><filter id="1" name="a" sessionBase="no"><or><find name="ip.src" relation="==" content="1.1.1.1"/></or></filter><chain><in>P0</in><fid>F1</fid><out>P1</out><next type="notmatch"><out>0</out></next></chain></run>`;
+  const px = C.serializeRun(C.parseRun(plain).doc);
+  check("no comment, no change in the output", px === `<run>
+  <filter id="1" name="a" sessionBase="no">
+    <or>
+      <find name="ip.src" relation="==" content="1.1.1.1" />
+    </or>
+  </filter>
+  <chain>
+    <in>P0</in>
+    <fid>F1</fid>
+    <out>P1</out>
+    <next type="notmatch">
+      <out>0</out>
+    </next>
+  </chain>
+</run>`, px);
+}
+
 /* ---------- the ACL module's tables (AclModule.jsx helpers; pywww modules.py AclModule renders them) ---------- */
 group("ACL module tables");
 {
