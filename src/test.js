@@ -2604,6 +2604,28 @@ group("extra running-config files");
     C.newExtraRunFileProblem("run2.xml", ["run2.xml"]) === "set.xfNameTaken");
   check("a free name in range is accepted", C.newExtraRunFileProblem("run2.xml", ["run1.xml"]) === "");
 
+  // uploading a file from this computer
+  check("an upload named like one of the fifteen keeps its name, taken or not",
+    C.uploadRunFileTarget("run3.xml", []) === "run3.xml" && C.uploadRunFileTarget("C:\\lists\\run3.xml", ["run3.xml"]) === "run3.xml");
+  check("any other name goes in as the first free one",
+    C.uploadRunFileTarget("nkuht-blacklist.xml", ["run1.xml", "run2.xml"]) === "run3.xml" &&
+    C.uploadRunFileTarget("run16.xml", []) === "run1.xml" && C.uploadRunFileTarget("run.xml", []) === "run1.xml");
+  check("with every name taken there is no default", C.uploadRunFileTarget("list.xml", C.extraRunFileNames()) === "");
+  check("a device that streams takes any size up to the request limit",
+    C.runFileUploadWay(174047263, true).way === "stream" && C.runFileUploadWay(C.EXTRA_RUN_FILE_UPLOAD_MAX, true).way === "stream" &&
+    C.runFileUploadWay(C.EXTRA_RUN_FILE_UPLOAD_MAX + 1, true).problem === "xf.upTooBig");
+  check("an older device takes a small file as a form and refuses a big one",
+    C.runFileUploadWay(4096, false).way === "form" && C.runFileUploadWay(C.EXTRA_RUN_FILE_FORM_MAX, false).way === "form" &&
+    C.runFileUploadWay(C.EXTRA_RUN_FILE_FORM_MAX + 1, false).problem === "xf.upNeedsStream");
+  check("an empty file is refused", C.runFileUploadWay(0, true).problem === "xf.upEmpty");
+  check("a run document passes the look at its start",
+    C.runXmlHeadProblem('\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<!-- list -->\n<run>\n<filter id="1">') === "" &&
+    C.runXmlHeadProblem("<run/>") === "" && C.runXmlHeadProblem('<!DOCTYPE run>\n  <run attr="x">') === "");
+  check("anything else is not a configuration file",
+    C.runXmlHeadProblem("<configSet><args>") === "xf.upNotRun" && C.runXmlHeadProblem("PK\u0003\u0004") === "xf.upNotRun" &&
+    C.runXmlHeadProblem("<running>") === "xf.upNotRun" && C.runXmlHeadProblem("<!-- never closed") === "xf.upNotRun" &&
+    C.runXmlHeadProblem("") === "xf.upNotRun");
+
   check("the href escapes the name",
     C.extraRunFileHref("run1.xml") === "/grism/task/get_running_file?filename=run1.xml");
 

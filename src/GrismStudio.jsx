@@ -34,7 +34,7 @@ import {
   summarizePacketTypes, summarizeSessions, normalizeDoc, outputProblems, parseMgmtIfaces, parseRun, parseRunOrEmpty, parseUserList, sha256Hex,
   newUserProblem, changePasswordProblem, internalAccountsNoteKey, accountsErrorKey,
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
-  extraRunFilesFrom, extraRunFileHref, freeExtraRunFileNames, formatFileSize, uploadSpaceCheck, storageLocationOf, parseAllowList, allowListCovers,
+  extraRunFilesFrom, extraRunFileHref, freeExtraRunFileNames, extraRunFileNames, uploadRunFileTarget, runFileUploadWay, runXmlHeadProblem, formatFileSize, uploadSpaceCheck, storageLocationOf, parseAllowList, allowListCovers,
   isExtraRunFileEditable, newExtraRunFileProblem, grismStructureError, rootElementError, problemLine,
   parseXsd, validateAgainstXsd, xsdProblemLine,
   countryOptions, mgmtPortNames, PORT_PICKER_FIELDS, portOptionsForField,
@@ -11049,8 +11049,20 @@ function OtherConfigFiles({ t }) {
   const [confirmDel, setConfirmDel] = useState(null);
   const [apply, setApply] = useState({ active: false, msg: "", warn: "" });
   const [schema, setSchema] = useState(undefined);   // undefined = still loading
+  const [upload, setUpload] = useState(null);    // { file, name, problem } while a file from this computer is staged
+  const [prog, setProg] = useState(null);        // { sent, total, writing, t0 } while it goes up
+  const upRef = useRef(null);
+  const upXhr = useRef(null);
 
   useEffect(() => { if (open) loadRunSchema().then(setSchema); }, [open]);
+  useEffect(() => () => upXhr.current?.abort(), []);
+  /* A passing word ("saved", "deleted", "uploaded") that clears itself after
+     a while -- unless something newer has taken its place by then, which a
+     plain timer would wipe as well. */
+  const sayFor = (st, ms) => {
+    setState(st);
+    setTimeout(() => setState((cur) => (cur === st ? { kind: "idle", msg: "" } : cur)), ms);
+  };
 
   const fetchList = async () => {
     const res = await fetch("/grism/task/get_running_filelist", { credentials: "include" });
@@ -11072,19 +11084,24 @@ function OtherConfigFiles({ t }) {
 
   /* submitxml writes the file to ftproot and drops a .ok next to it; the device
      moves it into running-config a moment later. Reloading straight away shows
-     a list without the file in it, so wait for it to turn up -- and give up
-     rather than spin if it never does. */
-  const loadUntilPresent = async (name) => {
-    for (let i = 0; i < 12; i++) {
+     a list without the file in it -- or, for a file replaced, the old one under
+     the same name, and a list loaded live never even marks the device as
+     loading -- so wait for it to turn up with the size it was sent with, and
+     give up rather than spin if it never does. Answers whether it saw it. */
+  const loadUntilPresent = async (name, size = null, tries = 12) => {
+    for (let i = 0; i < tries; i++) {
       try {
         const listed = await fetchList();
         setFiles(listed); setListErr(false);
-        if (listed.some((f) => f.name === name)) return;
+        if (listed.some((f) => f.name === name && (size === null || f.size === null || f.size === size))) return true;
       } catch { /* keep trying; the final load() reports a lasting failure */ }
       await new Promise((r) => setTimeout(r, 600));
     }
     await load();
+    return false;
   };
+  // what the form submit leaves on the device: pywww strips the data
+  const formSize = (text) => new TextEncoder().encode(String(text).trim()).length;
 
   /* List the files as soon as the export page shows this section, not only
      once it is opened: the count beside the title is what the closed state is
@@ -11121,9 +11138,9 @@ function OtherConfigFiles({ t }) {
       const warn = await waitForDeviceApply((msg) => setApply({ active: true, msg, warn: "" }));
       setApply({ active: false, msg: "", warn });
       setState({ kind: "sending", msg: "" });
-      await loadUntilPresent(name);
-      setState(warn ? { kind: "err", msg: warn } : { kind: "ok", msg: tr("xf.saved") });
-      if (!warn) setTimeout(() => setState({ kind: "idle", msg: "" }), 2500);
+      await loadUntilPresent(name, formSize(text));
+      if (warn) setState({ kind: "err", msg: warn });
+      else sayFor({ kind: "ok", msg: tr("xf.saved") }, 2500);
     } catch (e) {
       setState({ kind: "err", msg: tr("xf.submitFailed") + ": " + (e.message || e) });
     }
@@ -11135,12 +11152,91 @@ function OtherConfigFiles({ t }) {
     try {
       const res = await fetch("/grism/task/del_running?name=" + encodeURIComponent(name), { credentials: "include" });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      setState({ kind: "ok", msg: tr("xf.deleted") });
       if (editing?.name === name) setEditing(null);
       await load();
-      setTimeout(() => setState({ kind: "idle", msg: "" }), 2500);
+      sayFor({ kind: "ok", msg: tr("xf.deleted") }, 2500);
     } catch {
       setState({ kind: "err", msg: tr("xf.deleteFailed") });
+    }
+  };
+
+  /* A file from this computer: staged with the name it will go in as, after a
+     look at its first 64 KB -- a list of hundreds of MB is never read whole
+     here. */
+  const pickUpload = async (f) => {
+    if (upRef.current) upRef.current.value = "";
+    if (!f) return;
+    setState({ kind: "idle", msg: "" }); setEditing(null); setAdding(null);
+    let problem = "";
+    try { problem = runXmlHeadProblem(await f.slice(0, 65536).text()); }
+    catch { problem = "xf.upUnreadable"; }
+    setUpload({ file: f, name: uploadRunFileTarget(f.name, (files ?? []).map((x) => x.name)), problem });
+  };
+
+  const sendUpload = async () => {
+    const { file: f, name } = upload;
+    setState({ kind: "sending", msg: "" });
+    try {
+      // the device's own word on whether it streams a submit; an older pywww
+      // answers 200 to the streamed call without writing anything
+      let canStream = false;
+      try {
+        const r = await fetch("/grism/task/get_capabilities", { credentials: "include" });
+        if (r.ok) canStream = "submit_file" in ((await r.json())?.agent ?? {});
+      } catch { /* no capabilities: the form way, if the file is small enough */ }
+      const way = runFileUploadWay(f.size, canStream);
+      if (way.problem) throw new Error(tr(way.problem).replace("{max}", formatFileSize(16 * 1024 * 1024)));
+      const text = way.way === "form" ? await f.text() : null;
+      const t0 = Date.now();
+      setProg({ sent: 0, total: f.size, writing: false, t0 });
+      const res = await new Promise((resolve, reject) => {
+        const x = new XMLHttpRequest();
+        upXhr.current = x;
+        // streamed, the name rides in the URL, so the device knows where the
+        // body goes before it arrives and writes it straight into place; the
+        // form way is the old submit, filename and data
+        x.open("POST", "/grism/task/submitxml" + (way.way === "stream" ? "?" + new URLSearchParams({ filename: name }) : ""));
+        x.withCredentials = true;
+        x.upload.onprogress = (e) => setProg({ sent: Math.min(e.loaded, f.size), total: f.size, writing: e.loaded >= e.total, t0 });
+        x.onload = () => resolve(x);
+        x.onerror = () => reject(new Error(tr("in.upNetErr")));
+        x.onabort = () => reject(new Error(tr("in.upCancelled")));
+        if (way.way === "stream") {
+          const fd = new FormData();
+          fd.append("file", f, name);
+          x.send(fd);
+        } else {
+          const fd = new URLSearchParams();
+          fd.set("filename", name); fd.set("data", text);
+          x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+          x.send(fd.toString());
+        }
+      });
+      upXhr.current = null; setProg(null);
+      const why = (res.responseText || "").trim();
+      if (res.status < 200 || res.status >= 300) {
+        // 413 from nginx is an HTML page (over 1 GB); from the device a line saying how much room there is
+        throw new Error(res.status === 413 && (!why || why.startsWith("<")) ? tr("xf.upTooBig") : (why.slice(0, 200) || "HTTP " + res.status));
+      }
+      if (way.way === "stream") {
+        let ans = null;
+        try { ans = JSON.parse(why); } catch { /* below */ }
+        if (!ans?.ok || Number(ans.size) !== f.size) throw new Error(tr("xf.upNotTaken"));
+      }
+      setUpload(null);
+      setApply({ active: true, msg: tr("ex.applying"), warn: "" });
+      const warn = await waitForDeviceApply((msg) => setApply({ active: true, msg, warn: "" }));
+      setApply({ active: false, msg: "", warn });
+      setState({ kind: "wait", msg: tr("xf.upWaiting").replace("{name}", name) });
+      if (!(await loadUntilPresent(name, way.way === "stream" ? f.size : formSize(text), 60))) {
+        setState({ kind: "warn", msg: tr("xf.upNotListed").replace("{name}", name) });
+        return;
+      }
+      if (warn) setState({ kind: "err", msg: warn });
+      else sayFor({ kind: "ok", msg: tr("xf.uploaded").replace("{name}", name) }, 4000);
+    } catch (e) {
+      upXhr.current = null; setProg(null);
+      setState({ kind: "err", msg: tr("xf.upFailed") + ": " + (e.message || e) });
     }
   };
 
@@ -11212,8 +11308,55 @@ function OtherConfigFiles({ t }) {
             </ul>
           )}
 
+          <input ref={upRef} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
+            onChange={(e) => pickUpload(e.target.files?.[0])} />
+          {upload && (() => {
+            const target = (files ?? []).find((f) => f.name === upload.name);
+            const sending = state.kind === "sending" || state.kind === "wait";
+            return (
+              <div className="xf-new xf-upload">
+                <span className="xf-up-file"><code>{upload.file.name}</code> <span className="dim">{formatFileSize(upload.file.size)}</span></span>
+                <label>{tr("xf.upAs")}
+                  <select value={upload.name} disabled={sending} onChange={(e) => setUpload({ ...upload, name: e.target.value })}>
+                    {!upload.name && <option value="">{tr("xf.upPick")}</option>}
+                    {extraRunFileNames().map((n) => <option key={n} value={n}>
+                      {n}{taken.includes(n) ? " · " + tr("xf.upReplaces") : ""}</option>)}
+                  </select>
+                </label>
+                {!prog && <button className="submit-btn" disabled={!upload.name || !!upload.problem || sending} onClick={sendUpload}>
+                  {sending ? tr("xf.submitting") : target ? tr("xf.upReplace") : tr("xf.upGo")}</button>}
+                {!prog && <button className="copy-btn" disabled={sending} onClick={() => setUpload(null)}>{tr("xf.cancel")}</button>}
+                {upload.problem && <span className="submit-note err">{tr(upload.problem)}</span>}
+                {!upload.problem && target && <span className="submit-note warn">
+                  {tr("xf.upReplaceNote").replace("{name}", target.name)
+                    .replace("{size}", target.size === null ? tr("xf.unknownSize") : formatFileSize(target.size))}</span>}
+              </div>
+            );
+          })()}
+          {prog && (() => {
+            const p = prog.total > 0 ? Math.min(100, Math.floor((prog.sent / prog.total) * 100)) : 0;
+            const secs = (Date.now() - prog.t0) / 1000;
+            const rate = secs > 1 ? prog.sent / secs : 0;
+            return (
+              <div className="upload-prog">
+                <div className="upload-prog-row">
+                  <span className="mono upload-prog-name">{upload?.name}</span>
+                  <span className="upload-prog-pct mono">{prog.writing ? tr("in.upWriting") : p + "%"}</span>
+                  <button className="copy-btn" onClick={() => upXhr.current?.abort()}>{tr("xf.cancel")}</button>
+                </div>
+                <div className="upload-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}>
+                  <div style={{ width: p + "%" }} /></div>
+                <div className="dim mono upload-prog-sub">{formatFileSize(prog.sent)} / {formatFileSize(prog.total)}
+                  {rate > 0 && <> · {formatFileSize(Math.round(rate))}/s</>}</div>
+              </div>
+            );
+          })()}
+
           {adding === null
-            ? free.length > 0 && <button className="xf-add" onClick={() => setAdding(free[0])}>{tr("xf.add")}</button>
+            ? !upload && <div className="xf-adds">
+                {free.length > 0 && <button className="xf-add" onClick={() => setAdding(free[0])}>{tr("xf.add")}</button>}
+                <button className="xf-add" onClick={() => upRef.current?.click()}>{tr("xf.upload")}</button>
+              </div>
             : (
               <div className="xf-new">
                 <label>{tr("xf.namePick")}
@@ -11259,6 +11402,8 @@ function OtherConfigFiles({ t }) {
           )}
 
           {state.kind === "err" && <p className="submit-note err">{state.msg}</p>}
+          {state.kind === "warn" && <p className="submit-note warn">{state.msg}</p>}
+          {state.kind === "wait" && <p className="submit-note">{state.msg}</p>}
           {state.kind === "ok" && <p className="submit-note ok">{state.msg}</p>}
 
           {confirmDel && (

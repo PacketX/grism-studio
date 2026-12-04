@@ -6233,6 +6233,54 @@ export const isExtraRunFileEditable = (size) =>
   typeof size === "number" && Number.isFinite(size) &&
   size >= 0 && size <= EXTRA_RUN_FILE_EDIT_LIMIT;
 
+/* Uploading a file from this computer into one of the fifteen names. A
+   device whose pywww streams a submit to disk says so in get_capabilities
+   (agent.submit_file: pywww 1.50.39 / 1.48.44) and takes any size its /data
+   has room for, up to nginx's 1 GB a request; an older one takes the form
+   submit alone, whose data field it holds in memory, so that way is kept to
+   small files. An older pywww also answers 200 to a streamed submit while
+   writing nothing, which is why the capability decides and never the
+   answer. */
+export const EXTRA_RUN_FILE_FORM_MAX = 16 * 1024 * 1024;
+export const EXTRA_RUN_FILE_UPLOAD_MAX = 1000 * 1024 * 1024;
+
+/* The name an uploaded file goes in as: its own when it is one of the
+   fifteen (a list kept as run3.xml goes back as run3.xml), else the first
+   free one, else none -- every name is taken and the user picks the one to
+   replace. */
+export const uploadRunFileTarget = (fileName, existing) => {
+  const own = String(fileName ?? "").trim().split(/[\\/]/).pop();
+  if (isExtraRunFile(own)) return own;
+  return freeExtraRunFileNames(existing)[0] ?? "";
+};
+
+/* How a file of this size reaches the device -- {way: "stream" | "form"} --
+   or why it cannot, as {problem: <i18n key>}. */
+export const runFileUploadWay = (size, canStream) => {
+  const n = Number(size);
+  if (!(n > 0)) return { problem: "xf.upEmpty" };
+  if (n > EXTRA_RUN_FILE_UPLOAD_MAX) return { problem: "xf.upTooBig" };
+  if (canStream) return { way: "stream" };
+  if (n <= EXTRA_RUN_FILE_FORM_MAX) return { way: "form" };
+  return { problem: "xf.upNeedsStream" };
+};
+
+/* The start of a file, enough to tell a run document from anything else
+   picked by mistake without reading a list of hundreds of MB: past a BOM,
+   the XML declaration, comments and a doctype, the first element must be
+   <run>. "" when it is, else an i18n key. */
+export const runXmlHeadProblem = (head) => {
+  let s = String(head ?? "").replace(/^﻿/, "");
+  for (;;) {
+    s = s.replace(/^\s+/, "");
+    if (s.startsWith("<?")) { const e = s.indexOf("?>"); if (e < 0) return "xf.upNotRun"; s = s.slice(e + 2); continue; }
+    if (s.startsWith("<!--")) { const e = s.indexOf("-->"); if (e < 0) return "xf.upNotRun"; s = s.slice(e + 3); continue; }
+    if (s.startsWith("<!")) { const e = s.indexOf(">"); if (e < 0) return "xf.upNotRun"; s = s.slice(e + 1); continue; }
+    break;
+  }
+  return /^<run[\s>/]/.test(s) ? "" : "xf.upNotRun";
+};
+
 export const formatFileSize = (bytes) => {
   const n = Number(bytes);
   if (!Number.isFinite(n) || n < 0) return "";

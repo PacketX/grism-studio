@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.351.0";
+export const STUDIO_VERSION = "2.352.0";
 
 export const I18N = {
   en: {
@@ -974,7 +974,7 @@ export const I18N = {
     "sv.loadConfirm": "Load it",
     "xf.title": "Other config files", "xf.none": "No other files on this device.",
     "xf.show": "show", "xf.hide": "hide",
-    "xf.note": "Extra run*.xml files on the device, usually filter blacklists put there over SFTP. run.xml itself is edited above.",
+    "xf.note": "Extra run*.xml files on the device, usually filter lists (block lists, allow lists) -- uploaded here, delivered by GRISM Manager or put there over SFTP. run.xml itself is edited above.",
     "xf.open": "open", "xf.download": "download", "xf.delete": "delete",
     "xf.tooBig": "too large to edit here",
     "xf.unknownSize": "size unknown",
@@ -988,6 +988,19 @@ export const I18N = {
     "xf.deleteBody": "Removes it from the device. This cannot be undone.",
     "xf.deleteConfirm": "Delete", "xf.deleted": "deleted ✓",
     "xf.deleteFailed": "Couldn't delete the file.",
+    "xf.upload": "upload a file", "xf.upAs": "Save as", "xf.upPick": "pick a name",
+    "xf.upReplaces": "replaces it", "xf.upGo": "upload", "xf.upReplace": "upload and replace",
+    "xf.upReplaceNote": "Replaces {name} on the device ({size}).",
+    "xf.upNotRun": "Not a configuration file: its first element is not <run>.",
+    "xf.upUnreadable": "Couldn't read the file.",
+    "xf.upEmpty": "The file is empty.",
+    "xf.upTooBig": "The file is over 1000 MB, more than the device takes in one request.",
+    "xf.upNeedsStream": "This device's web service takes an uploaded file of {max} at most; update its firmware (pywww 1.50.39 / 1.48.44 or later) to upload a bigger one.",
+    "xf.upNotTaken": "The device did not confirm the whole file was written.",
+    "xf.upFailed": "Upload failed",
+    "xf.uploaded": "{name} uploaded ✓",
+    "xf.upWaiting": "Waiting for the device to take {name}…",
+    "xf.upNotListed": "{name} was sent, but the device does not list the new file yet; look again in a moment.",
     "xf.editingNote": "Editing a file other than run.xml. Submitting writes it to the device.",
     "set.xfNamePick": "Pick a name.",
     "set.xfNameRange": "Only run1.xml through run15.xml.",
@@ -2224,7 +2237,7 @@ export const I18N = {
     "sv.loadConfirm": "載入",
     "xf.title": "其他設定檔", "xf.none": "此裝置沒有其他設定檔。",
     "xf.show": "顯示", "xf.hide": "隱藏",
-    "xf.note": "裝置上額外的 run*.xml,通常是透過 SFTP 放入的過濾黑名單。run.xml 本身在上方編輯。",
+    "xf.note": "裝置上額外的 run*.xml,通常是過濾清單(黑名單、白名單),可在這裡上傳,或由 GRISM Manager 配送、透過 SFTP 放入。run.xml 本身在上方編輯。",
     "xf.open": "開啟", "xf.download": "下載", "xf.delete": "刪除",
     "xf.tooBig": "檔案過大,無法在此編輯",
     "xf.unknownSize": "大小不明",
@@ -2238,6 +2251,19 @@ export const I18N = {
     "xf.deleteBody": "會從裝置上移除,且無法復原。",
     "xf.deleteConfirm": "刪除", "xf.deleted": "已刪除 ✓",
     "xf.deleteFailed": "無法刪除檔案。",
+    "xf.upload": "上傳檔案", "xf.upAs": "存為", "xf.upPick": "選擇名稱",
+    "xf.upReplaces": "取代", "xf.upGo": "上傳", "xf.upReplace": "上傳並取代",
+    "xf.upReplaceNote": "將取代裝置上的 {name}({size})。",
+    "xf.upNotRun": "不是設定檔:第一個元素不是 <run>。",
+    "xf.upUnreadable": "無法讀取檔案。",
+    "xf.upEmpty": "檔案是空的。",
+    "xf.upTooBig": "檔案超過 1000 MB,超過裝置單次能接收的大小。",
+    "xf.upNeedsStream": "此裝置的網頁服務最多只能接收 {max} 的上傳檔案;要上傳更大的檔案,請先更新韌體(pywww 1.50.39 / 1.48.44 以後)。",
+    "xf.upNotTaken": "裝置沒有確認整份檔案已寫入。",
+    "xf.upFailed": "上傳失敗",
+    "xf.uploaded": "{name} 已上傳 ✓",
+    "xf.upWaiting": "等待裝置接收 {name}…",
+    "xf.upNotListed": "{name} 已送出,但裝置還沒列出新的檔案;請稍後再看一次。",
     "xf.editingNote": "正在編輯 run.xml 以外的檔案。提交會直接寫入裝置。",
     "set.xfNamePick": "請選擇檔名。",
     "set.xfNameRange": "僅限 run1.xml 到 run15.xml。",

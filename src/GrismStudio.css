@@ -1529,6 +1529,11 @@ a.copy-btn{display:inline-block; text-decoration:none; line-height:1.7;}
 .xf-add{background:none; border:0; padding:0; color:var(--accent); font-size:12px;
   font-family:inherit; cursor:pointer;}
 .xf-add:hover{text-decoration:underline;}
+.xf-adds{display:flex; gap:18px; align-items:center;}
+.xf-upload{margin-top:4px;}
+.xf-upload .xf-up-file{display:inline-flex; gap:6px; align-items:baseline; color:var(--txt);}
+.xf-upload .submit-note{margin:0;}
+.xfiles .upload-prog{margin-top:8px;}
 .xf-new{display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:var(--txt-dim);}
 .xf-new label{display:flex; align-items:center; gap:6px;}
 .xf-new select{background:var(--panel-2); color:var(--txt); border:1px solid var(--line-2);
