@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.357.0";
+export const STUDIO_VERSION = "2.358.0";
 
 export const I18N = {
   en: {
@@ -815,6 +815,7 @@ export const I18N = {
     "btn.login": "login", "btn.logout": "logout",
     "sync.dirty": "unapplied changes", "sync.synced": "in sync",
     "sync.dirtyTip": "The current config differs from what's running on the device",
+    "sync.dirtyAclTip": "The ACL tables hold edits not yet applied to the device",
     "sync.syncedTip": "In sync with the device",
     "health.issues": "issues", "health.issue": "issue",
     "health.warnings": "warnings", "health.warning": "warning", "health.valid": "valid",
@@ -2087,6 +2088,7 @@ export const I18N = {
     "btn.login": "登入", "btn.logout": "登出",
     "sync.dirty": "尚未套用的變更", "sync.synced": "已同步",
     "sync.dirtyTip": "目前設定與裝置執行中的設定不同",
+    "sync.dirtyAclTip": "ACL 規則表有尚未套用到裝置的修改",
     "sync.syncedTip": "與裝置同步中",
     "health.issues": "個問題", "health.issue": "個問題",
     "health.warnings": "個警告", "health.warning": "個警告", "health.valid": "有效",

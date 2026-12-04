@@ -501,6 +501,11 @@ export default function GrismStudio() {
   const [docSource, setDocSource] = useState("template"); // "template" | "running" | "new" — drives which top-bar button is highlighted
   const [templateName, setTemplateName] = useState(() => TEMPLATES.find((t) => t.id === "starter")?.title ?? "Starter"); // title of the template the doc came from (for the Templates button label)
   const dirty = baseline !== null && runXml !== baseline;
+  /* The pill on 載入裝置設定 also counts the ACL tables' edits not yet applied
+     (2.358.0; the user: ACL有修改過已同步應該改成尚未套用的變更): those live in
+     the module form, not in runXml, so `dirty` alone said 已同步 over them.
+     `dirty` itself stays the document's -- it is what rides with an apply. */
+  const syncDirty = dirty || (baseline !== null && !!modHist?.formDirty);
 
   // in-port conflict: two chains sharing the same first ingress port
   // aggregate problems across the doc
@@ -1055,13 +1060,13 @@ export default function GrismStudio() {
         {docWorkspace && <>
           {login.who && (
             <button className={"load-btn " + load.state + (docSource === "running" ? " src-active" : "")} onClick={loadRunning} disabled={load.state === "loading"}
-              title={baseline !== null ? (dirty ? t("sync.dirtyTip") : t("sync.syncedTip")) : t("btn.loadRunningTip")}>
+              title={baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyAclTip") : t("sync.syncedTip")) : t("btn.loadRunningTip")}>
               {load.state === "loading" ? t("btn.loading") : load.state === "error" ? t("btn.loadFailed") : t("btn.loadRunning")}
               {/* sync state belongs to the loaded config, so it rides on this button */}
               {baseline !== null && (
-                <span className={"load-sync " + (dirty ? "dirty" : "synced")}>
+                <span className={"load-sync " + (syncDirty ? "dirty" : "synced")}>
                   <span className="load-sync-dot" aria-hidden="true" />
-                  {dirty ? t("sync.dirty") : t("sync.synced")}
+                  {syncDirty ? t("sync.dirty") : t("sync.synced")}
                 </span>
               )}
             </button>
