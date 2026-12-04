@@ -1566,8 +1566,11 @@ a.copy-btn{display:inline-block; text-decoration:none; line-height:1.7;}
 .saved-modal .xf-body{padding:14px 18px 18px; overflow:auto;}
 .saved-modal .modal-scrim{z-index:50;}
 .copy-btn.on{border-color:var(--accent); color:var(--accent); background:rgba(var(--accent-rgb),.12);}
-/* the other-files editor is the tall one; keep it inside the scrolling pane */
+/* the other-files editor is the tall one; keep it inside the scrolling pane. The textarea fills that box, as in
+   .xml-box: left at its own 58vh it ran past the box's clipped bottom, and the end of a file could not be scrolled
+   into view (Studio 2.353.1) */
 .xf-edit .xml-editor{height:min(38vh, 340px);}
+.xf-edit .set-raw-xml{height:100%; min-height:0; resize:none;}
 
 /* Company mark at the foot of the overview. The gold is the brand's own in both
    themes; only the teal is lifted for the dark canvas, where #007289 makes just
