@@ -3,7 +3,7 @@
    accounts, audit and settings. Every node's own pages are its Studio, opened
    through the manager at /n/<id>/grism-studio/.
    ============================================================ */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtBytes, fmtSpeed, fmtUptime } from "../grism-core.js";
 import { STUDIO_VERSION } from "../i18n.js";
 import { makeMT } from "./manager-i18n.js";
@@ -70,9 +70,22 @@ export default function Manager() {
 
   const admin = me && me.priv >= 15;
   const L = lang === "zh-TW" ? "zh" : "en";
-  const pluginTabs = plugins.filter((p) => p.running && p.tab).map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
-  const TABS = [["nodes", 1], ["traffic", 1], ...pluginTabs, ["host", 1], ["events", 1], ["firmware", 15], ["backups", 15], ["accounts", 15],
-    ["plugins", 15], ["audit", 15], ["settings", 1]];
+  // the plugins' own pages sit in a framed group of the bar, 外掛, which folds (open by default, remembered);
+  // managing the plugins, the firmware, the backups and the accounts are pages of 設定 (the user, 2026-12-04:
+  // 幫我把外掛放到設定裡面 ... 用外掛框起來 可以展開縮小 預設展開; 幫我把韌體 備分 帳號 也放到設定裡面)
+  const pluginTabs = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1))
+    .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
+  const [pxOpen, setPxOpen] = useState(() => readPrefs().pluginsOpen ?? true);
+  useEffect(() => { writePrefs({ pluginsOpen: pxOpen }); }, [pxOpen]);
+  const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
+  const TABS_AFTER = [["host", 1], ["events", 1], ["audit", 15], ["settings", 1]];
+  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["plugins", 15], ["firmware", 15], ["backups", 15], ["accounts", 15]];
+  const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
+  const navBtn = ([id, , label]) => (
+    <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} onClick={() => setTab(id)}>
+      {label ? (label[L] || label.en) : t("tab." + id)}</button>
+  );
+  const pxOn = tab.startsWith("px:");
 
   return (
     <div className={"gs-root mgr" + (theme === "light" ? " light" : "")}>
@@ -93,10 +106,16 @@ export default function Manager() {
             <header className="topbar mgr-top">
               <Brand onClick={() => setTab("nodes")} />
               <nav className="mgr-nav">
-                {TABS.filter(([, p]) => me.priv >= p).map(([id, , label]) => (
-                  <button key={id} className={"ws-btn" + (tab === id ? " on" : "")} onClick={() => setTab(id)}>
-                    {label ? (label[L] || label.en) : t("tab." + id)}</button>
-                ))}
+                {TABS_BEFORE.filter(([, p]) => me.priv >= p).map(navBtn)}
+                {pluginTabs.length > 0 && (
+                  <div className={"mgr-navgroup" + (pxOpen ? "" : " folded") + (pxOn ? " has-on" : "")} role="group" aria-label={t("tab.plugins")}>
+                    <button type="button" className="mgr-navgroup-h" aria-expanded={pxOpen} onClick={() => setPxOpen((x) => !x)}
+                      title={t(pxOpen ? "nav.foldPlugins" : "nav.openPlugins")}>
+                      <span className="mgr-navgroup-caret">{pxOpen ? "▾" : "▸"}</span>{t("tab.plugins")}</button>
+                    {pxOpen && pluginTabs.map(navBtn)}
+                  </div>
+                )}
+                {TABS_AFTER.filter(([, p]) => me.priv >= p).map(navBtn)}
               </nav>
               <span className="mgr-spacer" />
               <UserMenu t={t} me={me} call={call} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme}
@@ -104,6 +123,13 @@ export default function Manager() {
             </header>
             <main className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
               {tab.startsWith("px:") && <PluginFrame name={tab.slice(3)} lang={lang} theme={theme} />}
+              {inSettings && admin && (
+                <nav className="mgr-subnav" aria-label={t("tab.settings")}>
+                  {SETTINGS_PAGES.filter(([, p]) => me.priv >= p).map(([id, , key]) => (
+                    <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t(key || "tab." + id)}</button>
+                  ))}
+                </nav>
+              )}
               {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} />}
               {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
@@ -621,27 +647,57 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
 }
 
 /* ------------------------------------------------------------------ events */
+/* The search runs on the manager (0.14.0), so it reaches every event the table keeps, not the page loaded:
+   the newest 200 that match, 載入更早的 for the 200 before them, and the live poll carries the same filter. */
+const EV_PAGE = 200;
+const LOG_RANGES = [["", 0], ["24h", 86400], ["7d", 7 * 86400], ["30d", 30 * 86400]];
+
+function useDebounced(value, ms) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const id = setTimeout(() => setV(value), ms); return () => clearTimeout(id); }, [value, ms]);
+  return v;
+}
+
 function EventsView({ t, call }) {
-  const [rows, setRows] = useState([]);
+  const [rows, setRows] = useState([]);           // oldest first
   const [names, setNames] = useState({});
   const [sev, setSev] = useState("");
   const [q, setQ] = useState("");
+  const [range, setRange] = useState("");
+  const [more, setMore] = useState(false);
+  const [keep, setKeep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const qd = useDebounced(q.trim(), 350);
   const last = useRef(0);
+  const filter = useMemo(() => {
+    const p = new URLSearchParams();
+    if (sev) p.set("severity", sev);
+    if (qd) p.set("q", qd);
+    const span = LOG_RANGES.find(([k]) => k === range)?.[1];
+    if (span) p.set("from", String(Math.floor(Date.now() / 1000) - span));
+    return p.toString();
+  }, [sev, qd, range]);
+  useEffect(() => {
+    call("/api/v1/nodes", { background: true }).then((r) => setNames(Object.fromEntries(r.nodes.map((n) => [n.id, n.name])))).catch(() => {});
+  }, [call]);
   useEffect(() => {
     let stop = false;
-    call("/api/v1/nodes", { background: true }).then((r) => setNames(Object.fromEntries(r.nodes.map((n) => [n.id, n.name])))).catch(() => {});
+    const and = filter ? "&" + filter : "";
     (async () => {
+      setBusy(true);
       try {
-        const r = await call("/api/v1/events?limit=500", { background: true });
+        const r = await call(`/api/v1/events?limit=${EV_PAGE}${and}`, { background: true });
         if (stop) return;
-        setRows(r.events); last.current = r.last_id;
-      } catch (e) { if (e.status === 401) return; }
+        setRows(r.events); setMore(!!r.more); setKeep(r.keep || 0); setErr(""); last.current = r.last_id;
+      } catch (e) { if (e.status === 401) return; setErr(e.message); }
+      finally { if (!stop) setBusy(false); }
       while (!stop) {
         try {
           // a long poll: the manager answers when something happens, or after 25 s
-          const r = await call(`/api/v1/events?since=${last.current}&wait=25&limit=500`, { background: true });
+          const r = await call(`/api/v1/events?since=${last.current}&wait=25&limit=500${and}`, { background: true });
           if (stop) return;
-          if (r.events.length) setRows((x) => [...x, ...r.events].slice(-2000));
+          if (r.events.length) setRows((x) => [...x, ...r.events].slice(-5000));
           last.current = Math.max(last.current, r.last_id);
         } catch (e) {
           if (e.status === 401) return;
@@ -650,13 +706,17 @@ function EventsView({ t, call }) {
       }
     })();
     return () => { stop = true; };
-  }, [call]);
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const sevs = sev === "warning" ? ["warning", "critical"] : sev === "critical" ? ["critical"] : null;
-    return rows.filter((e) => (!sevs || sevs.includes(e.severity)) && (!s || (e.text + " " + e.kind + " " + (names[e.node_id] || "")).toLowerCase().includes(s)))
-      .slice().reverse();
-  }, [rows, q, sev, names]);
+  }, [call, filter]);
+  const older = async () => {
+    if (!rows.length) return;
+    setBusy(true);
+    try {
+      const r = await call(`/api/v1/events?limit=${EV_PAGE}&before=${rows[0].id}${filter ? "&" + filter : ""}`, { background: true });
+      setRows((x) => [...r.events, ...x]); setMore(!!r.more); setErr("");
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+  const shown = useMemo(() => rows.slice().reverse(), [rows]);
   return (
     <section className="mgr-pane">
       <div className="mgr-toolbar">
@@ -666,8 +726,12 @@ function EventsView({ t, call }) {
           <button className={sev === "warning" ? "on" : ""} onClick={() => setSev("warning")}>{t("ev.warnUp")}</button>
           <button className={sev === "critical" ? "on" : ""} onClick={() => setSev("critical")}>{t("ev.critical")}</button>
         </span>
+        <select className="mgr-range" value={range} onChange={(e) => setRange(e.target.value)} aria-label={t("log.range")}>
+          {LOG_RANGES.map(([k]) => <option key={k} value={k}>{t("log.range." + (k || "all"))}</option>)}
+        </select>
         <span className="mgr-dim">{t("ev.live")}</span>
       </div>
+      {err && <p className="set-hint err">{err}</p>}
       <table className="acct-table mgr-table">
         <thead><tr><th>{t("ev.time")}</th><th>{t("ev.sev")}</th><th>{t("ev.node")}</th><th>{t("ev.kind")}</th><th>{t("ev.text")}</th></tr></thead>
         <tbody>
@@ -682,7 +746,12 @@ function EventsView({ t, call }) {
           ))}
         </tbody>
       </table>
-      {shown.length === 0 && <p className="mgr-dim">{t("ev.none")}</p>}
+      {shown.length === 0 && !busy && <p className="mgr-dim">{t(qd || sev || range ? "log.noMatch" : "ev.none")}</p>}
+      <div className="mgr-logfoot">
+        <span className="mgr-dim">{t("log.shown").replace("{n}", shown.length.toLocaleString())}
+          {keep ? " · " + t("ev.keepNote").replace("{n}", keep.toLocaleString()) : ""}</span>
+        {more && <button className="copy-btn" disabled={busy} onClick={older}>{busy ? t("app.loading") : t("log.older")}</button>}
+      </div>
     </section>
   );
 }
@@ -691,10 +760,14 @@ function EventsView({ t, call }) {
 const STAGES = ["check", "upload", "apply", "restart", "backup", "download"];
 
 /* One job's items as they go: polled every two seconds while it runs. */
-function JobPanel({ t, call, id, onClose, onEnded }) {
+/* `inline`: drawn inside a history row that was opened (no card, no title, no close button -- the row's own
+   button folds it again). onEnded fires when a job this panel watched running comes to an end, not for a job
+   that had ended already when it was opened (opening an old row would otherwise reload the list). */
+function JobPanel({ t, call, id, onClose, onEnded, inline = false }) {
   const [j, setJ] = useState(null);
   const [err, setErr] = useState("");
   const ended = useRef(false);
+  const sawRunning = useRef(false);
   const endRef = useRef(onEnded);
   endRef.current = onEnded;
   useEffect(() => {
@@ -705,8 +778,9 @@ function JobPanel({ t, call, id, onClose, onEnded }) {
           const r = await call(`/api/v1/jobs/${id}`, { background: true });
           if (stop) return;
           setJ(r); setErr("");
-          if (r.state !== "running") {
-            if (!ended.current) { ended.current = true; endRef.current?.(r); }
+          if (r.state === "running") sawRunning.current = true;
+          else {
+            if (!ended.current && sawRunning.current) { ended.current = true; endRef.current?.(r); }
             return;
           }
         } catch (e) { if (e.status === 401 || e.status === 404) return; setErr(e.message); }
@@ -715,20 +789,23 @@ function JobPanel({ t, call, id, onClose, onEnded }) {
     })();
     return () => { stop = true; };
   }, [call, id]);
-  if (!j) return <div className="sys-card"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
+  if (!j) return inline ? <p className="mgr-dim mgr-job-inline">{err || t("app.loading")}</p>
+    : <div className="sys-card"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
   const pending = (j.counts.pending || 0) > 0;
   const now = Date.now() / 1000;
+  const cancel = j.state === "running" && pending && <button className="copy-btn" onClick={() => call(`/api/v1/jobs/${id}/cancel`, { method: "POST", body: {} }).catch((e) => setErr(e.message))}>
+    {t("job.cancel")}</button>;
   return (
-    <div className="sys-card mgr-job">
+    <div className={inline ? "mgr-job mgr-job-inline" : "sys-card mgr-job"}>
+      {inline ? (cancel && <div className="mgr-toolbar"><span className="mgr-spacer" />{cancel}</div>) : (
       <div className="mgr-toolbar">
         <h3 className="sys-card-title">{t("job." + j.kind)} #{j.id}
           <span className={"mgr-jst " + M.jobTone(j.state)}>{t("jst." + j.state)}</span></h3>
         <span className="mgr-dim">{M.fmtTime(j.created)} · {j.created_by === "schedule" ? t("bk.bySchedule") : j.created_by}</span>
         <span className="mgr-spacer" />
-        {j.state === "running" && pending && <button className="copy-btn" onClick={() => call(`/api/v1/jobs/${id}/cancel`, { method: "POST", body: {} }).catch((e) => setErr(e.message))}>
-          {t("job.cancel")}</button>}
+        {cancel}
         {onClose && <button className="copy-btn" onClick={onClose} aria-label={t("common.close")}>✕</button>}
-      </div>
+      </div>)}
       {err && <p className="set-hint err">{err}</p>}
       <table className="acct-table mgr-table">
         <thead><tr><th>{t("ev.node")}</th><th>{t("job.state")}</th><th>{t("job.stage")}</th>
@@ -758,22 +835,34 @@ function JobPanel({ t, call, id, onClose, onEnded }) {
   );
 }
 
-function JobList({ t, jobs, onOpen }) {
+/* The history of jobs: a row's 開啟 unfolds its nodes under it, in the list (no card at the top of the page --
+   the user, 2026-12-04: 韌體更新紀錄 點選開啟直接用收合即可 不要再跳出卡片); 收合 folds it again. Several rows
+   may be open at once. */
+function JobList({ t, call, jobs, onEnded }) {
+  const [open, setOpen] = useState(() => new Set());
   if (!jobs || !jobs.length) return <p className="mgr-dim">{t("job.none")}</p>;
+  const toggle = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
-    <table className="acct-table mgr-table">
+    <table className="acct-table mgr-table mgr-jobs">
       <thead><tr><th>#</th><th>{t("ev.time")}</th><th>{t("audit.who")}</th><th>{t("job.state")}</th><th>{t("job.result")}</th><th /></tr></thead>
       <tbody>
-        {jobs.map((j) => (
-          <tr key={j.id}>
-            <td className="mono">{j.id}</td>
-            <td className="mono mgr-nowrap">{M.fmtTime(j.created)}</td>
-            <td>{j.created_by === "schedule" ? t("bk.bySchedule") : j.created_by}</td>
-            <td><span className={"mgr-jst " + M.jobTone(j.state)}>{t("jst." + j.state)}</span></td>
-            <td className="mgr-dim">{Object.entries(j.counts || {}).map(([k, v]) => `${t("jst." + k)} ${v}`).join(" · ")}</td>
-            <td className="mgr-act"><button className="copy-btn" onClick={() => onOpen(j.id)}>{t("job.open")}</button></td>
-          </tr>
-        ))}
+        {jobs.map((j) => {
+          const on = open.has(j.id);
+          return (
+            <Fragment key={j.id}>
+              <tr className={on ? "mgr-job-open" : ""}>
+                <td className="mono">{j.id}</td>
+                <td className="mono mgr-nowrap">{M.fmtTime(j.created)}</td>
+                <td>{j.created_by === "schedule" ? t("bk.bySchedule") : j.created_by}</td>
+                <td><span className={"mgr-jst " + M.jobTone(j.state)}>{t("jst." + j.state)}</span></td>
+                <td className="mgr-dim">{Object.entries(j.counts || {}).map(([k, v]) => `${t("jst." + k)} ${v}`).join(" · ")}</td>
+                <td className="mgr-act"><button className="copy-btn" aria-expanded={on} onClick={() => toggle(j.id)}>
+                  {on ? "▾ " + t("job.fold") : "▸ " + t("job.open")}</button></td>
+              </tr>
+              {on && <tr className="mgr-job-detail"><td colSpan={6}><JobPanel t={t} call={call} id={j.id} inline onEnded={onEnded} /></td></tr>}
+            </Fragment>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -1049,7 +1138,7 @@ function FirmwareView({ t, call }) {
 
       <div className="sys-card">
         <h3 className="sys-card-title">{t("fw.jobs")}</h3>
-        <JobList t={t} jobs={jobs} onOpen={setJob} />
+        <JobList t={t} call={call} jobs={jobs} onEnded={() => load()} />
       </div>
 
       {ask && (
@@ -1251,7 +1340,7 @@ function BackupsView({ t, call }) {
       </div>
       <div className="sys-card">
         <h3 className="sys-card-title">{t("bk.jobs")}</h3>
-        <JobList t={t} jobs={jobs} onOpen={setJob} />
+        <JobList t={t} call={call} jobs={jobs} onEnded={() => load()} />
       </div>
       {del && (
         <Modal title={t("bk.deleteTitle").replace("{n}", nodeName(del)).replace("{d}", M.fmtTime(del.ts))} onClose={() => setDel(null)} warn>
@@ -1389,28 +1478,90 @@ function AccountsView({ t, call, me }) {
 }
 
 /* ------------------------------------------------------------------ audit */
+/* Searched on the manager like the events (0.14.0), a page of 200 at a time, and kept for as many days as the
+   card under the toolbar says (365 by default, 0 = every row; the rows past it go at once and then every ten
+   minutes). */
+const AUDIT_ACTIONS = ["", "login", "node.", "plugin.", "settings", "account", "backup", "host.", "cli", "audit."];
+
 function AuditView({ t, call }) {
-  const [rows, setRows] = useState(null);
+  const [rows, setRows] = useState(null);         // newest first
+  const [more, setMore] = useState(false);
+  const [info, setInfo] = useState(null);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
+  const [action, setAction] = useState("");
+  const [range, setRange] = useState("");
+  const [days, setDays] = useState("");
+  const [keepMsg, setKeepMsg] = useState("");
+  const [askKeep, setAskKeep] = useState(null);   // a shorter retention waits for a confirm: rows will go
+  const qd = useDebounced(q.trim(), 350);
+  const filter = useMemo(() => {
+    const p = new URLSearchParams();
+    if (qd) p.set("q", qd);
+    if (action) p.set("action", action);
+    const span = LOG_RANGES.find(([k]) => k === range)?.[1];
+    if (span) p.set("from", String(Math.floor(Date.now() / 1000) - span));
+    return p.toString();
+  }, [qd, action, range]);
   const load = useCallback(async () => {
-    try { setRows((await call("/api/v1/audit?limit=1000")).audit.slice().reverse()); setErr(""); } catch (e) { setErr(e.message); }
-  }, [call]);
+    setBusy(true);
+    try {
+      const r = await call(`/api/v1/audit?limit=200${filter ? "&" + filter : ""}`);
+      setRows(r.audit.slice().reverse()); setMore(!!r.more); setInfo(r.info || null); setErr("");
+      setDays((d) => (d === "" && r.info ? String(r.info.keep_days) : d));
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  }, [call, filter]);
   useEffect(() => { load(); }, [load]);
-  const s = q.trim().toLowerCase();
-  const shown = (rows || []).filter((r) => !s || `${r.who} ${r.ip} ${r.action} ${r.detail}`.toLowerCase().includes(s));
+  const older = async () => {
+    if (!rows?.length) return;
+    setBusy(true);
+    try {
+      const r = await call(`/api/v1/audit?limit=200&before=${rows[rows.length - 1].id}${filter ? "&" + filter : ""}`);
+      setRows((x) => [...x, ...r.audit.slice().reverse()]); setMore(!!r.more); setErr("");
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+  const saveKeep = async (confirmed) => {
+    setKeepMsg("");
+    const n = Number(days);
+    if (days.trim() === "" || !Number.isInteger(n) || n < 0 || n > 3650) { setKeepMsg(t("audit.keepBad")); return; }
+    if (!confirmed && info && n && (!info.keep_days || n < info.keep_days)) { setAskKeep(n); return; }
+    setAskKeep(null);
+    try {
+      const r = await call("/api/v1/audit/retention", { method: "PUT", body: { days: n } });
+      setInfo(r.info);
+      setKeepMsg(r.removed ? t("audit.keepRemoved").replace("{n}", r.removed.toLocaleString()) : t("common.saved"));
+      load();
+    } catch (e) { setKeepMsg(e.message); }
+  };
   return (
     <section className="mgr-pane">
       <div className="mgr-toolbar">
         <input className="mgr-search" placeholder={t("audit.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="mgr-range" value={action} onChange={(e) => setAction(e.target.value)} aria-label={t("audit.action")}>
+          {AUDIT_ACTIONS.map((a) => <option key={a} value={a}>{a ? a.replace(/\.$/, "") + (a.endsWith(".") ? ".*" : "") : t("audit.allActions")}</option>)}
+        </select>
+        <select className="mgr-range" value={range} onChange={(e) => setRange(e.target.value)} aria-label={t("log.range")}>
+          {LOG_RANGES.map(([k]) => <option key={k} value={k}>{t("log.range." + (k || "all"))}</option>)}
+        </select>
         <button className="copy-btn" onClick={load}>{t("common.refresh")}</button>
       </div>
       <p className="set-hint">{t("audit.lead")}</p>
+      <div className="mgr-keep">
+        <label className="ml"><span>{t("audit.keepDays")}</span>
+          <input type="number" min={0} max={3650} value={days} onChange={(e) => setDays(e.target.value)} /></label>
+        <button className="copy-btn" onClick={() => saveKeep(false)} disabled={!info || String(info.keep_days) === days.trim()}>{t("common.save")}</button>
+        <span className="mgr-dim">{info ? t("audit.keepInfo").replace("{rows}", info.rows.toLocaleString())
+          .replace("{oldest}", info.oldest ? M.fmtTime(info.oldest) : "—") + " · " + t(info.keep_days ? "audit.keepN" : "audit.keepAll").replace("{n}", info.keep_days) : ""}</span>
+        {keepMsg && <span className="mgr-dim">{keepMsg}</span>}
+      </div>
       {err && <p className="set-hint err">{err}</p>}
       <table className="acct-table mgr-table">
         <thead><tr><th>{t("ev.time")}</th><th>{t("audit.who")}</th><th>{t("audit.from")}</th><th>{t("audit.action")}</th><th>{t("audit.detail")}</th></tr></thead>
         <tbody>
-          {shown.map((r) => (
+          {(rows || []).map((r) => (
             <tr key={r.id}>
               <td className="mono mgr-nowrap">{M.fmtTime(r.ts)}</td><td>{r.who}</td><td className="mono">{r.ip}</td>
               <td className="mono">{r.action}</td><td>{r.detail}</td>
@@ -1418,6 +1569,20 @@ function AuditView({ t, call }) {
           ))}
         </tbody>
       </table>
+      {rows && rows.length === 0 && !busy && <p className="mgr-dim">{t("log.noMatch")}</p>}
+      <div className="mgr-logfoot">
+        <span className="mgr-dim">{t("log.shown").replace("{n}", String((rows || []).length))}</span>
+        {more && <button className="copy-btn" disabled={busy} onClick={older}>{busy ? t("app.loading") : t("log.older")}</button>}
+      </div>
+      {askKeep != null && (
+        <Modal title={t("audit.keepAskTitle")} onClose={() => setAskKeep(null)} warn>
+          <p className="modal-body">{t("audit.keepAsk").replace("{n}", askKeep)}</p>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={() => setAskKeep(null)}>{t("common.cancel")}</button>
+            <button className="del" onClick={() => saveKeep(true)}>{t("audit.keepGo").replace("{n}", askKeep)}</button>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }
