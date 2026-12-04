@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.356.0";
+export const STUDIO_VERSION = "2.357.0";
 
 export const I18N = {
   en: {
@@ -502,7 +502,7 @@ export const I18N = {
     "mod.acl.detailNote": "Changes here are applied as they are: the chains are written from the tables. Releasing the module is done under Settings > Modules; the chains stay.",
     "acl.tableN": "table {n}", "acl.rowN": "row {n}", "acl.missingIn": "no ingress port", "acl.missingFilter": "a condition names no filter", "acl.badFilter": "a condition is not a filter reference (F7)",
     "acl.ingress": "Ingress", "acl.ingressTip": "the ports whose packets this table decides; several allowed, one per tag", "acl.ingressPh": "P1",
-    "acl.tableNo": "Table {n}", "acl.jump": "Ingress", "acl.jumpTip": "open this table and scroll to it", "acl.fold": "fold this table", "acl.unfold": "open this table",
+    "acl.tableNo": "Table {n}", "acl.fold": "fold this table", "acl.unfold": "open this table",
     "acl.noIngress": "(no ingress)", "acl.deadN": "{n} rows unreachable",
     "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table", "acl.tableUp": "Move the table up", "acl.tableDown": "Move the table down",
     "acl.rowAdd": "+ Add a rule", "acl.rowIns": "Insert a row below", "acl.rules": "rules",
@@ -1774,7 +1774,7 @@ export const I18N = {
     "mod.acl.detailNote": "這裡的修改按套用即生效:鏈結由規則表重新產生。要解除請到 設定 → 模組;解除後鏈結留著。",
     "acl.tableN": "表 {n}", "acl.rowN": "第 {n} 列", "acl.missingIn": "沒有入口埠", "acl.missingFilter": "有條件沒有篩選器", "acl.badFilter": "有條件不是篩選器編號(F7)",
     "acl.ingress": "入口", "acl.ingressTip": "從這些埠進來的封包由這張表決定;可多個,一個值一顆標籤", "acl.ingressPh": "P1",
-    "acl.tableNo": "表 {n}", "acl.jump": "入口", "acl.jumpTip": "展開並捲到這張表", "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
+    "acl.tableNo": "表 {n}", "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
     "acl.noIngress": "(未設定入口)", "acl.deadN": "{n} 列不可達",
     "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表", "acl.tableUp": "表格上移", "acl.tableDown": "表格下移",
     "acl.rowAdd": "+ 新增規則", "acl.rowIns": "在下方插入一列", "acl.rules": "列",

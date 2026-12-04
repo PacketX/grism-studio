@@ -192,13 +192,13 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const moveTable = (ti, d) => setTables((ts) => { const j = ti + d; if (j < 0 || j >= ts.length) return ts; const n = ts.slice(); [n[ti], n[j]] = [n[j], n[ti]]; return n; });
   /* Which tables are open, by position (2.355.0; the user: ACL 規則表 入口跟入口之間有點
      不是很清楚 另外也請提供展開跟收合 讓user可以比較快找到想編輯的入口). One table opens by
-     itself; several start folded, so the ingresses read as a list, and the row of
-     ingresses above them opens one and scrolls to it. A view, not an edit: undo
-     does not touch it. */
+     itself; several start folded, so the ingresses read as a list; 全部展開 /
+     全部收合 above them. The row of ingress buttons that opened one and scrolled
+     to it went in 2.357.0 (the user: ACL規則表 前面入口快捷按鈕拿掉). A view, not an
+     edit: undo does not touch it. */
   const [open, setOpen] = useState(() => new Set(tables.length <= 1 ? tables.map((_, i) => i) : []));
   const toggle = (ti) => setOpen((s) => { const n = new Set(s); if (n.has(ti)) n.delete(ti); else n.add(ti); return n; });
   const scrollTo = (ti) => setTimeout(() => document.getElementById(`${uid}-t${ti}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
-  const jump = (ti) => { setOpen((s) => new Set(s).add(ti)); scrollTo(ti); };
   const moveTableAt = (ti, d) => {
     const j = ti + d; if (j < 0 || j >= tables.length) return;
     moveTable(ti, d);
@@ -278,10 +278,6 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
       {tables.length === 0 && <p className="set-hint dim">{tr("acl.empty")}</p>}
       {tables.length > 1 && (
         <div className="acl-toolbar">
-          <span className="acl-lbl">{tr("acl.jump")}</span>
-          {tables.map((t, ti) => (
-            <button key={ti} type="button" className={"acl-jump" + (open.has(ti) ? " open" : "")} title={(t.name ? t.name + " · " : "") + tr("acl.jumpTip")}
-              onClick={() => jump(ti)}>{t.in || tr("acl.tableNo").replace("{n}", String(ti + 1))}</button>))}
           <span className="acl-fold-all">
             <button type="button" className="copy-btn" disabled={open.size === tables.length} onClick={() => setOpen(new Set(tables.map((_, i) => i)))}>{tr("ov.expandAll")}</button>
             <button type="button" className="copy-btn" disabled={open.size === 0} onClick={() => setOpen(new Set())}>{tr("ov.collapseAll")}</button>
