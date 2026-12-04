@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.359.0";
+export const STUDIO_VERSION = "2.360.0";
 
 export const I18N = {
   en: {
@@ -815,7 +815,8 @@ export const I18N = {
     "btn.login": "login", "btn.logout": "logout",
     "sync.dirty": "unapplied changes", "sync.synced": "in sync",
     "sync.dirtyTip": "The current config differs from what's running on the device",
-    "sync.dirtyAclTip": "The ACL tables hold edits not yet applied to the device",
+    "sync.dirtyModTip": "The {m} hold edits not yet applied to the device",
+    "mod.formName.acl": "ACL tables", "mod.formName.mec": "MEC form", "mod.formNameSep": " and ",
     "sync.syncedTip": "In sync with the device",
     "health.issues": "issues", "health.issue": "issue",
     "health.warnings": "warnings", "health.warning": "warning", "health.valid": "valid",
@@ -1121,7 +1122,7 @@ export const I18N = {
     "common.addAction": "+ Add action", "common.dupAction": "⧉ Duplicate action",
     "common.issuesIn": "issues", "common.issueIn": "issue", "common.valid": "valid",
     "confirm.discardBodyRunning": "Loading the running config replaces the whole document. Your current edits will be lost and undo history will be cleared.",
-    "confirm.discardModules": "The ACL tables' edits that were not applied go too: the tables are read from the device again.",
+    "confirm.discardModules": "The {m} edits that were not applied go too: they are read from the device again.",
     "set.xtTitle": "Xtunnel interfaces", "set.xtNote": "An address on a data port: the device answers ARP for it there and takes the tunnelled traffic sent to it (UDP 3060/3070 encapsulation, VXLAN), and a log sent out of that port uses it as its source. Shown where the configuration has them (ifcfgs role ft, ft1 ...).",
     "set.xtRow": "Xtunnel {n}", "set.xtPort": "Data port", "set.xtNoPort": "pick a data port", "set.xtNoIp": "an enabled interface needs an address",
     "set.xtBadIp": "the address is not an IPv4 address", "set.xtBadMask": "the netmask is not an IPv4 mask", "set.xtBadGw": "the gateway is not an IPv4 address",
@@ -2088,7 +2089,8 @@ export const I18N = {
     "btn.login": "登入", "btn.logout": "登出",
     "sync.dirty": "尚未套用的變更", "sync.synced": "已同步",
     "sync.dirtyTip": "目前設定與裝置執行中的設定不同",
-    "sync.dirtyAclTip": "ACL 規則表有尚未套用到裝置的修改",
+    "sync.dirtyModTip": "{m}有尚未套用到裝置的修改",
+    "mod.formName.acl": "ACL 規則表", "mod.formName.mec": "MEC 表單", "mod.formNameSep": "、",
     "sync.syncedTip": "與裝置同步中",
     "health.issues": "個問題", "health.issue": "個問題",
     "health.warnings": "個警告", "health.warning": "個警告", "health.valid": "有效",
@@ -2392,7 +2394,7 @@ export const I18N = {
     "common.addAction": "+ 新增 action", "common.dupAction": "⧉ 複製 action",
     "common.issuesIn": "個問題", "common.issueIn": "個問題", "common.valid": "有效",
     "confirm.discardBodyRunning": "載入執行中設定會取代整份文件。目前的編輯會遺失,復原紀錄也會清除。",
-    "confirm.discardModules": "ACL 表格尚未套用的修改也會放棄,改為重新讀取裝置上的設定。",
+    "confirm.discardModules": "{m}尚未套用的修改也會放棄,改為重新讀取裝置上的設定。",
     "set.xtTitle": "Xtunnel 介面", "set.xtNote": "設在資料埠上的位址:設備在該埠回應這個位址的 ARP,接收送給它的通道流量(UDP 3060/3070 封裝、VXLAN),從該埠送出的紀錄也以它為來源位址。設定檔中有這些介面時才顯示(ifcfgs role ft、ft1…)。",
     "set.xtRow": "Xtunnel 介面 {n}", "set.xtPort": "資料埠", "set.xtNoPort": "請選擇資料埠", "set.xtNoIp": "啟用的介面需要位址",
     "set.xtBadIp": "位址不是 IPv4 位址", "set.xtBadMask": "遮罩不是 IPv4 遮罩", "set.xtBadGw": "閘道不是 IPv4 位址",

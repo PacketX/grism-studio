@@ -433,7 +433,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
     </section>);
 }
 
-export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx, reloadSeq = 0 }) {
+export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx, reloadSeq = 0, active = true }) {
   const tr = t || ((k) => k);
   const [handwrittenChains, setHandwrittenChains] = useState(0); // chains outside the modules: what the ACL module's apply reads in
   /* An apply goes the way the Export tab's submit does (the user, 2026-12-03:
@@ -452,11 +452,12 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     try { const r = await fetch("/grism/task/get_pending_submit", { credentials: "include" }); if (!r.ok) return; const p = await r.json(); setPending(p.pending ? p : null); } catch { /* the next poll tells */ }
   }, []);
   useEffect(() => {
-    if (!loggedIn || mode !== "detail") return undefined;
+    // a page kept mounted behind another tab (`active` false) does not poll
+    if (!loggedIn || mode !== "detail" || !active) return undefined;
     refreshPending();
     const id = setInterval(refreshPending, pending ? 2000 : 5000);
     return () => clearInterval(id);
-  }, [loggedIn, mode, pending, refreshPending]);
+  }, [loggedIn, mode, pending, refreshPending, active]);
   const waitApplied = async (restarts = false) => {
     setApplying({ active: true, msg: tr("ex.applying") });
     const warn = await waitForDeviceApply((m) => setApplying({ active: true, msg: deviceMsg(m, lang) }), restarts ? { maxFails: 40, timeoutMs: 150000 } : {});
@@ -504,7 +505,8 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   // every ten seconds while the page is open (the ports' link chips went at
   // the user's word, 2026-12-03, and their poll with them)
   useEffect(() => {
-    if (!loggedIn || !instances.some((i) => i.type === "mec")) { setSessions(null); return; }
+    if (!active) return undefined;
+    if (!loggedIn || !instances.some((i) => i.type === "mec")) { setSessions(null); return undefined; }
     const tick = async () => {
       try { const d = await getJson("/grism/task/get_s1ap_items?offset=0&limit=1"); const c = d.s1ap_items_count; setSessions(Array.isArray(c) ? c.map((x) => Number(x).toLocaleString()).join(" / ") : (c == null ? null : String(c))); }
       catch { setSessions(null); }
@@ -512,13 +514,13 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     tick();
     timer.current = setInterval(tick, 10000);
     return () => clearInterval(timer.current);
-  }, [loggedIn, instances]);
+  }, [loggedIn, instances, active]);
 
   // the cells and SPIDs the MEC table holds now, offered under the matching
   // columns (schema `suggest`: mec_cells / mec_spids); one page of the table
   // every 30 s while the detail page is open
   useEffect(() => {
-    if (!loggedIn || mode !== "detail" || !instances.some((i) => i.type === "mec")) return;
+    if (!loggedIn || mode !== "detail" || !active || !instances.some((i) => i.type === "mec")) return undefined;
     let gone = false;
     const pull = async () => {
       try {
@@ -530,7 +532,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     pull();
     const h = setInterval(pull, 30000);
     return () => { gone = true; clearInterval(h); };
-  }, [loggedIn, mode, instances]);
+  }, [loggedIn, mode, instances, active]);
 
   const moduleOf = (type) => (catalogue || []).find((m) => m.type === type);
   const noticeFor = (type) => (notice && notice.type === type ? notice : null);

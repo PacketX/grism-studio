@@ -295,11 +295,21 @@ export default function GrismStudio() {
   const PIPELINE_EDIT_TABS = ["filters", "inputs", "outputs", "actions", "chain", "export"];
   /* The ACL tab's tables are the module form's, not the document: its form keeps
      its own history and hands it over here (2.355.0), so the same ↶ ↷ and keys
-     act on the rules there. `formDirty` also counts as edits a load would lose. */
-  const [modHist, setModHist] = useState(null);   // { key, undo, redo, canUndo, canRedo, formDirty }
-  const onModHistory = useCallback((h) => setModHist((cur) => (h.gone ? (cur?.key === h.key ? null : cur) : h)), []);
+     act on the rules there. `formDirty` also counts as edits a load would lose.
+     One entry per module tab (2.360.0: the MEC form too -- the user: MEC 表單也
+     幫我改成會顯示尚未套用的變更), so the two never overwrite each other. */
+  const [modHists, setModHists] = useState({});   // { acl|mec: { key, undo, redo, canUndo, canRedo, formDirty } }
+  const onModHistory = useMemo(() => Object.fromEntries(MODULE_TABS.map((type) => [type, (h) => setModHists((cur) => {
+    if (!h.gone) return { ...cur, [type]: h };
+    if (cur[type]?.key !== h.key) return cur;
+    const n = { ...cur }; delete n[type]; return n;
+  })])), []);
+  // the module forms holding edits not applied, in tab order
+  const modDirtyTypes = MODULE_TABS.filter((type) => modHists[type]?.formDirty);
+  const modDirtyNames = (tt) => modDirtyTypes.map((type) => tt("mod.formName." + type)).join(tt("mod.formNameSep"));
   const [modReloadSeq, setModReloadSeq] = useState(0);  // bumped by 載入裝置設定: the module tabs read the device again
-  const histKey = PIPELINE_EDIT_TABS.includes(tab) ? "doc" : (tab === "acl" && modHist ? "acl" : null);
+  const histKey = PIPELINE_EDIT_TABS.includes(tab) ? "doc" : (MODULE_TABS.includes(tab) && modHists[tab] ? tab : null);
+  const modHist = histKey && histKey !== "doc" ? modHists[histKey] : null;   // the module form the bar acts on
   // clear undo/redo history — after loading a template or running config, so the
   // load itself can't be undone back into the previous document.
   const resetHistory = useCallback(() => {
@@ -353,10 +363,10 @@ export default function GrismStudio() {
     else if (scope[0] === "A") { setActiveAction(+scope.slice(1)); goTab("actions"); }
     else { setActiveFilter(+scope.slice(1)); goTab("filters"); }
   }, [goTab]);
-  const canUndo = histKey === "acl" ? !!modHist?.canUndo : histLens.u > 0;
-  const canRedo = histKey === "acl" ? !!modHist?.canRedo : histLens.r > 0;
-  const undoNow = useCallback(() => (histKey === "acl" ? modHist?.undo?.() : doUndo()), [histKey, modHist, doUndo]);
-  const redoNow = useCallback(() => (histKey === "acl" ? modHist?.redo?.() : doRedo()), [histKey, modHist, doRedo]);
+  const canUndo = modHist ? !!modHist.canUndo : histLens.u > 0;
+  const canRedo = modHist ? !!modHist.canRedo : histLens.r > 0;
+  const undoNow = useCallback(() => (modHist ? modHist.undo?.() : doUndo()), [modHist, doUndo]);
+  const redoNow = useCallback(() => (modHist ? modHist.redo?.() : doRedo()), [modHist, doRedo]);
   // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z (or Ctrl+Y) redo — on any editor tab, and
   // not while typing in a field.
   useEffect(() => {
@@ -505,7 +515,7 @@ export default function GrismStudio() {
      (2.358.0; the user: ACL有修改過已同步應該改成尚未套用的變更): those live in
      the module form, not in runXml, so `dirty` alone said 已同步 over them.
      `dirty` itself stays the document's -- it is what rides with an apply. */
-  const syncDirty = dirty || (baseline !== null && !!modHist?.formDirty);
+  const syncDirty = dirty || (baseline !== null && modDirtyTypes.length > 0);
 
   // in-port conflict: two chains sharing the same first ingress port
   // aggregate problems across the doc
@@ -615,12 +625,12 @@ export default function GrismStudio() {
   // whether the current document has unsaved edits worth confirming before we
   // replace it: either the user made undoable changes, or it differs from the
   // device baseline. When clean, loads apply directly without a confirm dialog.
-  const docModified = () => hist.current.past.length > 0 || (baseline !== null && runXml !== baseline) || !!modHist?.formDirty;
+  const docModified = () => hist.current.past.length > 0 || (baseline !== null && runXml !== baseline) || modDirtyTypes.length > 0;
   // request a whole-document replace: confirm first only if there are edits to lose.
   const requestLoad = useCallback((req) => {
     if (!docModified()) req.run();
-    else setPendingLoad({ ...req, modules: !!modHist?.formDirty });
-  }, [baseline, runXml, modHist]);
+    else setPendingLoad({ ...req, modules: modDirtyTypes.length > 0 });
+  }, [baseline, runXml, modHists]);
   /* Loading a template replaces the working document, so it goes through the
      same guard as loading a running config. goTo lets a caller outside the
      pipeline -- the SD-WAN settings card -- land on the chains it just made. */
@@ -1060,7 +1070,7 @@ export default function GrismStudio() {
         {docWorkspace && <>
           {login.who && (
             <button className={"load-btn " + load.state + (docSource === "running" ? " src-active" : "")} onClick={loadRunning} disabled={load.state === "loading"}
-              title={baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyAclTip") : t("sync.syncedTip")) : t("btn.loadRunningTip")}>
+              title={baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyModTip").replace("{m}", modDirtyNames(t)) : t("sync.syncedTip")) : t("btn.loadRunningTip")}>
               {load.state === "loading" ? t("btn.loading") : load.state === "error" ? t("btn.loadFailed") : t("btn.loadRunning")}
               {/* sync state belongs to the loaded config, so it rides on this button */}
               {baseline !== null && (
@@ -1268,7 +1278,7 @@ export default function GrismStudio() {
             <div className="modal-title">{t("confirm.discardTitle")}</div>
             <p className="modal-body">
               {pendingLoad.kind === "running" ? t("confirm.discardBodyRunning") : t("confirm.discardBodyTemplate")}
-              {pendingLoad.modules ? " " + t("confirm.discardModules") : ""}
+              {pendingLoad.modules ? " " + t("confirm.discardModules").replace("{m}", modDirtyNames(t)) : ""}
             </p>
             <button className="opt drop" onClick={() => { const run = pendingLoad.run; setPendingLoad(null); run(); }}>
               <span className="opt-name">{t("confirm.discardLoad")}</span>
@@ -1340,9 +1350,16 @@ export default function GrismStudio() {
           <TrafficBlockedTab loggedIn={!!login.who} t={t}
             filterNames={Object.fromEntries(doc.filters.map((f) => [f.id, f.name || f.alt || ""]))} />
         )}
-        {tab === "mec" && (
+        {/* the MEC form stays mounted while the instance exists, hidden on the
+            other tabs, as the ACL one does: its edits survive a trip to another
+            tab, and the pill on 載入裝置設定 can say they are not applied
+            (2.360.0). Its polls run only while it shows (`active`). */}
+        {moduleTabs.includes("mec") && (
+          <div style={tab === "mec" ? { display: "contents" } : { display: "none" }}>
           <ModulesTab mode="detail" moduleType="mec" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
+            active={tab === "mec"} ctx={{ onHistory: onModHistory.mec }}
             reloadSeq={modReloadSeq} onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }} />
+          </div>
         )}
         {/* the ACL module's tables name the document's filters and outputs, so
             the editor gets them (and the ports) from the loaded document. It
@@ -1354,7 +1371,8 @@ export default function GrismStudio() {
           <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
             reloadSeq={modReloadSeq}
             onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
-            ctx={{ onHistory: onModHistory, filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
+            active={tab === "acl"}
+            ctx={{ onHistory: onModHistory.acl, filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
               // the lists the device holds outside the document (run1.xml ...), pickable as conditions
               deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
               outputs: doc.outputs.map((o) => ({ id: "O" + o.id, name: outputLabel(o) || "", label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
