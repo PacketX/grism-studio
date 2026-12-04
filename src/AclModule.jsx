@@ -190,6 +190,25 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const patchTable = (ti, patch) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, ...patch } : t)));
   const setRules = (ti, fn) => setTables((ts) => ts.map((t, i) => (i === ti ? { ...t, rules: fn(t.rules) } : t)));
   const moveTable = (ti, d) => setTables((ts) => { const j = ti + d; if (j < 0 || j >= ts.length) return ts; const n = ts.slice(); [n[ti], n[j]] = [n[j], n[ti]]; return n; });
+  /* Which tables are open, by position (2.355.0; the user: ACL 規則表 入口跟入口之間有點
+     不是很清楚 另外也請提供展開跟收合 讓user可以比較快找到想編輯的入口). One table opens by
+     itself; several start folded, so the ingresses read as a list, and the row of
+     ingresses above them opens one and scrolls to it. A view, not an edit: undo
+     does not touch it. */
+  const [open, setOpen] = useState(() => new Set(tables.length <= 1 ? tables.map((_, i) => i) : []));
+  const toggle = (ti) => setOpen((s) => { const n = new Set(s); if (n.has(ti)) n.delete(ti); else n.add(ti); return n; });
+  const scrollTo = (ti) => setTimeout(() => document.getElementById(`${uid}-t${ti}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+  const jump = (ti) => { setOpen((s) => new Set(s).add(ti)); scrollTo(ti); };
+  const moveTableAt = (ti, d) => {
+    const j = ti + d; if (j < 0 || j >= tables.length) return;
+    moveTable(ti, d);
+    setOpen((s) => { const n = new Set(s); const a = n.has(ti), b = n.has(j); n.delete(ti); n.delete(j); if (a) n.add(j); if (b) n.add(ti); return n; });
+  };
+  const delTable = (ti) => {
+    setTables((ts) => ts.filter((_, j) => j !== ti));
+    setOpen((s) => new Set([...s].filter((i) => i !== ti).map((i) => (i > ti ? i - 1 : i))));
+  };
+  const addTable = () => { const ni = tables.length; setTables((ts) => [...ts, aclEmptyTable()]); setOpen((s) => new Set(s).add(ni)); scrollTo(ni); };
 
   // the filter editor in place: a chip opens its filter, "+ new filter" makes
   // one in the document and adds it to the group; the document then rides
@@ -257,6 +276,17 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
       {inst?.derived && <p className="set-hint warn">{tr("mod.derived")}</p>}
       <datalist id={portsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist>
       {tables.length === 0 && <p className="set-hint dim">{tr("acl.empty")}</p>}
+      {tables.length > 1 && (
+        <div className="acl-toolbar">
+          <span className="acl-lbl">{tr("acl.jump")}</span>
+          {tables.map((t, ti) => (
+            <button key={ti} type="button" className={"acl-jump" + (open.has(ti) ? " open" : "")} title={(t.name ? t.name + " · " : "") + tr("acl.jumpTip")}
+              onClick={() => jump(ti)}>{t.in || tr("acl.tableNo").replace("{n}", String(ti + 1))}</button>))}
+          <span className="acl-fold-all">
+            <button type="button" className="copy-btn" disabled={open.size === tables.length} onClick={() => setOpen(new Set(tables.map((_, i) => i)))}>{tr("ov.expandAll")}</button>
+            <button type="button" className="copy-btn" disabled={open.size === 0} onClick={() => setOpen(new Set())}>{tr("ov.collapseAll")}</button>
+          </span>
+        </div>)}
       {tables.map((t, ti) => {
         const rules = t.rules;
         const last = rules.length - 1;      // the default row
@@ -265,19 +295,31 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
         const n = rules.filter((r) => r.conds.length || r.out).length;
         const setRow = (ri, r) => setRules(ti, (rs) => rs.map((x, j) => (j === ri ? r : x)));
         const moveRow = (ri, d) => setRules(ti, (rs) => { const j = ri + d; if (j < 0 || j >= last) return rs; const nn = rs.slice(); [nn[ri], nn[j]] = [nn[j], nn[ri]]; return nn; });
+        const isOpen = open.has(ti);
+        const deadN = dead.size;
         return (
-          <div className="acl-table" key={ti}>
+          <div className={"acl-table" + (isOpen ? "" : " folded")} key={ti} id={`${uid}-t${ti}`}>
             <div className="acl-table-head">
-              <span className="acl-lbl">{tr("acl.ingress")}</span>
-              <div className="acl-in"><Tags value={t.in} onChange={(v) => patchTable(ti, { in: v })} placeholder={tr("acl.ingressPh")} listId={portsList} tr={tr} title={tr("acl.ingressTip")} /></div>
-              <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => patchTable(ti, { name: e.target.value })} />
-              <span className="acl-count">{n} {tr("acl.rules")}{detail[ti] ? ` · ${tr("acl.steps").replace("{n}", String(detail[ti].steps))}` : ""}</span>
+              <button type="button" className="acl-fold" aria-expanded={isOpen} title={tr(isOpen ? "acl.fold" : "acl.unfold")} onClick={() => toggle(ti)}>{isOpen ? "▾" : "▸"}</button>
+              <span className="acl-tno" onClick={() => toggle(ti)}>{tr("acl.tableNo").replace("{n}", String(ti + 1))}</span>
+              {isOpen ? (<>
+                <span className="acl-lbl">{tr("acl.ingress")}</span>
+                <div className="acl-in"><Tags value={t.in} onChange={(v) => patchTable(ti, { in: v })} placeholder={tr("acl.ingressPh")} listId={portsList} tr={tr} title={tr("acl.ingressTip")} /></div>
+                <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => patchTable(ti, { name: e.target.value })} />
+              </>) : (
+                <span className="acl-sum" onClick={() => toggle(ti)}>
+                  <b className="acl-in-text">{t.in || tr("acl.noIngress")}</b>
+                  {t.name && <span className="acl-name-text">{t.name}</span>}
+                </span>)}
+              <span className="acl-count">{n} {tr("acl.rules")}{detail[ti] ? ` · ${tr("acl.steps").replace("{n}", String(detail[ti].steps))}` : ""}
+                {deadN > 0 && <span className="acl-dead-n"> · {tr("acl.deadN").replace("{n}", String(deadN))}</span>}</span>
               <span className="acl-table-btns">
-                <button className="icon-btn" title={tr("acl.tableUp")} disabled={ti === 0} onClick={() => moveTable(ti, -1)}>↑</button>
-                <button className="icon-btn" title={tr("acl.tableDown")} disabled={ti === tables.length - 1} onClick={() => moveTable(ti, 1)}>↓</button>
-                <button className="icon-btn" title={tr("acl.tableDel")} onClick={() => setTables((ts) => ts.filter((_, j) => j !== ti))}>✕</button>
+                <button className="icon-btn" title={tr("acl.tableUp")} disabled={ti === 0} onClick={() => moveTableAt(ti, -1)}>↑</button>
+                <button className="icon-btn" title={tr("acl.tableDown")} disabled={ti === tables.length - 1} onClick={() => moveTableAt(ti, 1)}>↓</button>
+                <button className="icon-btn" title={tr("acl.tableDel")} onClick={() => delTable(ti)}>✕</button>
               </span>
             </div>
+            {isOpen && (<>
             {inAttrs && <p className="set-hint dim acl-pre">{tr("acl.pre")}: {tr("acl.inAttrs").replace("{a}", inAttrs)}</p>}
             <table className="acl-rules">
               <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th className="act">{tr("ov.col.act")}</th><th className="note">{tr("ov.col.note")}</th><th className="btns" /></tr></thead>
@@ -312,10 +354,11 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
             <div className="add-row acl-add-row">
               <button className="add-btn" onClick={() => setRules(ti, (rs) => [...rs.slice(0, last), aclEmptyRow(), rs[last]])}>{tr("acl.rowAdd")}</button>
             </div>
+            </>)}
           </div>);
       })}
       <div className="add-row">
-        <button className="add-btn" onClick={() => setTables((ts) => [...ts, aclEmptyTable()])}>{tr("acl.tableAdd")}</button>
+        <button className="add-btn" onClick={addTable}>{tr("acl.tableAdd")}</button>
       </div>
       <div className="acl-live">
         {live?.loading && <p className="set-hint dim">{tr("acl.checking")}</p>}

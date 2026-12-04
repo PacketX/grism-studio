@@ -293,7 +293,13 @@ export default function GrismStudio() {
      before it is submitted -- and stepping back from there meant leaving it
      first. Same pair, same place as everywhere else. */
   const PIPELINE_EDIT_TABS = ["filters", "inputs", "outputs", "actions", "chain", "export"];
-  const histKey = PIPELINE_EDIT_TABS.includes(tab) ? "doc" : null;
+  /* The ACL tab's tables are the module form's, not the document: its form keeps
+     its own history and hands it over here (2.355.0), so the same ↶ ↷ and keys
+     act on the rules there. `formDirty` also counts as edits a load would lose. */
+  const [modHist, setModHist] = useState(null);   // { key, undo, redo, canUndo, canRedo, formDirty }
+  const onModHistory = useCallback((h) => setModHist((cur) => (h.gone ? (cur?.key === h.key ? null : cur) : h)), []);
+  const [modReloadSeq, setModReloadSeq] = useState(0);  // bumped by 載入裝置設定: the module tabs read the device again
+  const histKey = PIPELINE_EDIT_TABS.includes(tab) ? "doc" : (tab === "acl" && modHist ? "acl" : null);
   // clear undo/redo history — after loading a template or running config, so the
   // load itself can't be undone back into the previous document.
   const resetHistory = useCallback(() => {
@@ -347,8 +353,10 @@ export default function GrismStudio() {
     else if (scope[0] === "A") { setActiveAction(+scope.slice(1)); goTab("actions"); }
     else { setActiveFilter(+scope.slice(1)); goTab("filters"); }
   }, [goTab]);
-  const canUndo = histLens.u > 0;
-  const canRedo = histLens.r > 0;
+  const canUndo = histKey === "acl" ? !!modHist?.canUndo : histLens.u > 0;
+  const canRedo = histKey === "acl" ? !!modHist?.canRedo : histLens.r > 0;
+  const undoNow = useCallback(() => (histKey === "acl" ? modHist?.undo?.() : doUndo()), [histKey, modHist, doUndo]);
+  const redoNow = useCallback(() => (histKey === "acl" ? modHist?.redo?.() : doRedo()), [histKey, modHist, doRedo]);
   // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z (or Ctrl+Y) redo — on any editor tab, and
   // not while typing in a field.
   useEffect(() => {
@@ -358,12 +366,12 @@ export default function GrismStudio() {
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
-      if (k === "z" && !e.shiftKey) { e.preventDefault(); doUndo(); }
-      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); doRedo(); }
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undoNow(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); redoNow(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [histKey, doUndo, doRedo]);
+  }, [histKey, undoNow, redoNow]);
   // "light" | "dark" and "en" | "zh-TW" — persisted across sessions.
   const [theme, setTheme] = useState(() => readPrefs().theme ?? "light");
   const [lang, setLang] = useState(() => readPrefs().lang ?? "zh-TW");
@@ -602,12 +610,12 @@ export default function GrismStudio() {
   // whether the current document has unsaved edits worth confirming before we
   // replace it: either the user made undoable changes, or it differs from the
   // device baseline. When clean, loads apply directly without a confirm dialog.
-  const docModified = () => hist.current.past.length > 0 || (baseline !== null && runXml !== baseline);
+  const docModified = () => hist.current.past.length > 0 || (baseline !== null && runXml !== baseline) || !!modHist?.formDirty;
   // request a whole-document replace: confirm first only if there are edits to lose.
   const requestLoad = useCallback((req) => {
     if (!docModified()) req.run();
-    else setPendingLoad(req);
-  }, [baseline, runXml]);
+    else setPendingLoad({ ...req, modules: !!modHist?.formDirty });
+  }, [baseline, runXml, modHist]);
   /* Loading a template replaces the working document, so it goes through the
      same guard as loading a running config. goTo lets a caller outside the
      pipeline -- the SD-WAN settings card -- land on the chains it just made. */
@@ -625,8 +633,9 @@ export default function GrismStudio() {
   }, [requestLoad]);
 
   const loadRunning = useCallback(() => {
-    requestLoad({ kind: "running", run: doLoadRunning });
-  }, [doLoadRunning, requestLoad]);
+    // the module tabs (ACL, MEC) read their instances again and start their forms afresh
+    requestLoad({ kind: "running", run: () => { doLoadRunning(); loadModules(); setModReloadSeq((n) => n + 1); } });
+  }, [doLoadRunning, requestLoad, loadModules]);
 
   /* Ask the device who is signed in, and what that account may do. Any failure
      (missing endpoint, error status, unexpected body) resolves to no name and
@@ -1135,8 +1144,8 @@ export default function GrismStudio() {
         )}
         {histKey && (
           <div className="topbar-undo" title={t("undo.tip")}>
-            <button className="undo-btn" onClick={doUndo} disabled={!canUndo} title={t("undo.undo")} aria-label={t("undo.undo")}>↶</button>
-            <button className="undo-btn" onClick={doRedo} disabled={!canRedo} title={t("undo.redo")} aria-label={t("undo.redo")}>↷</button>
+            <button className="undo-btn" onClick={undoNow} disabled={!canUndo} title={t("undo.undo")} aria-label={t("undo.undo")}>↶</button>
+            <button className="undo-btn" onClick={redoNow} disabled={!canRedo} title={t("undo.redo")} aria-label={t("undo.redo")}>↷</button>
           </div>
         )}
         {login.who && <AlertBell alerts={alerts} t={t} canAck={privAtLeast(login.priv, PRIV.OPERATOR)} onAck={ackAlert} />}
@@ -1254,6 +1263,7 @@ export default function GrismStudio() {
             <div className="modal-title">{t("confirm.discardTitle")}</div>
             <p className="modal-body">
               {pendingLoad.kind === "running" ? t("confirm.discardBodyRunning") : t("confirm.discardBodyTemplate")}
+              {pendingLoad.modules ? " " + t("confirm.discardModules") : ""}
             </p>
             <button className="opt drop" onClick={() => { const run = pendingLoad.run; setPendingLoad(null); run(); }}>
               <span className="opt-name">{t("confirm.discardLoad")}</span>
@@ -1327,7 +1337,7 @@ export default function GrismStudio() {
         )}
         {tab === "mec" && (
           <ModulesTab mode="detail" moduleType="mec" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
-            onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }} />
+            reloadSeq={modReloadSeq} onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }} />
         )}
         {/* the ACL module's tables name the document's filters and outputs, so
             the editor gets them (and the ports) from the loaded document. It
@@ -1337,8 +1347,9 @@ export default function GrismStudio() {
         {moduleTabs.includes("acl") && (
           <div style={tab === "acl" ? { display: "contents" } : { display: "none" }}>
           <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
+            reloadSeq={modReloadSeq}
             onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
-            ctx={{ filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
+            ctx={{ onHistory: onModHistory, filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
               // the lists the device holds outside the document (run1.xml ...), pickable as conditions
               deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
               outputs: doc.outputs.map((o) => ({ id: "O" + o.id, name: outputLabel(o) || "", label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
@@ -8821,7 +8832,11 @@ function SortableList({ items, activeKey, getKey, renderLabel, onSelect, onReord
    pop-up leaves the filter in place, since the chain is pointing at it. */
 function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOptions, mgmtPorts, portDescs = {}, lang, t, onIdChange, onDelete }) {
   const tr = t || ((k) => k);
-  const [attrsOpen, setAttrsOpen] = useState(false);   // advanced attributes panel
+  /* the advanced attributes panel opens by itself on a filter that sets one
+     (2.355.0; the user: 篩選器 編輯 如果進階有設定 就直接展開), and still folds */
+  const advSet = Object.values(f?.fattrs ?? {}).some((v) => v && v !== "no");
+  const [attrsOpen, setAttrsOpen] = useState(advSet);
+  useEffect(() => { setAttrsOpen(advSet); }, [f?.id]);   // another filter in the same card
   const problems = useMemo(() => f ? filterProblems(f.root, []) : [], [f]);
   const patchMeta = (patch) => setDoc((d) => ({ ...d, filters: d.filters.map((x) => x.id === f.id ? { ...x, ...patch } : x) }));
   const patchFattr = (name, v) => patchMeta({ fattrs: { ...(f.fattrs ?? {}), [name]: v } });
@@ -8870,7 +8885,7 @@ function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOption
               <option value="no">no</option><option value="yes">yes</option>
             </select></label>
           <AttrToggle t={tr} open={attrsOpen} onToggle={() => setAttrsOpen((v) => !v)}
-            label={tr("flt.advAttrs")} active={Object.values(f.fattrs ?? {}).some((v) => v && v !== "no")} />
+            label={tr("flt.advAttrs")} active={advSet} />
           {onDelete && <button className="del" onClick={() => onDelete(f.id)}>{tr("common.delete")}</button>}
         </div>
 

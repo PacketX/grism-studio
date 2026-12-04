@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.354.0";
+export const STUDIO_VERSION = "2.355.0";
 
 export const I18N = {
   en: {
@@ -502,13 +502,15 @@ export const I18N = {
     "mod.acl.detailNote": "Changes here are applied as they are: the chains are written from the tables. Releasing the module is done under Settings > Modules; the chains stay.",
     "acl.tableN": "table {n}", "acl.rowN": "row {n}", "acl.missingIn": "no ingress port", "acl.missingFilter": "a condition names no filter", "acl.badFilter": "a condition is not a filter reference (F7)",
     "acl.ingress": "Ingress", "acl.ingressTip": "the ports whose packets this table decides; several allowed, one per tag", "acl.ingressPh": "P1",
+    "acl.tableNo": "Table {n}", "acl.jump": "Ingress", "acl.jumpTip": "open this table and scroll to it", "acl.fold": "fold this table", "acl.unfold": "open this table",
+    "acl.noIngress": "(no ingress)", "acl.deadN": "{n} rows unreachable",
     "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table", "acl.tableUp": "Move the table up", "acl.tableDown": "Move the table down",
     "acl.rowAdd": "+ Add a rule", "acl.rowIns": "Insert a row below", "acl.rules": "rules",
     "acl.any": "any of", "acl.all": "all of", "acl.and": "and", "acl.neg": "not", "acl.negTip": "Negate: this filter must not match", "acl.negOffTip": "Negated: this filter must not match; click to match it again",
     "acl.addFilter": "+ F…", "acl.addFilterTip": "Pick a filter for this group: a new one, one of the document's, or a list the device holds", "acl.addGroup": "+ and…", "acl.addGroupTip": "Another condition group: both groups must hold (each is one chain step)",
     "acl.docGroup": "Filters in the document", "acl.devGroup": "Lists on the device", "acl.devOpt": "{f} · device list ({n} entries)", "acl.devOptNo": "{f} · device list", "acl.groupDel": "Take this condition group back",
     "acl.remove": "Remove", "acl.gotoFilter": "Open {f} on the Filters tab",
-    "acl.actNone": "not forwarded", "acl.actDrop": "drop (counted)", "acl.actTo": "send to…",
+    "acl.actNone": "not forwarded", "acl.actDrop": "drop", "acl.actTo": "send to…",
     "acl.addDest": "+ to…", "acl.addDestTip": "Pick a destination: a new output, a port, or an output in the document", "acl.newOutput": "New output…", "acl.portGroup": "Ports", "acl.outGroup": "Outputs in the document",
     "acl.editOutputTip": "Edit this output here", "acl.editOutputTitle": "Edit {o}", "acl.newOutputTitle": "New output {o}", "acl.outputModalNote": "The output is edited in the document; it reaches the device when the tables are applied (or the document is submitted from the Export tab).", "acl.outputCancelNew": "Discard this output", "acl.outputGone": "This output is no longer in the document.",
     "acl.modeDup": "copy to each", "acl.modeLb": "load balance", "acl.lbBy": "by",
@@ -1118,6 +1120,7 @@ export const I18N = {
     "common.addAction": "+ Add action", "common.dupAction": "⧉ Duplicate action",
     "common.issuesIn": "issues", "common.issueIn": "issue", "common.valid": "valid",
     "confirm.discardBodyRunning": "Loading the running config replaces the whole document. Your current edits will be lost and undo history will be cleared.",
+    "confirm.discardModules": "The ACL tables' edits that were not applied go too: the tables are read from the device again.",
     "confirm.discardBodyTemplate": "Loading a template replaces the whole document. Your current edits will be lost and undo history will be cleared.",
     "confirm.discardLoad": "Discard and load",
     "confirm.replaceRunning": "Replace everything with the device's running config.",
@@ -1767,13 +1770,15 @@ export const I18N = {
     "mod.acl.detailNote": "這裡的修改按套用即生效:鏈結由規則表重新產生。要解除請到 設定 → 模組;解除後鏈結留著。",
     "acl.tableN": "表 {n}", "acl.rowN": "第 {n} 列", "acl.missingIn": "沒有入口埠", "acl.missingFilter": "有條件沒有篩選器", "acl.badFilter": "有條件不是篩選器編號(F7)",
     "acl.ingress": "入口", "acl.ingressTip": "從這些埠進來的封包由這張表決定;可多個,一個值一顆標籤", "acl.ingressPh": "P1",
+    "acl.tableNo": "表 {n}", "acl.jump": "入口", "acl.jumpTip": "展開並捲到這張表", "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
+    "acl.noIngress": "(未設定入口)", "acl.deadN": "{n} 列不可達",
     "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表", "acl.tableUp": "表格上移", "acl.tableDown": "表格下移",
     "acl.rowAdd": "+ 新增規則", "acl.rowIns": "在下方插入一列", "acl.rules": "列",
     "acl.any": "任一", "acl.all": "全部", "acl.and": "且", "acl.neg": "非", "acl.negTip": "反向:這個篩選器不命中才算", "acl.negOffTip": "已反向:這個篩選器不命中才算;再按一次取消",
     "acl.addFilter": "+ F…", "acl.addFilterTip": "從清單挑一個篩選器加進這組:新篩選器、文件裡的,或裝置上的清單", "acl.addGroup": "+ 且…", "acl.addGroupTip": "再加一組條件:兩組都要成立(各自一個鏈結步驟)",
     "acl.docGroup": "文件裡的篩選器", "acl.devGroup": "裝置上的清單", "acl.devOpt": "{f} · 裝置清單({n} 筆)", "acl.devOptNo": "{f} · 裝置清單", "acl.groupDel": "收回這組條件",
     "acl.remove": "移除", "acl.gotoFilter": "到篩選器分頁開啟 {f}",
-    "acl.actNone": "不轉送", "acl.actDrop": "丟棄(計數)", "acl.actTo": "送往…",
+    "acl.actNone": "不轉送", "acl.actDrop": "丟棄", "acl.actTo": "送往…",
     "acl.addDest": "+ 目的…", "acl.addDestTip": "從清單挑目的地:新輸出、埠,或文件裡的輸出", "acl.newOutput": "新輸出…", "acl.portGroup": "埠", "acl.outGroup": "文件裡的輸出",
     "acl.editOutputTip": "在這裡編輯這個輸出", "acl.editOutputTitle": "編輯 {o}", "acl.newOutputTitle": "新輸出 {o}", "acl.outputModalNote": "輸出改在文件裡;按規則表的套用(或匯出頁送出)才寫進裝置。", "acl.outputCancelNew": "捨棄這個輸出", "acl.outputGone": "這個輸出已不在文件裡。",
     "acl.modeDup": "複製到每個目的", "acl.modeLb": "負載平衡", "acl.lbBy": "依",
@@ -2381,6 +2386,7 @@ export const I18N = {
     "common.addAction": "+ 新增 action", "common.dupAction": "⧉ 複製 action",
     "common.issuesIn": "個問題", "common.issueIn": "個問題", "common.valid": "有效",
     "confirm.discardBodyRunning": "載入執行中設定會取代整份文件。目前的編輯會遺失,復原紀錄也會清除。",
+    "confirm.discardModules": "ACL 表格尚未套用的修改也會放棄,改為重新讀取裝置上的設定。",
     "confirm.discardBodyTemplate": "載入範本會取代整份文件。目前的編輯會遺失,復原紀錄也會清除。",
     "confirm.discardLoad": "放棄並載入",
     "confirm.replaceRunning": "以裝置執行中的設定取代全部。",

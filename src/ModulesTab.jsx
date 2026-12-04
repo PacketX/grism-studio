@@ -276,12 +276,54 @@ function TableField({ f, rows, onChange, lang, tr, suggest }) {
 function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, onApply, title, suggest, ctx }) {
   const custom = CUSTOM[module.type];
   const initial = () => (custom ? custom.fromParams(inst?.params || {}) : formFromParams(module.schema, inst?.params || {}));
-  const [form, setForm] = useState(initial);
+  const [form, setFormRaw] = useState(initial);
+  /* Undo / redo (2.355.0; the user: ACL那邊是否也可以有 undo/do): every change of
+     the form is a step, as every change of the document is on the editor tabs;
+     the bar's ↶ ↷ and Ctrl+Z / Ctrl+Shift+Z act on it where the page hands
+     `ctx.onHistory` over (the ACL tab). A new form -- a load, an apply -- is a
+     new mount and starts with no history. */
+  const formRef = useRef(form);
+  formRef.current = form;
+  const hist = useRef({ past: [], future: [] });
+  const [histLens, setHistLens] = useState({ u: 0, r: 0 });
+  const syncHist = () => setHistLens({ u: hist.current.past.length, r: hist.current.future.length });
+  const setForm = useCallback((updater) => {
+    const prev = formRef.current;
+    const next = typeof updater === "function" ? updater(prev) : updater;
+    if (JSON.stringify(next) === JSON.stringify(prev)) return;
+    const h = hist.current;
+    h.past.push(prev);
+    if (h.past.length > 200) h.past.shift();
+    h.future = [];
+    formRef.current = next;
+    setFormRaw(next);
+    syncHist();
+  }, []);
+  const undo = useCallback(() => {
+    const h = hist.current; if (!h.past.length) return;
+    h.future.push(formRef.current);
+    const prev = h.past.pop();
+    formRef.current = prev; setFormRaw(prev); syncHist();
+  }, []);
+  const redo = useCallback(() => {
+    const h = hist.current; if (!h.future.length) return;
+    h.past.push(formRef.current);
+    const next = h.future.pop();
+    formRef.current = next; setFormRaw(next); syncHist();
+  }, []);
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const reset = () => setForm(initial());
+  const reset = () => setForm(initial());     // a step like any other: undo brings the edits back
   // the document's own unsubmitted changes count for a module that rides with it
   const docDirty = !!(custom && ctx?.docDirty);
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial()) || docDirty;
+  const formDirty = JSON.stringify(form) !== JSON.stringify(initial());
+  const dirty = formDirty || docDirty;
+  // tell the page what the bar's undo / redo act on, and whether a load would lose edits
+  const onHistory = useRef(ctx?.onHistory);
+  onHistory.current = ctx?.onHistory;
+  useEffect(() => {
+    onHistory.current?.({ key: inst?.id, undo, redo, canUndo: histLens.u > 0, canRedo: histLens.r > 0, formDirty });
+  }, [histLens.u, histLens.r, formDirty, undo, redo, inst?.id]);
+  useEffect(() => () => onHistory.current?.({ key: inst?.id, gone: true }), [inst?.id]);
   // the preview: null, { loading }, { data } (preview_module's answer) or { err }
   const [preview, setPreview] = useState(null);
   const [pvView, setPvView] = useState("xml");     // xml (the module's elements) | run (the whole run.xml) | args
@@ -391,7 +433,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
     </section>);
 }
 
-export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx }) {
+export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx, reloadSeq = 0 }) {
   const tr = t || ((k) => k);
   const [handwrittenChains, setHandwrittenChains] = useState(0); // chains outside the modules: what the ACL module's apply reads in
   /* An apply goes the way the Export tab's submit does (the user, 2026-12-03:
@@ -448,6 +490,15 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
     } catch { setListState("error"); }
   }, []);
   useEffect(() => { if (loggedIn) load(); }, [loggedIn, load]);
+  /* 載入裝置設定 (2.355.0): the bar's load from the device reads the instances
+     again and starts every form afresh from what the device holds -- the edits
+     not applied go, as the document's do (the page asked first). */
+  const seenSeq = useRef(reloadSeq);
+  useEffect(() => {
+    if (seenSeq.current === reloadSeq) return;
+    seenSeq.current = reloadSeq;
+    if (loggedIn) { load(); setFormKey((k) => k + 1); }
+  }, [reloadSeq, loggedIn, load]);
 
   // a live figure: the MEC table's fill where a MEC instance exists -- once
   // every ten seconds while the page is open (the ports' link chips went at
