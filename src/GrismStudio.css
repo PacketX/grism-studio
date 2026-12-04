@@ -2579,7 +2579,13 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-add::placeholder{color:var(--txt-faint);}
 .acl-addgroup{border:1px dashed var(--line-2); background:transparent; color:var(--txt-faint); border-radius:6px; padding:2px 7px; font-size:11px; cursor:pointer;}
 .acl-addgroup:hover{border-color:var(--accent); color:var(--accent);}
-.acl-act{display:flex; flex-direction:column; gap:4px;}
+/* the action on one line: the kind, then the destinations and their picker beside it,
+   wrapping only when there are many (2.359.0; the user: 送往這個選單可以短一點 讓+目的選單
+   可以出現在右邊 盡量一行呈現 除非加太多port). A column with the select stretched across
+   the cell put the picker under it. */
+.acl-act{display:flex; flex-wrap:wrap; align-items:center; gap:4px;}
+.acl-act > select{flex:0 0 auto; width:auto;}
+.acl-act .acl-marks{flex-basis:100%;}
 .acl-act select, .acl-mode select{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:5px 6px; font-size:12px; max-width:100%;}
 .acl-act select:focus{outline:none; border-color:var(--accent-2);}
 .acl-mode{display:flex; gap:4px; flex-wrap:wrap;}
@@ -2610,5 +2616,5 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-fmodal .acl-done{background:var(--accent); border:none; color:var(--accent-ink); font-weight:600; border-radius:8px; padding:10px 30px; font-size:14px; cursor:pointer; font-family:inherit;}
 .acl-fmodal .acl-done:hover{filter:brightness(1.08);}
 /* a row's destinations: chips picked from a list, an output chip opens its editor */
-.acl-dests{display:flex; flex-wrap:wrap; gap:3px; align-items:center;}
+.acl-dests{display:contents;}
 .acl-act .acl-pick{max-width:96px;}
