@@ -6254,7 +6254,7 @@ group("ACL module tables");
   check("the new-row and new-table shapes", C.aclEmptyRow().conds.length === 1 && C.aclEmptyRow().conds[0].fids === "" && C.aclEmptyTable("P5").in === "P5" && C.aclEmptyTable().rules.length === 1 && C.aclEmptyTable().rules[0].conds.length === 0);
   check("the ACL strings exist in both languages", ["tab.acl", "mod.acl.enableAskBody", "mod.acl.enableAskBodyNone", "mod.acl.releaseAskBody", "mod.acl.applyAskBody", "mod.derived",
     "acl.ingress", "acl.tableAdd", "acl.rowAdd", "acl.any", "acl.all", "acl.and", "acl.neg", "acl.addFilter", "acl.addGroup", "acl.actNone", "acl.actDrop", "acl.actTo",
-    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "acl.note", "acl.missingIn", "acl.missingFilter", "acl.badFilter", "acl.tableN", "acl.rowN"]
+    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "mod.acl.help", "mod.acl.lead", "acl.or", "acl.noCond", "acl.txTo", "acl.txDup", "acl.txLb", "acl.rowEditTip", "acl.rowDone", "acl.unnamed", "acl.tableMenu", "acl.missingIn", "acl.missingFilter", "acl.badFilter", "acl.tableN", "acl.rowN"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && (I18N.en[k] !== I18N["zh-TW"][k] || ["tab.acl", "acl.addFilter"].includes(k))));
   // the Overview does not take a module's marker comment for a table's name
   const { doc: d } = C.parseRun(`<run>

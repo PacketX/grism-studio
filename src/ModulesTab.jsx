@@ -448,6 +448,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const [holdSecs, setHoldSecs] = useState(60);
   const [pending, setPending] = useState(null);
   const [pendingMsg, setPendingMsg] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);   // a custom module's longer explanation (2.361.0)
   const refreshPending = useCallback(async () => {
     try { const r = await fetch("/grism/task/get_pending_submit", { credentials: "include" }); if (!r.ok) return; const p = await r.json(); setPending(p.pending ? p : null); } catch { /* the next poll tells */ }
   }, []);
@@ -671,10 +672,23 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
               {/* no "#1" in the title (the user, 2026-11-20): one instance is the
                   rule, and the slot number meant nothing to the reader */}
               <h3 className="sys-card-title">{L(m.name, lang)}{inst.name ? <span className="dim"> · {inst.name}</span> : null}
+                {/* a module with an editor of its own (ACL) says one line and keeps the
+                    rest behind 說明 (2.361.0; the user: 設定頁面看起來有點亂) */}
+                {CUSTOM[inst.type] && <button type="button" className="mod-help-btn" aria-expanded={helpOpen} onClick={() => setHelpOpen((v) => !v)}>ⓘ {tr(helpOpen ? "mod.helpHide" : "mod.help")}</button>}
                 <span className="sys-card-metric">{inst.type === "mec" && sessions != null ? tr("mod.sessions") + " " + sessions : ""}</span></h3>
-              <p className="set-hint">{L(m.description, lang)}</p>
+              {CUSTOM[inst.type] ? (<>
+                <p className="set-hint">{trFor(tr, inst.type, "lead")}</p>
+                {helpOpen && (
+                  <div className="mod-help">
+                    <p className="set-hint">{L(m.description, lang)}</p>
+                    <p className="set-hint">{trFor(tr, inst.type, "help")}</p>
+                    <p className="set-hint dim">{trFor(tr, inst.type, "detailNote")}</p>
+                  </div>)}
+              </>) : (<>
+                <p className="set-hint">{L(m.description, lang)}</p>
+              </>)}
               {inst.configured === false && <p className="set-hint warn">{tr("mod.unconfiguredHere")}</p>}
-              <p className="set-hint dim">{trFor(tr, inst.type, "detailNote")}</p>
+              {!CUSTOM[inst.type] && <p className="set-hint dim">{trFor(tr, inst.type, "detailNote")}</p>}
             </>} />
         ))}
         {confirmModal}

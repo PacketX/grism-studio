@@ -2618,3 +2618,59 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 /* a row's destinations: chips picked from a list, an output chip opens its editor */
 .acl-dests{display:contents;}
 .acl-act .acl-pick{max-width:96px;}
+
+/* ---- ACL rows as text, one row edited at a time (2.361.0; the user: ACL規則表 設定頁面
+   看起來有點亂). A row reads like the Overview's rules table; a click opens its editor
+   (tr.editing); the row buttons show on hover; the header is text until clicked. ---- */
+.acl-rules tr.readrow{cursor:pointer;}
+.acl-rules tbody tr.readrow:hover td, .acl-rules tfoot tr.readrow:hover td{background:rgba(var(--accent-rgb),.05);}
+.acl-rules tr.editing td{background:rgba(var(--accent-rgb),.07); vertical-align:top;}
+.acl-rules tr.editing td.n{box-shadow:inset 3px 0 0 var(--accent);}
+.acl-rules tr.dead.editing td{opacity:1;}
+.acl-rules tr:not(.editing) td{vertical-align:middle;}
+.acl-rules tfoot tr:not(.editing) .mod-tail-label{padding-top:6px;}
+.acl-sep{color:var(--txt-faint); margin-left:-4px;}
+.acl-rules td.btns .icon-btn, .acl-rules td.btns .acl-lock{opacity:0; transition:opacity .12s;}
+.acl-rules tr:hover td.btns .icon-btn, .acl-rules tr.editing td.btns .icon-btn, .acl-rules td.btns .icon-btn:focus-visible{opacity:1;}
+.acl-rules tr:hover td.btns .acl-lock{opacity:.7;}
+.acl-rules td.btns .icon-btn:disabled{opacity:0;}
+.acl-rules tr:hover td.btns .icon-btn:disabled, .acl-rules tr.editing td.btns .icon-btn:disabled{opacity:.3;}
+.acl-rules td.btns .acl-ok{color:var(--accent); font-weight:700;}
+.acl-lock{font-size:11px; filter:grayscale(1);}
+.acl-tx{display:inline-flex; align-items:baseline; flex-wrap:wrap; gap:2px 5px; line-height:1.6;}
+.acl-tx-g{display:inline-flex; align-items:baseline; flex-wrap:wrap; gap:2px 5px;}
+.acl-w{color:var(--txt-faint); font-size:11.5px;}
+.acl-verb{color:var(--txt-dim); font-size:12px;}
+.acl-tok{display:inline-flex; align-items:baseline; gap:4px;}
+.acl-tok code{font-family:var(--mono); font-weight:600; color:var(--accent);}
+.acl-tok.neg code{color:var(--accent-2);}
+.acl-tok .nm{color:var(--txt-dim); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.acl-not{color:var(--accent-2); font-size:11px; font-weight:700;}
+.acl-tok-btn{border:none; background:transparent; padding:0; font:inherit; color:inherit; cursor:pointer; display:inline-flex; align-items:baseline; gap:4px; min-width:0;}
+.acl-tok-btn:hover code, .acl-tok-btn:hover .nm{text-decoration:underline;}
+.acl-tx-empty{color:var(--txt-faint); font-style:italic; font-size:12px;}
+.acl-tx-none{color:var(--txt-faint);}
+.acl-tx-drop{color:var(--notmatch); font-weight:600;}
+.acl-note-text{color:var(--txt-dim); font-size:12px; overflow-wrap:anywhere;}
+/* the header: text until clicked */
+.acl-sum.editable{border-radius:6px; padding:2px 6px; margin:-2px -6px;}
+.acl-sum.editable:hover{background:rgba(var(--accent-rgb),.07);}
+.acl-sum .acl-lbl{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--txt-faint);}
+.acl-name-text.unnamed{color:var(--txt-faint); font-style:italic;}
+.acl-pen{color:var(--txt-faint); font-size:12px; opacity:0; transition:opacity .12s;}
+.acl-sum.editable:hover .acl-pen{opacity:1;}
+.acl-table-head .acl-in{flex:0 1 240px;}
+.acl-table-head .acl-name{flex:0 1 240px;}
+.acl-table-head .acl-ok{color:var(--accent); font-weight:700;}
+.acl-menu-wrap{position:relative; margin-left:auto;}
+.acl-more{font-size:15px; line-height:1; padding:2px 6px;}
+.acl-menu{position:absolute; right:0; top:calc(100% + 4px); z-index:20; display:flex; flex-direction:column; min-width:130px; background:var(--panel); border:1px solid var(--line-2); border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.12); padding:4px;}
+.acl-menu button{border:none; background:transparent; text-align:left; padding:6px 10px; border-radius:6px; font:inherit; font-size:12.5px; color:var(--txt); cursor:pointer;}
+.acl-menu button:hover:not(:disabled){background:rgba(var(--accent-rgb),.08);}
+.acl-menu button:disabled{color:var(--txt-faint); cursor:default;}
+.acl-menu button.danger{color:var(--notmatch);}
+/* a custom module's card: one line, the rest behind 說明 */
+.mod-help-btn{margin-left:10px; border:1px solid var(--line-2); background:transparent; color:var(--txt-dim); border-radius:12px; padding:1px 9px; font-size:11.5px; font-weight:500; cursor:pointer; vertical-align:middle; font-family:inherit;}
+.mod-help-btn:hover, .mod-help-btn[aria-expanded="true"]{border-color:var(--accent); color:var(--accent);}
+.mod-help{border-left:3px solid var(--line-2); padding:2px 0 2px 12px; margin:4px 0 8px;}
+.mod-help .set-hint{margin:4px 0;}

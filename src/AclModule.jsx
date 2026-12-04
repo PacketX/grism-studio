@@ -182,6 +182,69 @@ function Action({ row, onChange, ctx, tr, onEditOutput, onNewOutput }) {
     </div>);
 }
 
+/* ---- the rows as text (2.361.0; the user: ACL規則表 設定頁面看起來有點亂 -> 依你建議先做):
+   a row reads like the Overview's rules table until it is clicked, and only
+   the row being edited shows the pickers and selects. A filter or output
+   token still opens its editor; that click does not open the row. ---- */
+const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+
+function CondsText({ row, ctx, tr, onEditFilter }) {
+  const names = Object.fromEntries((ctx.filters || []).map((f) => [f.id, f.name || ""]));
+  const known = new Set((ctx.filters || []).map((f) => f.id));
+  const groups = row.conds.filter((g) => aclTokens(g.fids).length);
+  if (!groups.length) return <span className="acl-tx-empty">{tr("acl.noCond")}</span>;
+  return (
+    <span className="acl-tx">
+      {groups.map((g, gi) => {
+        const toks = aclTokens(g.fids);
+        const paren = groups.length > 1 && toks.length > 1;
+        return (
+          <React.Fragment key={gi}>
+            {gi > 0 && <span className="acl-w">{tr("acl.and")}</span>}
+            <span className="acl-tx-g" title={g.alt || undefined}>
+              {paren && <span className="acl-w">(</span>}
+              {toks.map((x, i) => (
+                <React.Fragment key={x.tok}>
+                  {i > 0 && <span className="acl-w">{g.op === "and" ? tr("acl.and") : tr("acl.or")}</span>}
+                  <span className={"acl-tok" + (x.neg ? " neg" : "")}>
+                    {x.neg && <span className="acl-not">{tr("acl.neg")}</span>}
+                    {known.has(x.tok) && onEditFilter
+                      ? <button type="button" className="acl-tok-btn" title={tr("acl.editFilterTip")} onClick={stop(() => onEditFilter(x.tok))}><code>{x.tok}</code>{names[x.tok] && <span className="nm">{names[x.tok]}</span>}</button>
+                      : <><code>{x.tok}</code>{names[x.tok] && <span className="nm">{names[x.tok]}</span>}</>}
+                  </span>
+                </React.Fragment>))}
+              {paren && <span className="acl-w">)</span>}
+            </span>
+          </React.Fragment>);
+      })}
+    </span>);
+}
+
+function ActionText({ row, ctx, tr, onEditOutput }) {
+  if (row.out === "") return <span className="acl-tx-none">{tr("acl.actNone")}</span>;
+  if (row.out === "0") return <span className="acl-tx-drop">{tr("acl.actDrop")}</span>;
+  const toks = splitList(row.out);
+  const outs = ctx.outputs || [];
+  const outName = Object.fromEntries(outs.map((o) => [o.id, o.name || ""]));
+  const known = new Set(outs.map((o) => o.id));
+  const lb = row.attrs?.type === "loadBalance";
+  const verb = toks.length < 2 ? tr("acl.txTo") : lb ? tr("acl.txLb").replace("{t}", row.attrs?.lbtype || "5thash") : tr("acl.txDup");
+  const marks = Object.entries(row.attrs || {}).filter(([k]) => k !== "type" && k !== "lbtype").map(([k, v]) => `${k}=${v}`).join(" ");
+  return (
+    <span className="acl-tx">
+      <span className="acl-w acl-verb">{verb}</span>
+      {toks.map((d, i) => (
+        <span key={d} className="acl-tok dest">
+          {known.has(d) && onEditOutput
+            ? <button type="button" className="acl-tok-btn" title={tr("acl.editOutputTip")} onClick={stop(() => onEditOutput(d))}><code>{d}</code>{outName[d] && <span className="nm">{outName[d]}</span>}</button>
+            : <code title={ctx.portDescs?.[d] || outName[d] || undefined}>{d}</code>}
+          {/* the separator rides on the token before it, so the flex gap does not split it off */}
+          {i < toks.length - 1 && <span className="acl-sep">{tr("acl.txSep")}</span>}
+        </span>))}
+      {marks && <span className="acl-marks dim" title={marks}> · {tr("acl.outAttrs").replace("{a}", marks)}</span>}
+    </span>);
+}
+
 export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperate, inst, module }) {
   const uid = useRef("acl" + Math.random().toString(36).slice(2, 7)).current;
   const portsList = uid + "-p";
@@ -202,13 +265,39 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const moveTableAt = (ti, d) => {
     const j = ti + d; if (j < 0 || j >= tables.length) return;
     moveTable(ti, d);
+    setEditing(null); setHeadEdit(new Set()); setMenu(null);
     setOpen((s) => { const n = new Set(s); const a = n.has(ti), b = n.has(j); n.delete(ti); n.delete(j); if (a) n.add(j); if (b) n.add(ti); return n; });
   };
   const delTable = (ti) => {
     setTables((ts) => ts.filter((_, j) => j !== ti));
+    setEditing(null); setHeadEdit(new Set()); setMenu(null);
     setOpen((s) => new Set([...s].filter((i) => i !== ti).map((i) => (i > ti ? i - 1 : i))));
   };
-  const addTable = () => { const ni = tables.length; setTables((ts) => [...ts, aclEmptyTable()]); setOpen((s) => new Set(s).add(ni)); scrollTo(ni); };
+  const addTable = () => { const ni = tables.length; setTables((ts) => [...ts, aclEmptyTable()]); setOpen((s) => new Set(s).add(ni)); setEditing(null); setHeadEdit((x) => new Set(x).add(ni)); scrollTo(ni); };
+
+  /* The one row being edited ("ti:ri", the default row "ti:rest"), the tables
+     whose header is being edited, and the table whose ⋯ menu is open (2.361.0).
+     Views, not edits: undo does not touch them. A row closes with its ✓, Esc,
+     or a click anywhere outside it (a filter or output window aside). */
+  const [editing, setEditing] = useState(null);
+  const [headEdit, setHeadEdit] = useState(() => new Set());
+  const [menu, setMenu] = useState(null);
+  const rowKey = (ti, ri) => `${ti}:${ri}`;
+  // a header open because its table had no ingress stays open once the first one is typed
+  const keepHead = (ti) => setHeadEdit((x) => (x.has(ti) ? x : new Set(x).add(ti)));
+  useEffect(() => {
+    if (editing == null && menu == null) return undefined;
+    const onDown = (e) => {
+      const el = e.target;
+      if (!(el instanceof Element) || el.closest(".modal-scrim")) return;
+      if (menu != null && !el.closest(".acl-menu-wrap")) setMenu(null);
+      if (editing != null && !el.closest("tr.editing") && !el.closest(".topbar-undo")) setEditing(null);
+    };
+    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".modal-scrim")) { setEditing(null); setMenu(null); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [editing, menu]);
 
   // the filter editor in place: a chip opens its filter, "+ new filter" makes
   // one in the document and adds it to the group; the document then rides
@@ -272,7 +361,6 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const portOptions = (ctx.ports || []).map((p) => ({ value: p, label: ctx.portDescs?.[p] ? `${p} ${ctx.portDescs[p]}` : p }));
   return (
     <div className="acl-editor">
-      <p className="set-hint">{tr("acl.note")}</p>
       {inst?.derived && <p className="set-hint warn">{tr("mod.derived")}</p>}
       <datalist id={portsList}>{portOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist>
       {tables.length === 0 && <p className="set-hint dim">{tr("acl.empty")}</p>}
@@ -290,65 +378,118 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
         const inAttrs = Object.entries(t.in_attrs || {}).map(([k, v]) => `${k}=${v}`).join(" ");
         const n = rules.filter((r) => r.conds.length || r.out).length;
         const setRow = (ri, r) => setRules(ti, (rs) => rs.map((x, j) => (j === ri ? r : x)));
-        const moveRow = (ri, d) => setRules(ti, (rs) => { const j = ri + d; if (j < 0 || j >= last) return rs; const nn = rs.slice(); [nn[ri], nn[j]] = [nn[j], nn[ri]]; return nn; });
+        const moveRow = (ri, d) => {
+          const j = ri + d; if (j < 0 || j >= last) return;
+          setRules(ti, (rs) => { const nn = rs.slice(); [nn[ri], nn[j]] = [nn[j], nn[ri]]; return nn; });
+          // the row being edited moves with its row
+          setEditing((k) => (k === rowKey(ti, ri) ? rowKey(ti, j) : k === rowKey(ti, j) ? rowKey(ti, ri) : k));
+        };
+        const delRow = (ri) => {
+          setRules(ti, (rs) => rs.filter((_, j) => j !== ri));
+          setEditing((k) => { const [a, b] = String(k).split(":"); if (+a !== ti || b === "rest") return k; return +b === ri ? null : +b > ri ? rowKey(ti, +b - 1) : k; });
+        };
+        const insRow = (ri) => { setRules(ti, (rs) => [...rs.slice(0, ri), aclEmptyRow(), ...rs.slice(ri)]); setEditing(rowKey(ti, ri)); };
         const isOpen = open.has(ti);
         const deadN = dead.size;
+        // the header's inputs show while it is being edited, and for a table with no ingress yet
+        const hEd = canOperate && isOpen && (headEdit.has(ti) || !t.in);
+        const steps = detail[ti] ? tr("acl.steps").replace("{n}", String(detail[ti].steps)) : "";
+        const rowProps = (k, extra) => {
+          const on = canOperate && editing === k;
+          return { on, className: (extra || "") + (on ? " editing" : canOperate ? " readrow" : ""),
+            onClick: !on && canOperate ? () => setEditing(k) : undefined };
+        };
+        const rowBtns = (ri) => (<>
+          <button className="icon-btn" title={tr("mod.rowUp")} disabled={ri === 0} onClick={stop(() => moveRow(ri, -1))}>↑</button>
+          <button className="icon-btn" title={tr("mod.rowDown")} disabled={ri === last - 1} onClick={stop(() => moveRow(ri, 1))}>↓</button>
+          <button className="icon-btn" title={tr("acl.rowIns")} onClick={stop(() => insRow(ri + 1))}>＋</button>
+          <button className="icon-btn" title={tr("mod.rowDel")} onClick={stop(() => delRow(ri))}>✕</button>
+        </>);
         return (
           <div className={"acl-table" + (isOpen ? "" : " folded")} key={ti} id={`${uid}-t${ti}`}>
             <div className="acl-table-head">
               <button type="button" className="acl-fold" aria-expanded={isOpen} title={tr(isOpen ? "acl.fold" : "acl.unfold")} onClick={() => toggle(ti)}>{isOpen ? "▾" : "▸"}</button>
               <span className="acl-tno" onClick={() => toggle(ti)}>{tr("acl.tableNo").replace("{n}", String(ti + 1))}</span>
-              {isOpen ? (<>
+              {hEd ? (<>
                 <span className="acl-lbl">{tr("acl.ingress")}</span>
-                <div className="acl-in"><Tags value={t.in} onChange={(v) => patchTable(ti, { in: v })} placeholder={tr("acl.ingressPh")} listId={portsList} tr={tr} title={tr("acl.ingressTip")} /></div>
-                <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => patchTable(ti, { name: e.target.value })} />
+                <div className="acl-in"><Tags value={t.in} onChange={(v) => { patchTable(ti, { in: v }); keepHead(ti); }} placeholder={tr("acl.ingressPh")} listId={portsList} tr={tr} title={tr("acl.ingressTip")} /></div>
+                <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => { patchTable(ti, { name: e.target.value }); keepHead(ti); }} />
+                {t.in && <button type="button" className="icon-btn acl-ok" title={tr("acl.headDone")} onClick={() => setHeadEdit((x) => { const n = new Set(x); n.delete(ti); return n; })}>✓</button>}
               </>) : (
-                <span className="acl-sum" onClick={() => toggle(ti)}>
+                /* folded: a click opens the table; open: a click edits the ingress and the name */
+                <span className={"acl-sum" + (isOpen && canOperate ? " editable" : "")} title={isOpen && canOperate ? tr("acl.headEditTip") : undefined}
+                  onClick={() => (isOpen ? (canOperate && setHeadEdit((x) => new Set(x).add(ti))) : toggle(ti))}>
+                  <span className="acl-lbl">{tr("acl.ingress")}</span>
                   <b className="acl-in-text">{t.in || tr("acl.noIngress")}</b>
-                  {t.name && <span className="acl-name-text">{t.name}</span>}
+                  {t.name ? <span className="acl-name-text">{t.name}</span> : (isOpen && canOperate && <span className="acl-name-text unnamed">{tr("acl.unnamed")}</span>)}
+                  {isOpen && canOperate && <span className="acl-pen" aria-hidden="true">✎</span>}
                 </span>)}
-              <span className="acl-count">{n} {tr("acl.rules")}{detail[ti] ? ` · ${tr("acl.steps").replace("{n}", String(detail[ti].steps))}` : ""}
+              <span className="acl-count" title={steps || undefined}>{n} {tr("acl.rules")}
                 {deadN > 0 && <span className="acl-dead-n"> · {tr("acl.deadN").replace("{n}", String(deadN))}</span>}</span>
-              <span className="acl-table-btns">
-                <button className="icon-btn" title={tr("acl.tableUp")} disabled={ti === 0} onClick={() => moveTableAt(ti, -1)}>↑</button>
-                <button className="icon-btn" title={tr("acl.tableDown")} disabled={ti === tables.length - 1} onClick={() => moveTableAt(ti, 1)}>↓</button>
-                <button className="icon-btn" title={tr("acl.tableDel")} onClick={() => delTable(ti)}>✕</button>
-              </span>
+              {canOperate && (
+                <span className="acl-menu-wrap">
+                  <button type="button" className="icon-btn acl-more" aria-haspopup="menu" aria-expanded={menu === ti} title={tr("acl.tableMenu")} onClick={() => setMenu((m) => (m === ti ? null : ti))}>⋯</button>
+                  {menu === ti && (
+                    <span className="acl-menu" role="menu">
+                      <button type="button" role="menuitem" disabled={ti === 0} onClick={() => moveTableAt(ti, -1)}>{tr("acl.tableUp")}</button>
+                      <button type="button" role="menuitem" disabled={ti === tables.length - 1} onClick={() => moveTableAt(ti, 1)}>{tr("acl.tableDown")}</button>
+                      <button type="button" role="menuitem" className="danger" onClick={() => delTable(ti)}>{tr("acl.tableDel")}</button>
+                    </span>)}
+                </span>)}
             </div>
             {isOpen && (<>
             {inAttrs && <p className="set-hint dim acl-pre">{tr("acl.pre")}: {tr("acl.inAttrs").replace("{a}", inAttrs)}</p>}
             <table className="acl-rules">
               <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th className="act">{tr("ov.col.act")}</th><th className="note">{tr("ov.col.note")}</th><th className="btns" /></tr></thead>
               <tbody>
-                {rules.slice(0, last).map((r, ri) => (
-                  <tr key={ri} className={dead.has(ri) ? "dead" : ""} title={dead.has(ri) ? tr("acl.dead") : undefined}>
+                {rules.slice(0, last).map((r, ri) => {
+                  const rp = rowProps(rowKey(ti, ri), dead.has(ri) ? "dead" : "");
+                  return (
+                  <tr key={ri} className={rp.className} onClick={rp.onClick} title={dead.has(ri) ? tr("acl.dead") : rp.onClick ? tr("acl.rowEditTip") : undefined}>
                     <td className="n">{ri + 1}</td>
-                    <td><Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
-                      onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} /></td>
-                    <td className="act"><Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
-                      onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, ri) : null} /></td>
-                    <td className="note"><input value={aclRowNote(r)} placeholder={tr("acl.notePh")} title={tr("acl.noteTip")} maxLength={120} onChange={(e) => setRow(ri, aclSetRowNote(r, e.target.value))} /></td>
+                    <td>{rp.on
+                      ? <Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
+                          onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} />
+                      : <CondsText row={r} ctx={ctx} tr={tr} onEditFilter={canEditFilters ? openEdit : null} />}</td>
+                    <td className="act">{rp.on
+                      ? <Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
+                          onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, ri) : null} />
+                      : <ActionText row={r} ctx={ctx} tr={tr} onEditOutput={canEditOutputs ? openOutEdit : null} />}</td>
+                    <td className="note">{rp.on
+                      ? <input value={aclRowNote(r)} placeholder={tr("acl.notePh")} title={tr("acl.noteTip")} maxLength={120} onChange={(e) => setRow(ri, aclSetRowNote(r, e.target.value))} />
+                      : <span className="acl-note-text">{aclRowNote(r)}</span>}</td>
                     <td className="btns">
-                      <button className="icon-btn" title={tr("mod.rowUp")} disabled={ri === 0} onClick={() => moveRow(ri, -1)}>↑</button>
-                      <button className="icon-btn" title={tr("mod.rowDown")} disabled={ri === last - 1} onClick={() => moveRow(ri, 1)}>↓</button>
-                      <button className="icon-btn" title={tr("acl.rowIns")} onClick={() => setRules(ti, (rs) => [...rs.slice(0, ri + 1), aclEmptyRow(), ...rs.slice(ri + 1)])}>＋</button>
-                      <button className="icon-btn" title={tr("mod.rowDel")} onClick={() => setRules(ti, (rs) => rs.filter((_, j) => j !== ri))}>✕</button>
+                      {canOperate && rowBtns(ri)}
+                      {rp.on && <button className="icon-btn acl-ok" title={tr("acl.rowDone")} onClick={stop(() => setEditing(null))}>✓</button>}
                     </td>
-                  </tr>))}
+                  </tr>);
+                })}
               </tbody>
               <tfoot>
-                <tr className={"acl-rest mod-row-fixed" + (dead.has(last) ? " dead" : "")} title={dead.has(last) ? tr("acl.dead") : tr("acl.restTip")}>
-                  <td className="n">—</td>
-                  <td className="mod-tail-label">{tr("acl.rest")}</td>
-                  <td className="act"><Action row={rules[last] || aclDefaultRow()} onChange={(nr) => setRow(last, nr)} ctx={ctx} tr={tr}
-                    onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, last) : null} /></td>
-                  <td className="note"><input value={aclRowNote(rules[last] || aclDefaultRow())} placeholder={tr("acl.notePh")} maxLength={120} onChange={(e) => setRow(last, aclSetRowNote(rules[last], e.target.value))} /></td>
-                  <td className="btns"><span className="mod-tail-tag">{tr("mod.tailFixed")}</span></td>
-                </tr>
+                {(() => {
+                  const rest = rules[last] || aclDefaultRow();
+                  const rp = rowProps(rowKey(ti, "rest"), "acl-rest mod-row-fixed" + (dead.has(last) ? " dead" : ""));
+                  return (
+                    <tr className={rp.className} onClick={rp.onClick} title={dead.has(last) ? tr("acl.dead") : tr("acl.restTip")}>
+                      <td className="n">—</td>
+                      <td className="mod-tail-label">{tr("acl.rest")}</td>
+                      <td className="act">{rp.on
+                        ? <Action row={rest} onChange={(nr) => setRow(last, nr)} ctx={ctx} tr={tr}
+                            onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, last) : null} />
+                        : <ActionText row={rest} ctx={ctx} tr={tr} onEditOutput={canEditOutputs ? openOutEdit : null} />}</td>
+                      <td className="note">{rp.on
+                        ? <input value={aclRowNote(rest)} placeholder={tr("acl.notePh")} maxLength={120} onChange={(e) => setRow(last, aclSetRowNote(rules[last], e.target.value))} />
+                        : <span className="acl-note-text">{aclRowNote(rest)}</span>}</td>
+                      <td className="btns">
+                        <span className="acl-lock" title={tr("mod.tailTip")} aria-label={tr("mod.tailFixed")}>🔒</span>
+                        {rp.on && <button className="icon-btn acl-ok" title={tr("acl.rowDone")} onClick={stop(() => setEditing(null))}>✓</button>}
+                      </td>
+                    </tr>);
+                })()}
               </tfoot>
             </table>
             <div className="add-row acl-add-row">
-              <button className="add-btn" onClick={() => setRules(ti, (rs) => [...rs.slice(0, last), aclEmptyRow(), rs[last]])}>{tr("acl.rowAdd")}</button>
+              <button className="add-btn" onClick={() => insRow(last)}>{tr("acl.rowAdd")}</button>
             </div>
             </>)}
           </div>);
