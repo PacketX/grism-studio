@@ -480,12 +480,6 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
         const inAttrs = Object.entries(t.in_attrs || {}).map(([k, v]) => `${k}=${v}`).join(" ");
         const n = rules.filter((r) => r.conds.length || r.out).length;
         const setRow = (ri, r) => setRules(ti, (rs) => rs.map((x, j) => (j === ri ? r : x)));
-        const moveRow = (ri, d) => {
-          const j = ri + d; if (j < 0 || j >= last) return;
-          setRules(ti, (rs) => { const nn = rs.slice(); [nn[ri], nn[j]] = [nn[j], nn[ri]]; return nn; });
-          // the row being edited moves with its row
-          setEditing((k) => (k === rowKey(ti, ri) ? rowKey(ti, j) : k === rowKey(ti, j) ? rowKey(ti, ri) : k));
-        };
         const delRow = (ri) => {
           setRules(ti, (rs) => rs.filter((_, j) => j !== ri));
           setEditing((k) => { const [a, b] = String(k).split(":"); if (+a !== ti || b === "rest") return k; return +b === ri ? null : +b > ri ? rowKey(ti, +b - 1) : k; });
@@ -501,9 +495,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
           return { on, className: (extra || "") + (on ? " editing" : canOperate ? " readrow" : ""),
             onClick: !on && canOperate ? () => setEditing(k) : undefined };
         };
+        // ↑ ↓ went in 2.365.0: a row moves by its grip (the user: 條件右邊的上下移可以拿掉)
         const rowBtns = (ri) => (<>
-          <button className="icon-btn" title={tr("mod.rowUp")} disabled={ri === 0} onClick={stop(() => moveRow(ri, -1))}>↑</button>
-          <button className="icon-btn" title={tr("mod.rowDown")} disabled={ri === last - 1} onClick={stop(() => moveRow(ri, 1))}>↓</button>
           <button className="icon-btn" title={tr("acl.rowIns")} onClick={stop(() => insRow(ri + 1))}>＋</button>
           <button className="icon-btn" title={tr("mod.rowDel")} onClick={stop(() => delRow(ri))}>✕</button>
         </>);
@@ -524,7 +517,9 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                 <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => { patchTable(ti, { name: e.target.value }); keepHead(ti); }} />
                 {t.in && <button type="button" className="icon-btn acl-ok" title={tr("acl.headDone")} onClick={() => closeHead(ti)}>✓</button>}
               </>) : (
-                /* folded: a click opens the table; open: a click edits the ingress and the name */
+                /* folded: a click anywhere on the line opens the table; open: a click on the
+                   ingress and the name (only they, not the whole line: 2.365.0, the user:
+                   編輯入口跟名稱 可以不用整列都可以按) edits them */
                 <span className={"acl-sum" + (isOpen && canOperate ? " editable" : "")} title={isOpen && canOperate ? tr("acl.headEditTip") : undefined}
                   onClick={() => (isOpen ? (canOperate && openHead(ti)) : toggle(ti))}>
                   <span className="acl-lbl">{tr("acl.ingress")}</span>

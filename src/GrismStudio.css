@@ -2552,7 +2552,7 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-rules th.n, .acl-rules td.n{width:34px; font-family:var(--mono); color:var(--txt-faint); text-align:right; padding-right:4px; white-space:nowrap;}
 .acl-rules th.act{width:30%;}
 .acl-rules th.note{width:18%;}
-.acl-rules th.btns{width:104px;}
+.acl-rules th.btns{width:72px;}
 .acl-rules td.btns{white-space:nowrap; text-align:right;}
 .acl-rules td.btns .icon-btn{margin-right:0; padding:2px 3px; font-size:12px;}
 .acl-rules td.note input{width:100%; min-width:0; box-sizing:border-box; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:5px 7px; font-size:12px;}
@@ -2655,7 +2655,7 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-tx-drop{color:var(--notmatch); font-weight:600;}
 .acl-note-text{color:var(--txt-dim); font-size:12px; overflow-wrap:anywhere;}
 /* the header: text until clicked */
-.acl-sum.editable{border-radius:6px; padding:2px 6px; margin:-2px -6px;}
+.acl-sum.editable{flex:0 1 auto; border-radius:6px; padding:2px 6px; margin:-2px -6px;}
 .acl-sum.editable:hover{background:rgba(var(--accent-rgb),.07);}
 .acl-sum .acl-lbl{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--txt-faint);}
 .acl-name-text.unnamed{color:var(--txt-faint); font-style:italic;}
@@ -2684,7 +2684,8 @@ body.acl-dragging, body.acl-dragging *{cursor:grabbing !important; user-select:n
 /* 2.363.0: a table is dragged by the grip at the start of its header, and its ✕ shows on hover (the ⋯ menu is gone) */
 .acl-table-head .acl-tgrip{margin-right:-6px;}
 .acl-table-head:hover .acl-tgrip, .acl-table.dragging .acl-tgrip{opacity:1;}
-.acl-tbtns{margin-left:auto; white-space:nowrap;}
+.acl-tbtns{white-space:nowrap;}
+.acl-table-head .acl-count{margin-left:auto;}
 .acl-tbtns .acl-tdel{margin-right:0; padding:2px 5px; font-size:12px; opacity:0; transition:opacity .12s;}
 .acl-table-head:hover .acl-tdel, .acl-tdel:focus-visible{opacity:.8;}
 .acl-tbtns .acl-tdel:hover{color:var(--notmatch); opacity:1;}
