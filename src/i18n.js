@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.362.0";
+export const STUDIO_VERSION = "2.364.0";
 
 export const I18N = {
   en: {
@@ -500,15 +500,15 @@ export const I18N = {
     "mod.acl.replaceNote": "Applying reads the device's chains into rule tables as they are (forwarding unchanged); the rules are then edited under Pipeline > ACL. Filters and outputs stay where they are edited.",
     "mod.acl.noInstance": "No ACL module applied yet: apply one under Settings > Modules.",
     "mod.acl.detailNote": "Changes here are applied as they are: the chains are written from the tables. Releasing the module is done under Settings > Modules; the chains stay.",
-    "acl.tableN": "table {n}", "acl.rowN": "row {n}", "acl.rowsN": "rows {n}", "acl.dragTip": "Drag to move this rule", "acl.missingIn": "no ingress port", "acl.missingFilter": "a condition names no filter", "acl.badFilter": "a condition is not a filter reference (F7)",
+    "acl.tableIn": "ingress {p}", "acl.tableNoIn": "the table with no ingress", "acl.rowN": "row {n}", "acl.rowsN": "rows {n}", "acl.dragTip": "Drag to move this rule", "acl.dragTableTip": "Drag to move this table", "acl.missingIn": "a table has no ingress port yet", "acl.missingInN": "{n} tables have no ingress port yet", "acl.missingFilter": "a condition names no filter", "acl.badFilter": "a condition is not a filter reference (F7)",
     "acl.ingress": "Ingress", "acl.ingressTip": "the ports whose packets this table decides; several allowed, one per tag", "acl.ingressPh": "P1",
-    "acl.tableNo": "Table {n}", "acl.fold": "fold this table", "acl.unfold": "open this table",
+    "acl.fold": "fold this table", "acl.unfold": "open this table",
     "acl.noIngress": "(no ingress)", "acl.deadN": "{n} rows unreachable",
-    "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table", "acl.tableUp": "Move the table up", "acl.tableDown": "Move the table down",
+    "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table",
     "acl.rowAdd": "+ Add a rule", "acl.rowIns": "Insert a row below", "acl.rules": "rules",
     "acl.or": "or", "acl.noCond": "(no condition yet: click to set one)", "acl.txTo": "to", "acl.txDup": "copy to", "acl.txLb": "load-balance ({t}) to", "acl.txSep": ", ",
     "acl.rowEditTip": "Click to edit this row", "acl.rowDone": "Done with this row (Esc)", "acl.headEditTip": "Click to edit the ingress and the name", "acl.headDone": "Done",
-    "acl.unnamed": "unnamed", "acl.tableMenu": "Table actions",
+    "acl.unnamed": "unnamed",
     "mod.help": "Help", "mod.helpHide": "Hide help",
     "mod.acl.lead": "Top to bottom, the first row that matches decides. Click a row to edit it.",
     "acl.any": "any of", "acl.all": "all of", "acl.and": "and", "acl.neg": "not", "acl.negTip": "Negate: this filter must not match", "acl.negOffTip": "Negated: this filter must not match; click to match it again",
@@ -1779,15 +1779,15 @@ export const I18N = {
     "mod.acl.replaceNote": "套用時裝置現有的鏈結會原樣讀成規則表(轉送不變);之後在 封包處理 → ACL 編輯規則。篩選器與輸出仍在原本的分頁編輯。",
     "mod.acl.noInstance": "尚未套用 ACL 模組:到 設定 → 模組 套用。",
     "mod.acl.detailNote": "這裡的修改按套用即生效:鏈結由規則表重新產生。要解除請到 設定 → 模組;解除後鏈結留著。",
-    "acl.tableN": "表 {n}", "acl.rowN": "第 {n} 列", "acl.rowsN": "第 {n} 列", "acl.dragTip": "拖曳以移動這條規則", "acl.missingIn": "沒有入口埠", "acl.missingFilter": "有條件沒有篩選器", "acl.badFilter": "有條件不是篩選器編號(F7)",
+    "acl.tableIn": "入口 {p}", "acl.tableNoIn": "未設定入口的表格", "acl.rowN": "第 {n} 列", "acl.rowsN": "第 {n} 列", "acl.dragTip": "拖曳以移動這條規則", "acl.dragTableTip": "拖曳以移動這張表", "acl.missingIn": "有表格還沒設定入口埠", "acl.missingInN": "有 {n} 張表還沒設定入口埠", "acl.missingFilter": "有條件沒有篩選器", "acl.badFilter": "有條件不是篩選器編號(F7)",
     "acl.ingress": "入口", "acl.ingressTip": "從這些埠進來的封包由這張表決定;可多個,一個值一顆標籤", "acl.ingressPh": "P1",
-    "acl.tableNo": "表 {n}", "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
+    "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
     "acl.noIngress": "(未設定入口)", "acl.deadN": "{n} 列不可達",
-    "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表", "acl.tableUp": "表格上移", "acl.tableDown": "表格下移",
+    "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表",
     "acl.rowAdd": "+ 新增規則", "acl.rowIns": "在下方插入一列", "acl.rules": "列",
     "acl.or": "或", "acl.noCond": "(尚未設定條件,點一下設定)", "acl.txTo": "送往", "acl.txDup": "複製到", "acl.txLb": "負載平衡({t})到", "acl.txSep": "、",
     "acl.rowEditTip": "點一下編輯這一列", "acl.rowDone": "這一列編輯完成(Esc)", "acl.headEditTip": "點一下編輯入口與名稱", "acl.headDone": "完成",
-    "acl.unnamed": "未命名", "acl.tableMenu": "表格操作",
+    "acl.unnamed": "未命名",
     "mod.help": "說明", "mod.helpHide": "收起說明",
     "mod.acl.lead": "由上往下,第一列命中生效。點一列即可編輯。",
     "acl.any": "任一", "acl.all": "全部", "acl.and": "且", "acl.neg": "非", "acl.negTip": "反向:這個篩選器不命中才算", "acl.negOffTip": "已反向:這個篩選器不命中才算;再按一次取消",

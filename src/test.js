@@ -6254,11 +6254,16 @@ group("ACL module tables");
   const many = C.aclFormFromParams({ tables: [{ in: "P1", rules: [...Array(14)].map(() => ({ conds: [{ fids: "", op: "or" }], out: "" })).concat([{ conds: [], out: "P2" }]) }] });
   const missMany = C.aclMissing(many, tr);
   check("fourteen empty rows are one line with a range", missMany.length === 1 && /rows 1–14: /.test(missMany[0]), JSON.stringify(missMany));
+  const twoNoIn = C.aclMissing(C.aclFormFromParams({ tables: [{ in: "", rules: [{ conds: [], out: "P1" }] }, { in: "", rules: [{ conds: [], out: "P1" }] }] }), tr);
+  check("tables with no ingress are said once, with their count", twoNoIn.length === 1 && /^2 tables have no ingress/.test(twoNoIn[0]), JSON.stringify(twoNoIn));
+  check("a table goes by its ingress in the missing list", /^ingress P1 rows 1–14: /.test(missMany[0]), missMany[0]);
+  check("device messages name tables by ingress", C.aclNameTables("表 1 第 3 列: x; 表 2(V9):第 4 列永遠不會到達", [{ in: "P1" }, { in: "V9" }], "zh-TW") === "入口 P1 第 3 列: x; 入口 V9:第 4 列永遠不會到達"
+    && C.aclNameTables("table 2 row 1: y", [{ in: "P1" }, { in: "" }], "en") === "the table with no ingress row 1: y" && C.aclNameTables("table 1 ingress: z", [{ in: "V1" }], "en") === "ingress V1: z");
   check("row ranges: runs of three or more", C.aclRanges([1, 2, 3, 5, 7, 8]) === "1–3, 5, 7, 8" && C.aclRanges([4]) === "4" && C.aclRanges([]) === "");
   check("the new-row and new-table shapes", C.aclEmptyRow().conds.length === 1 && C.aclEmptyRow().conds[0].fids === "" && C.aclEmptyTable("P5").in === "P5" && C.aclEmptyTable().rules.length === 1 && C.aclEmptyTable().rules[0].conds.length === 0);
   check("the ACL strings exist in both languages", ["tab.acl", "mod.acl.enableAskBody", "mod.acl.enableAskBodyNone", "mod.acl.releaseAskBody", "mod.acl.applyAskBody", "mod.derived",
     "acl.ingress", "acl.tableAdd", "acl.rowAdd", "acl.any", "acl.all", "acl.and", "acl.neg", "acl.addFilter", "acl.addGroup", "acl.actNone", "acl.actDrop", "acl.actTo",
-    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "mod.acl.help", "mod.acl.lead", "acl.or", "acl.noCond", "acl.txTo", "acl.txDup", "acl.txLb", "acl.rowEditTip", "acl.rowDone", "acl.unnamed", "acl.tableMenu", "acl.missingIn", "acl.missingFilter", "acl.badFilter", "acl.tableN", "acl.rowN", "acl.rowsN", "acl.dragTip"]
+    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "mod.acl.help", "mod.acl.lead", "acl.or", "acl.noCond", "acl.txTo", "acl.txDup", "acl.txLb", "acl.rowEditTip", "acl.rowDone", "acl.unnamed", "acl.dragTableTip", "acl.missingIn", "acl.missingFilter", "acl.badFilter", "acl.tableIn", "acl.tableNoIn", "acl.missingInN", "acl.rowN", "acl.rowsN", "acl.dragTip"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && (I18N.en[k] !== I18N["zh-TW"][k] || ["tab.acl", "acl.addFilter"].includes(k))));
   // the Overview does not take a module's marker comment for a table's name
   const { doc: d } = C.parseRun(`<run>

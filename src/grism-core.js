@@ -836,9 +836,11 @@ export const aclJoin = (toks) => toks.map((x) => (x.neg ? "!" : "") + x.tok).joi
 /* what still has to be filled in before the device can take the tables: [string] */
 export function aclMissing(form, tr = (k) => k) {
   const out = [];
-  (form?.tables || []).forEach((t, ti) => {
-    const tn = tr("acl.tableN").replace("{n}", String(ti + 1));
-    if (!aclStr(t.in)) out.push(tn + ": " + tr("acl.missingIn"));
+  let noIn = 0;   // the tables with no ingress yet, said once with their count
+  (form?.tables || []).forEach((t) => {
+    // a table goes by its ingress, not a number (2.363.0; the user: 表1 好像沒必要寫出來 有入口就可以)
+    const tn = aclStr(t.in) ? tr("acl.tableIn").replace("{p}", aclStr(t.in)) : tr("acl.tableNoIn");
+    if (!aclStr(t.in)) noIn++;
     // one line per table and kind, the rows as ranges: fourteen new rows read
     // "table 1 rows 1–14: ...", not fourteen times the same sentence (2.362.0)
     const empty = [], bad = [];
@@ -850,7 +852,21 @@ export function aclMissing(form, tr = (k) => k) {
     if (empty.length) out.push(tn + " " + rows(empty) + ": " + tr("acl.missingFilter"));
     if (bad.length) out.push(tn + " " + rows(bad) + ": " + tr("acl.badFilter"));
   });
+  if (noIn) out.unshift(noIn > 1 ? tr("acl.missingInN").replace("{n}", String(noIn)) : tr("acl.missingIn"));
   return out;
+}
+
+/* The device names an ACL table by its number ("table 2 row 3", "table 2 (V9): row 4 is
+   never reached"); the page shows no numbers since 2.363.0, so a message shown beside the
+   tables names the table by its ingress instead. Runs on the text deviceMsg() gave: the
+   Chinese "表 N" or the English "table N". */
+export function aclNameTables(text, tables, lang) {
+  const zh = lang === "zh-TW";
+  const lab = (n, given) => { const p = given || aclStr(tables?.[n - 1]?.in); return p ? (zh ? "入口 " : "ingress ") + p : (zh ? "未設定入口的表格" : "the table with no ingress"); };
+  const s = String(text ?? "");
+  return zh
+    ? s.replace(/表 ?(\d+)\((.+?)\)/g, (_, n, p) => lab(+n, p)).replace(/表 (\d+) 入口/g, (_, n) => lab(+n)).replace(/表 ?(\d+)/g, (_, n) => lab(+n))
+    : s.replace(/\btable (\d+) \((.+?)\)/g, (_, n, p) => lab(+n, p)).replace(/\btable (\d+) ingress\b/g, (_, n) => lab(+n)).replace(/\btable (\d+)\b/g, (_, n) => lab(+n));
 }
 
 // 1,2,3,5,7,8 -> "1–3, 5, 7, 8": a run of three or more as a range
