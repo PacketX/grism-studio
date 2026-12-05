@@ -839,12 +839,31 @@ export function aclMissing(form, tr = (k) => k) {
   (form?.tables || []).forEach((t, ti) => {
     const tn = tr("acl.tableN").replace("{n}", String(ti + 1));
     if (!aclStr(t.in)) out.push(tn + ": " + tr("acl.missingIn"));
+    // one line per table and kind, the rows as ranges: fourteen new rows read
+    // "table 1 rows 1–14: ...", not fourteen times the same sentence (2.362.0)
+    const empty = [], bad = [];
     t.rules.forEach((r, ri) => {
-      if (r.conds.some((s) => !aclTokens(s.fids).length)) out.push(tn + " " + tr("acl.rowN").replace("{n}", String(ri + 1)) + ": " + tr("acl.missingFilter"));
-      if (r.conds.some((s) => aclTokens(s.fids).some((x) => !/^F\d+$/.test(x.tok)))) out.push(tn + " " + tr("acl.rowN").replace("{n}", String(ri + 1)) + ": " + tr("acl.badFilter"));
+      if (r.conds.some((s) => !aclTokens(s.fids).length)) empty.push(ri + 1);
+      if (r.conds.some((s) => aclTokens(s.fids).some((x) => !/^F\d+$/.test(x.tok)))) bad.push(ri + 1);
     });
+    const rows = (ns) => tr(ns.length > 1 ? "acl.rowsN" : "acl.rowN").replace("{n}", aclRanges(ns, tr("acl.txSep")));
+    if (empty.length) out.push(tn + " " + rows(empty) + ": " + tr("acl.missingFilter"));
+    if (bad.length) out.push(tn + " " + rows(bad) + ": " + tr("acl.badFilter"));
   });
   return out;
+}
+
+// 1,2,3,5,7,8 -> "1–3, 5, 7, 8": a run of three or more as a range
+export function aclRanges(ns, sep = ", ") {
+  const out = [];
+  for (let i = 0; i < ns.length; i++) {
+    let j = i;
+    while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+    if (j >= i + 2) out.push(`${ns[i]}–${ns[j]}`);
+    else for (let k = i; k <= j; k++) out.push(String(ns[k]));
+    i = j;
+  }
+  return out.join(sep);
 }
 
 /* ===================== the device's own words, in Chinese =====================

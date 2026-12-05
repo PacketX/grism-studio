@@ -2454,9 +2454,12 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .mod-advanced{margin:4px 0 12px;}
 .mod-advanced > .link-btn{margin-bottom:8px;}
 .mod-preview{border-top:1px dashed var(--line); padding-top:12px; margin-top:6px; scroll-margin-bottom:72px;}
-/* the buttons stay in view however long the form and its preview get: they
-   stick to the bottom of the settings page's scroll area while the card is open */
-.mod-form-card .set-actions{position:sticky; bottom:0; z-index:2; background:var(--panel-2); margin:14px -18px -16px; padding:12px 18px 14px; border-top:1px solid var(--line); border-radius:0 0 12px 12px;}
+/* the buttons are the card's footer, where the form ends. They stuck to the
+   bottom of the page's scroll area until 2.362.0, which hid the rows and the
+   hints scrolling under them and let them show again in the page's 24px
+   bottom padding below (the user: 套用那一列 顯示有點奇怪 會蓋掉後面); the page
+   scrolls, so the end of the form is where they are looked for */
+.mod-form-card .set-actions{background:var(--panel-2); margin:14px -18px -16px; padding:12px 18px 14px; border-top:1px solid var(--line); border-radius:0 0 12px 12px;}
 .mod-preview .set-hint{margin-bottom:8px;}
 .mod-preview code{margin-right:6px;}
 .mod-list td.mod-summary{max-width:360px;}
@@ -2547,7 +2550,7 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-rules th{text-align:left; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--txt-faint); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--line);}
 .acl-rules td{padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top;}
 .acl-rules tbody tr:last-child td{border-bottom:none;}
-.acl-rules th.n, .acl-rules td.n{width:26px; font-family:var(--mono); color:var(--txt-faint); text-align:right; padding-right:4px;}
+.acl-rules th.n, .acl-rules td.n{width:34px; font-family:var(--mono); color:var(--txt-faint); text-align:right; padding-right:4px; white-space:nowrap;}
 .acl-rules th.act{width:30%;}
 .acl-rules th.note{width:18%;}
 .acl-rules th.btns{width:104px;}
@@ -2674,3 +2677,14 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .mod-help-btn:hover, .mod-help-btn[aria-expanded="true"]{border-color:var(--accent); color:var(--accent);}
 .mod-help{border-left:3px solid var(--line-2); padding:2px 0 2px 12px; margin:4px 0 8px;}
 .mod-help .set-hint{margin:4px 0;}
+
+/* 2.362.0: a rule row is dragged by its grip beside the number; a line shows where it lands */
+.acl-grip{display:inline-block; width:12px; margin-right:3px; text-align:center; cursor:grab; touch-action:none; user-select:none; color:var(--txt-faint); opacity:0; transition:opacity .12s;}
+.acl-rules tr:hover .acl-grip, .acl-rules tr.editing .acl-grip, .acl-rules tr.dragging .acl-grip{opacity:1;}
+.acl-grip:hover{color:var(--accent);}
+body.acl-dragging, body.acl-dragging *{cursor:grabbing !important; user-select:none !important;}
+.acl-rules tr.dragging td{opacity:.45;}
+.acl-rules tr.drop-before td{box-shadow:inset 0 2px 0 var(--accent);}
+.acl-rules tr.drop-after td{box-shadow:inset 0 -2px 0 var(--accent);}
+.acl-rules tr.editing.drop-before td.n{box-shadow:inset 3px 0 0 var(--accent), inset 0 2px 0 var(--accent);}
+.acl-rules tr.editing.drop-after td.n{box-shadow:inset 3px 0 0 var(--accent), inset 0 -2px 0 var(--accent);}

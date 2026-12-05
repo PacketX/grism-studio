@@ -265,15 +265,15 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const moveTableAt = (ti, d) => {
     const j = ti + d; if (j < 0 || j >= tables.length) return;
     moveTable(ti, d);
-    setEditing(null); setHeadEdit(new Set()); setMenu(null);
+    setEditing(null); setHeadEdit(new Set()); setMenu(null); headSnap.current = {};
     setOpen((s) => { const n = new Set(s); const a = n.has(ti), b = n.has(j); n.delete(ti); n.delete(j); if (a) n.add(j); if (b) n.add(ti); return n; });
   };
   const delTable = (ti) => {
     setTables((ts) => ts.filter((_, j) => j !== ti));
-    setEditing(null); setHeadEdit(new Set()); setMenu(null);
+    setEditing(null); setHeadEdit(new Set()); setMenu(null); headSnap.current = {};
     setOpen((s) => new Set([...s].filter((i) => i !== ti).map((i) => (i > ti ? i - 1 : i))));
   };
-  const addTable = () => { const ni = tables.length; setTables((ts) => [...ts, aclEmptyTable()]); setOpen((s) => new Set(s).add(ni)); setEditing(null); setHeadEdit((x) => new Set(x).add(ni)); scrollTo(ni); };
+  const addTable = () => { const ni = tables.length; setTables((ts) => [...ts, aclEmptyTable()]); setOpen((s) => new Set(s).add(ni)); setEditing(null); headSnap.current[ni] = { in: "", name: "" }; setHeadEdit((x) => new Set(x).add(ni)); scrollTo(ni); };
 
   /* The one row being edited ("ti:ri", the default row "ti:rest"), the tables
      whose header is being edited, and the table whose ⋯ menu is open (2.361.0).
@@ -285,19 +285,112 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const rowKey = (ti, ri) => `${ti}:${ri}`;
   // a header open because its table had no ingress stays open once the first one is typed
   const keepHead = (ti) => setHeadEdit((x) => (x.has(ti) ? x : new Set(x).add(ti)));
+  /* A header opened for editing remembers what it said (headSnap) and closes by
+     itself on a click anywhere else, or Esc, as long as nothing in it changed --
+     no ingress or name edited, nothing typed and not yet a tag (2.362.0; the
+     user: 入口修改 如果沒有變動 點及其他地方就收起來). One that was changed stays
+     open until its ✓; a table with no ingress keeps its inputs anyway. */
+  const headSnap = useRef({});
+  const latest = useRef(null);
+  latest.current = tables;
+  const openHead = (ti) => { const t = tables[ti]; headSnap.current[ti] = { in: t.in, name: t.name }; setHeadEdit((x) => new Set(x).add(ti)); };
+  const closeHead = (ti) => setHeadEdit((x) => { const n = new Set(x); n.delete(ti); return n; });
   useEffect(() => {
-    if (editing == null && menu == null) return undefined;
+    if (editing == null && menu == null && headEdit.size === 0) return undefined;
+    // the headers (other than the one clicked in) that can close: unchanged since opened
+    const idleHeads = (el) => [...headEdit].filter((ti) => {
+      const head = document.getElementById(`${uid}-t${ti}`)?.querySelector(".acl-table-head");
+      if (!head || (el && head.contains(el))) return false;
+      const t = latest.current?.[ti], snap = headSnap.current[ti];
+      if (!t || !t.in || !snap || snap.in !== t.in || snap.name !== t.name) return false;
+      return !head.querySelector(".acl-in input")?.value?.trim();
+    });
+    const dropHeads = (list) => { if (list.length) setHeadEdit((x) => { const n = new Set(x); list.forEach((i) => n.delete(i)); return n; }); };
     const onDown = (e) => {
       const el = e.target;
       if (!(el instanceof Element) || el.closest(".modal-scrim")) return;
       if (menu != null && !el.closest(".acl-menu-wrap")) setMenu(null);
       if (editing != null && !el.closest("tr.editing") && !el.closest(".topbar-undo")) setEditing(null);
+      if (headEdit.size && !el.closest(".topbar-undo")) dropHeads(idleHeads(el));
     };
-    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".modal-scrim")) { setEditing(null); setMenu(null); } };
+    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".modal-scrim")) { setEditing(null); setMenu(null); dropHeads(idleHeads(null)); } };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [editing, menu]);
+  }, [editing, menu, headEdit]);
+
+  /* A rule row is dragged by its grip (⠿, beside its number) to another place
+     in its table (2.362.0; the user: 規則表支援用滑鼠拖曳更改順序): a line shows
+     where it would land, the page scrolls near its top and bottom edges, the
+     drop is one undo step, and the row being edited goes along. Pointer events
+     rather than HTML drag and drop, so a row never turns into a drag image and
+     a touch screen drags too. The default row stays last. */
+  const [drag, setDrag] = useState(null);     // { ti, from, to }: to = the gap the row would go into
+  const dragRef = useRef(null);
+  const moveRowTo = (ti, from, to) => {
+    setRules(ti, (rs) => { const nn = rs.slice(); const [r] = nn.splice(from, 1); nn.splice(to, 0, r); return nn; });
+    setEditing((k) => {
+      if (k == null) return k;
+      const [a, b] = String(k).split(":");
+      if (+a !== ti || b === "rest") return k;
+      const i = +b;
+      if (i === from) return rowKey(ti, to);
+      if (from < to && i > from && i <= to) return rowKey(ti, i - 1);
+      if (to < from && i >= to && i < from) return rowKey(ti, i + 1);
+      return k;
+    });
+  };
+  const startDrag = (e, ti, ri) => {
+    if (e.button !== 0 || !canOperate) return;
+    e.preventDefault(); e.stopPropagation();
+    const tbody = e.currentTarget.closest("tbody");
+    let sc = tbody?.parentElement;
+    while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+    dragRef.current = { ti, from: ri, to: ri, tbody, sc: sc === document.body ? null : sc, y0: e.clientY, y: e.clientY, moved: false };
+    setDrag({ ti, from: ri, to: ri });
+  };
+  const dragging = drag != null;
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const d = dragRef.current;
+    const gap = (y) => {
+      const trs = [...(d.tbody?.children || [])];
+      for (let i = 0; i < trs.length; i++) { const b = trs[i].getBoundingClientRect(); if (y < b.top + b.height / 2) return i; }
+      return trs.length;
+    };
+    const follow = () => { const to = gap(d.y); if (to !== d.to) { d.to = to; setDrag((x) => (x ? { ...x, to } : x)); } };
+    const onMove = (e) => { d.y = e.clientY; if (Math.abs(d.y - d.y0) > 3) d.moved = true; follow(); };
+    // near the scroll area's edges the page moves under the pointer, faster the closer it is
+    const tick = setInterval(() => {
+      if (!d.sc || !d.moved) return;
+      const b = d.sc.getBoundingClientRect(), edge = 56;
+      const v = d.y < b.top + edge ? d.y - (b.top + edge) : d.y > b.bottom - edge ? d.y - (b.bottom - edge) : 0;
+      if (v) { d.sc.scrollTop += Math.max(-28, Math.min(28, Math.round(v / 2))); follow(); }
+    }, 30);
+    const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
+    const onUp = () => {
+      dragRef.current = null;
+      setDrag(null);
+      // the click that ends a drag must not open the row it ends over
+      if (d.moved) { document.addEventListener("click", swallow, true); setTimeout(() => document.removeEventListener("click", swallow, true), 0); }
+      if (d.moved && d.to !== d.from && d.to !== d.from + 1) moveRowTo(d.ti, d.from, d.to > d.from ? d.to - 1 : d.to);
+    };
+    const onCancel = () => { dragRef.current = null; setDrag(null); };
+    const onKey = (e) => { if (e.key === "Escape") onCancel(); };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onCancel);
+    document.addEventListener("keydown", onKey);
+    document.body.classList.add("acl-dragging");
+    return () => {
+      clearInterval(tick);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
+      document.removeEventListener("keydown", onKey);
+      document.body.classList.remove("acl-dragging");
+    };
+  }, [dragging]);
 
   // the filter editor in place: a chip opens its filter, "+ new filter" makes
   // one in the document and adds it to the group; the document then rides
@@ -414,11 +507,11 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                 <span className="acl-lbl">{tr("acl.ingress")}</span>
                 <div className="acl-in"><Tags value={t.in} onChange={(v) => { patchTable(ti, { in: v }); keepHead(ti); }} placeholder={tr("acl.ingressPh")} listId={portsList} tr={tr} title={tr("acl.ingressTip")} /></div>
                 <input className="acl-name" value={t.name} placeholder={tr("acl.namePh")} maxLength={60} onChange={(e) => { patchTable(ti, { name: e.target.value }); keepHead(ti); }} />
-                {t.in && <button type="button" className="icon-btn acl-ok" title={tr("acl.headDone")} onClick={() => setHeadEdit((x) => { const n = new Set(x); n.delete(ti); return n; })}>✓</button>}
+                {t.in && <button type="button" className="icon-btn acl-ok" title={tr("acl.headDone")} onClick={() => closeHead(ti)}>✓</button>}
               </>) : (
                 /* folded: a click opens the table; open: a click edits the ingress and the name */
                 <span className={"acl-sum" + (isOpen && canOperate ? " editable" : "")} title={isOpen && canOperate ? tr("acl.headEditTip") : undefined}
-                  onClick={() => (isOpen ? (canOperate && setHeadEdit((x) => new Set(x).add(ti))) : toggle(ti))}>
+                  onClick={() => (isOpen ? (canOperate && openHead(ti)) : toggle(ti))}>
                   <span className="acl-lbl">{tr("acl.ingress")}</span>
                   <b className="acl-in-text">{t.in || tr("acl.noIngress")}</b>
                   {t.name ? <span className="acl-name-text">{t.name}</span> : (isOpen && canOperate && <span className="acl-name-text unnamed">{tr("acl.unnamed")}</span>)}
@@ -444,9 +537,15 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
               <tbody>
                 {rules.slice(0, last).map((r, ri) => {
                   const rp = rowProps(rowKey(ti, ri), dead.has(ri) ? "dead" : "");
+                  // while a row of this table is dragged: the line where it would land, the row itself dimmed
+                  const dg = drag && drag.ti === ti ? drag : null;
+                  const lands = dg && dg.to !== dg.from && dg.to !== dg.from + 1;
+                  const dropCls = !dg ? "" : (lands && dg.to === ri ? " drop-before" : lands && dg.to === last && ri === last - 1 ? " drop-after" : "") + (dg.from === ri ? " dragging" : "");
                   return (
-                  <tr key={ri} className={rp.className} onClick={rp.onClick} title={dead.has(ri) ? tr("acl.dead") : rp.onClick ? tr("acl.rowEditTip") : undefined}>
-                    <td className="n">{ri + 1}</td>
+                  <tr key={ri} className={rp.className + dropCls} onClick={rp.onClick} title={dead.has(ri) ? tr("acl.dead") : rp.onClick ? tr("acl.rowEditTip") : undefined}>
+                    <td className="n">{canOperate && last > 1 && (
+                      <span className="acl-grip" title={tr("acl.dragTip")} aria-hidden="true"
+                        onPointerDown={(e) => startDrag(e, ti, ri)} onClick={(e) => e.stopPropagation()}>⠿</span>)}{ri + 1}</td>
                     <td>{rp.on
                       ? <Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
                           onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} />

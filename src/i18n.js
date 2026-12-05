@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.361.0";
+export const STUDIO_VERSION = "2.362.0";
 
 export const I18N = {
   en: {
@@ -500,7 +500,7 @@ export const I18N = {
     "mod.acl.replaceNote": "Applying reads the device's chains into rule tables as they are (forwarding unchanged); the rules are then edited under Pipeline > ACL. Filters and outputs stay where they are edited.",
     "mod.acl.noInstance": "No ACL module applied yet: apply one under Settings > Modules.",
     "mod.acl.detailNote": "Changes here are applied as they are: the chains are written from the tables. Releasing the module is done under Settings > Modules; the chains stay.",
-    "acl.tableN": "table {n}", "acl.rowN": "row {n}", "acl.missingIn": "no ingress port", "acl.missingFilter": "a condition names no filter", "acl.badFilter": "a condition is not a filter reference (F7)",
+    "acl.tableN": "table {n}", "acl.rowN": "row {n}", "acl.rowsN": "rows {n}", "acl.dragTip": "Drag to move this rule", "acl.missingIn": "no ingress port", "acl.missingFilter": "a condition names no filter", "acl.badFilter": "a condition is not a filter reference (F7)",
     "acl.ingress": "Ingress", "acl.ingressTip": "the ports whose packets this table decides; several allowed, one per tag", "acl.ingressPh": "P1",
     "acl.tableNo": "Table {n}", "acl.fold": "fold this table", "acl.unfold": "open this table",
     "acl.noIngress": "(no ingress)", "acl.deadN": "{n} rows unreachable",
@@ -1779,7 +1779,7 @@ export const I18N = {
     "mod.acl.replaceNote": "套用時裝置現有的鏈結會原樣讀成規則表(轉送不變);之後在 封包處理 → ACL 編輯規則。篩選器與輸出仍在原本的分頁編輯。",
     "mod.acl.noInstance": "尚未套用 ACL 模組:到 設定 → 模組 套用。",
     "mod.acl.detailNote": "這裡的修改按套用即生效:鏈結由規則表重新產生。要解除請到 設定 → 模組;解除後鏈結留著。",
-    "acl.tableN": "表 {n}", "acl.rowN": "第 {n} 列", "acl.missingIn": "沒有入口埠", "acl.missingFilter": "有條件沒有篩選器", "acl.badFilter": "有條件不是篩選器編號(F7)",
+    "acl.tableN": "表 {n}", "acl.rowN": "第 {n} 列", "acl.rowsN": "第 {n} 列", "acl.dragTip": "拖曳以移動這條規則", "acl.missingIn": "沒有入口埠", "acl.missingFilter": "有條件沒有篩選器", "acl.badFilter": "有條件不是篩選器編號(F7)",
     "acl.ingress": "入口", "acl.ingressTip": "從這些埠進來的封包由這張表決定;可多個,一個值一顆標籤", "acl.ingressPh": "P1",
     "acl.tableNo": "表 {n}", "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
     "acl.noIngress": "(未設定入口)", "acl.deadN": "{n} 列不可達",
