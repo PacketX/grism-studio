@@ -506,7 +506,11 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
         const tDrop = !tg ? "" : (tLands && tg.to === ti ? " drop-before" : tLands && tg.to === tables.length && ti === tables.length - 1 ? " drop-after" : "") + (tg.from === ti ? " dragging" : "");
         return (
           <div className={"acl-table" + (isOpen ? "" : " folded") + tDrop} key={ti} id={`${uid}-t${ti}`}>
-            <div className="acl-table-head">
+            {/* the header line folds and opens its table from anywhere but its controls,
+                and the ingress and name, which edit them (2.366.0; the user: 表點擊其他地方
+                也可以收合); while the inputs show, only the caret folds */}
+            <div className={"acl-table-head" + (hEd ? "" : " toggles")} title={hEd ? undefined : tr(isOpen ? "acl.fold" : "acl.unfold")}
+              onClick={(e) => { if (hEd || e.target.closest("button, input, .acl-grip, .taglist, .acl-sum.editable")) return; toggle(ti); }}>
               {canOperate && tables.length > 1 && (
                 <span className="acl-grip acl-tgrip" title={tr("acl.dragTableTip")} aria-hidden="true"
                   onPointerDown={(e) => startDrag(e, "table", ti, ti)} onClick={(e) => e.stopPropagation()}>⠿</span>)}
@@ -521,7 +525,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                    ingress and the name (only they, not the whole line: 2.365.0, the user:
                    編輯入口跟名稱 可以不用整列都可以按) edits them */
                 <span className={"acl-sum" + (isOpen && canOperate ? " editable" : "")} title={isOpen && canOperate ? tr("acl.headEditTip") : undefined}
-                  onClick={() => (isOpen ? (canOperate && openHead(ti)) : toggle(ti))}>
+                  onClick={isOpen && canOperate ? () => openHead(ti) : undefined}>
                   <span className="acl-lbl">{tr("acl.ingress")}</span>
                   <b className="acl-in-text">{t.in || tr("acl.noIngress")}</b>
                   {t.name ? <span className="acl-name-text">{t.name}</span> : (isOpen && canOperate && <span className="acl-name-text unnamed">{tr("acl.unnamed")}</span>)}

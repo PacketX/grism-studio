@@ -2692,3 +2692,5 @@ body.acl-dragging, body.acl-dragging *{cursor:grabbing !important; user-select:n
 .acl-table.dragging{opacity:.45;}
 .acl-table.drop-before{box-shadow:0 -6px 0 -3px var(--accent);}
 .acl-table.drop-after{box-shadow:0 6px 0 -3px var(--accent);}
+.acl-table-head.toggles{cursor:pointer;}
+.acl-table-head.toggles .acl-count{cursor:inherit;}

@@ -1313,7 +1313,7 @@ export default function GrismStudio() {
         {tab === "overview" && (
           <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFilters} portDescs={portDescs}
             onOpenTemplates={() => setShowTemplates(true)}
-            onGoto={goTab} onGotoScope={gotoScope} />
+            onGoto={goTab} />
         )}
         {tab === "status" && (
           <SystemStatusTab loggedIn={!!login.who} t={t} alerts={alerts} canAck={privAtLeast(login.priv, PRIV.OPERATOR)} onAck={ackAlert} />
@@ -1457,12 +1457,11 @@ export default function GrismStudio() {
    filters in parentheses with its and/or), what fires, and the step's own alt
    text as the note. A row no state can reach is dimmed and says so. Tables
    past the fourth start folded, a header line each. */
-function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
-  /* Links into the editor (2.334.0; the user: 每個入口能有連結能連到該鏈結 條件裡面的
-     filter也能直接連結到篩選器): the ingress opens its chain on the chains tab, a
-     filter chip its filter, an output its output -- gotoScope's "chain:<cid>",
-     "F<id>", "O<id>". A filter the document does not hold (a list kept on the
-     device, an undefined id) has nothing to open and stays a plain chip. */
+function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
+  /* No links into the editor: 2.334.0 had the ingress, the filter chips and the
+     outputs open their chain, filter or output; the ingress and the chips went
+     in 2.343.0 (the user: 首頁規則表 入口以及條件的連結拿掉) and the outputs in
+     2.366.0 (首頁的規則表 自定義的output連結拿掉) -- the ACL tab is the editor. */
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
   /* The chip shows the filter's name; one without a name shows its conditions,
      cut short (the hover has them whole), and an empty one a word for what it
@@ -1487,8 +1486,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
   const portTip = (p) => portDescs[p] ? `${p} · ${portDescs[p]}` : p;
   const Act = ({ a }) => a.kind === "drop" ? <span className="ov-act drop">{tr("ov.actDrop")}</span>
     : a.kind === "out" ? <span className="ov-act out" title={`${a.id}${a.name ? " · " + a.name : ""}`}>
-        {goto ? <button type="button" className="ov-link" title={`${a.id}${a.name ? " · " + a.name : ""}\n${tr("ov.gotoOutput").replace("{o}", a.id)}`} onClick={stop(() => goto(a.id))}>→ <b title={portTip(a.port)}>{a.port}</b></button>
-          : <>→ <b title={portTip(a.port)}>{a.port}</b></>}
+        → <b title={portTip(a.port)}>{a.port}</b>
         {a.name && <span className="ov-act-name">{a.name}</span>}{a.mods.map((m, i) => <span className="ov-mod" key={i}>{m}</span>)}</span>
     : <span className="ov-act"><span className="ov-act-mode">{a.mode === "loadBalance" ? `${tr("flow.loadBalance")}${a.lb ? " · " + a.lb : ""}` : a.mode === "duplicate" ? tr("flow.duplicate") : ""}</span> → {a.ports.map((p, i) => <b key={p + i} title={portTip(p)}>{p}{i < a.ports.length - 1 ? ", " : ""}</b>)}</span>;
   /* the note cell's hover says where this row's note came from (the user:
@@ -1535,7 +1533,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, goto }) {
     </div>);
 }
 
-function OverviewTab({ doc, docSource, templateName, onGoto, onGotoScope, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {} }) {
+function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {} }) {
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
   const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
@@ -1646,7 +1644,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, onGotoScope, lang, 
               (2.337.0; the user: 預設首頁的規則表改成全部收合 -- 2.331.0 had them
               all open) */}
           {rules.groups.map((g) => (
-            <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs} goto={onGotoScope}
+            <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs}
               open={openTables[g.ingress] ?? false} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? false) }))} />
           ))}
           {rules.unusedFilters.length > 0 && (

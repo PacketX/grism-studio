@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.365.0";
+export const STUDIO_VERSION = "2.367.0";
 
 export const I18N = {
   en: {
@@ -869,7 +869,7 @@ export const I18N = {
     "ov.noteFromAlt": "from the alt attribute of <fid>{f}</fid>", "ov.noteFromComment": "from the XML comment beside <fid>{f}</fid>",
     "ov.noteFromOut": "from the XML comment before this <out>", "ov.noteInherited": "inherited from the step above:",
     "ov.noteNone": "no note: the steps of this row have no alt attribute and no comment beside them",
-    "ov.gotoChain": "open this chain on the Chains tab", "ov.gotoFilter": "click to open {f} on the Filters tab", "ov.gotoOutput": "click to open {o} on the Outputs tab",
+   
     "ov.rest": "anything else", "ov.actDrop": "drop", "ov.actNone": "not forwarded", "ov.actNoneTip": "Nothing is sent anywhere: the packet is dropped by default.",
     "ov.deviceList": "a list the device holds", "ov.emptyList": "a list, empty now (matches nothing)", "ov.emptyAny": "no conditions (matches everything)",
     "ov.tag.state": "state", "ov.tag.stateTip": "A condition about the device (a link, a heartbeat), not about the packet: the same answer for every packet at a given moment.",
@@ -2148,7 +2148,7 @@ export const I18N = {
     "ov.noteFromAlt": "來自 <fid>{f}</fid> 的 alt 屬性", "ov.noteFromComment": "來自 <fid>{f}</fid> 旁邊的 XML 註解",
     "ov.noteFromOut": "來自這個 <out> 前面的 XML 註解", "ov.noteInherited": "沿用上一層步驟的說明:",
     "ov.noteNone": "沒有說明:這一列的步驟沒有 alt 屬性,旁邊也沒有註解",
-    "ov.gotoChain": "在鏈結分頁開啟這條鏈結", "ov.gotoFilter": "點一下在篩選器分頁開啟 {f}", "ov.gotoOutput": "點一下在輸出分頁開啟 {o}",
+   
     "ov.rest": "其餘封包", "ov.actDrop": "丟棄", "ov.actNone": "不轉送", "ov.actNoneTip": "沒有送往任何地方:封包預設丟棄。",
     "ov.deviceList": "裝置上的清單", "ov.emptyList": "清單,目前是空的(不比對任何封包)", "ov.emptyAny": "無條件(比對所有封包)",
     "ov.tag.state": "狀態", "ov.tag.stateTip": "這是裝置的狀態(連線、heartbeat),不是封包欄位:同一時刻對每個封包的答案都一樣。",
