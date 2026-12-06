@@ -2629,6 +2629,52 @@ group("extra running-config files");
   check("the href escapes the name",
     C.extraRunFileHref("run1.xml") === "/grism/task/get_running_file?filename=run1.xml");
 
+  // the editor's file picker (2.368.0)
+  {
+    const ch = C.runFileChoices({ files: [{ name: "run.xml", size: 489 }, { name: "run1.xml", size: 174047263 },
+      { name: "run10.xml", size: 2048 }, { name: "run2.xml", size: C.EXTRA_RUN_FILE_EDIT_LIMIT }, { name: "common.js", size: 4890 }] });
+    check("the picker lists run.xml first, then the lists by number",
+      ch.map((c) => c.name).join(" ") === "run.xml run1.xml run2.xml run10.xml" && ch[0].size === 489);
+    check("a list over the limit is refused, one at the limit opens",
+      ch[1].why === "big" && ch[2].why === "" && ch[3].why === "" && ch[0].why === "");
+    const old = C.runFileChoices({ file_list: ["run.xml", "run1.xml"] });
+    check("a size the device does not report refuses the list, never run.xml",
+      old.length === 2 && old[0].why === "" && old[0].size === null && old[1].why === "unknown");
+    check("an empty answer still offers run.xml", C.runFileChoices(null).map((c) => c.name).join() === "run.xml");
+    check("why a file cannot open now", C.runFileOpenProblem("run.xml", []) === "" && C.runFileOpenProblem("run1.xml", ch) === "big" &&
+      C.runFileOpenProblem("run2.xml", ch) === "" && C.runFileOpenProblem("run5.xml", ch) === "gone" &&
+      C.runFileOpenProblem("run1.xml", old) === "unknown");
+    check("the main file is run.xml", C.isMainRunFile("run.xml") && C.isMainRunFile(undefined) && !C.isMainRunFile("run1.xml"));
+  }
+  {
+    const files = [
+      { name: "pre-1", type: "pre", description: "", saved: 3 },
+      { name: "pre-2", type: "pre", description: "run1.xml", saved: 2 },
+      { name: "pre-3", type: "pre", description: "run1.xml", saved: 1 },
+      { name: "usr-1", type: "usr", description: "run1.xml", saved: 4 },
+    ];
+    check("a snapshot names its file, run.xml when it names none",
+      C.snapshotFile(files[0]) === "run.xml" && C.snapshotFile(files[1]) === "run1.xml" && C.snapshotFile({ description: "my notes" }) === "run.xml" &&
+      C.snapshotFile({ description: "run12.xml: before module acl#1 in run12.xml replaced the configuration" }) === "run12.xml" &&
+      C.snapshotFile({ description: "before module mec#1 replaced the configuration" }) === "run.xml" && C.snapshotFile({ description: "run16.xml" }) === "run.xml");
+    check("each file's history is its own and holds snapshots only",
+      C.snapshotsOf(files, "run.xml").map((f) => f.name).join() === "pre-1" &&
+      C.snapshotsOf(files, "run1.xml").map((f) => f.name).join() === "pre-2,pre-3");
+    check("a list's snapshot name carries the file and reads back",
+      C.parseSaveXmlName(C.buildSaveXmlName({ type: "pre", slot: 2, timestamp: 5, size: 9, description: "run3.xml" })).description === "run3.xml");
+    check("pruning one file's snapshots leaves the other's",
+      C.autoSavesToPrune(C.snapshotsOf(files, "run1.xml"), 1).join() === "pre-3");
+  }
+  check("a new id goes past the document's and skips the other files'",
+    C.nextFreeId([1, 2, 3], [4, 5, 10001]) === 6 && C.nextFreeId([], []) === 1 && C.nextFreeId([], [1, 2]) === 3);
+  check("a new id stays under a module slot when asked",
+    C.nextFreeId([1, 8001], [], 8000) === 2 && C.nextFreeId([1, 8001], [2]) === 8002);
+  check("a filter the device runs from another file clashes",
+    C.crossFileFilterClashes([{ id: 1 }, { id: 2 }, { id: 10001 }], [{ id: 1 }, { id: 10001 }, { id: 7 }],
+      '<run><filter id="1"></filter></run>').join() === "10001");
+  check("nothing clashes without the file's running copy, or signed out",
+    C.crossFileFilterClashes([{ id: 1 }], [{ id: 1 }], null).length === 0 && C.crossFileFilterClashes([{ id: 1 }], [], "").length === 0);
+
   check("sizes read in sensible units", C.formatFileSize(94) === "94 B" &&
     C.formatFileSize(4890).endsWith("KB") && C.formatFileSize(7320705).endsWith("MB"));
   check("a bad size formats to nothing", C.formatFileSize("x") === "" && C.formatFileSize(-1) === "");
@@ -6297,6 +6343,9 @@ group("ACL module tables");
   check("the comment round trip is stable", C.serializeRun(C.parseRun(out).doc) === out);
   // the device's refusals and warnings in Chinese (2.343.0)
   check("a validation problem with its place is translated in both halves", C.deviceMsg("chain 2 > match > notmatch: refers to a filter that is not defined: F9", "zh-TW") === "鏈結 2 > 命中 > 未命中:引用了不存在的篩選器:F9", C.deviceMsg("chain 2 > match > notmatch: refers to a filter that is not defined: F9", "zh-TW"));
+  check("a module's id another file defines is translated", C.deviceMsg("filter 8001 is also defined in run.xml", "zh-TW") === "篩選器 8001 也定義在 run.xml" &&
+    C.deviceMsg("output 8002 is also defined in run3.xml", "zh-TW") === "輸出 8002 也定義在 run3.xml", C.deviceMsg("filter 8001 is also defined in run.xml", "zh-TW"));
+  check("a list too big for a module is translated", C.deviceMsg("run1.xml is 174047263 bytes, over the 4194304 a module works on", "zh-TW") === "run1.xml 有 174047263 位元組,超過模組可處理的 4194304");
   check("an ACL warning is translated", C.deviceMsg("table 1 (P4): row 3 is never reached (the rows above it already decide every packet it could match) and is not written", "zh-TW") === "表 1(P4):第 3 列永遠不會到達(上面的列已決定了它能命中的所有封包),不會寫入");
   check("a refusal with a row is translated", C.deviceMsg("table 1 row 2: not a filter reference: G1", "zh-TW") === "表 1 第 2 列:不是篩選器編號:G1", C.deviceMsg("table 1 row 2: not a filter reference: G1", "zh-TW"));
   check("several messages joined by '; ' are translated one by one", C.deviceMsg("filter 7105: no condition: this filter matches every packet (blockifempty=\"yes\" would match none); output 3: no such port on this device: P9", "zh-TW") === "篩選器 7105:沒有任何條件:這個篩選器會命中所有封包(blockifempty=\"yes\" 則一個都不命中);輸出 3:裝置上沒有這個埠:P9");

@@ -449,7 +449,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
     setLive((l) => ({ ...(l || {}), loading: true }));
     const h = setTimeout(async () => {
       try {
-        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", ...(base ? { base } : {}) });
+        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", filename: ctx.file || "run.xml", ...(base ? { base } : {}) });
         if (!gone) setLive({ data });
       } catch (e) { if (!gone) setLive({ err: e.message }); }
     }, 700);

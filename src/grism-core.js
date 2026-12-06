@@ -897,6 +897,11 @@ const DEV_WHERE_ZH = [
 const DEV_MSG_ZH = [
   // validate (agent.py)
   [/^refers to a filter that is not defined: (.+)$/, "引用了不存在的篩選器:$1"],
+  // a module in one of the configuration files (2.368.0 / pywww 1.50.41, 1.48.46)
+  [/^filter (\d+) is also defined in (run\d*\.xml)$/, "篩選器 $1 也定義在 $2"],
+  [/^output (\d+) is also defined in (run\d*\.xml)$/, "輸出 $1 也定義在 $2"],
+  [/^(run\d*\.xml) is (\d+) bytes, over the (\d+) a module works on$/, "$1 有 $2 位元組,超過模組可處理的 $3"],
+  [/^filename: run\.xml or run1\.xml \.\. run15\.xml$/, "檔名只能是 run.xml 或 run1.xml .. run15.xml"],
   [/^refers to an output that is not defined: (.+)$/, "引用了不存在的輸出:$1"],
   [/^no such port on this device: (.+)$/, "裝置上沒有這個埠:$1"],
   [/^no such port or output on this device: (.+)$/, "裝置上沒有這個埠或輸出:$1"],
@@ -6389,6 +6394,75 @@ export const extraRunFilesFrom = (payload) => {
 export const isExtraRunFileEditable = (size) =>
   typeof size === "number" && Number.isFinite(size) &&
   size >= 0 && size <= EXTRA_RUN_FILE_EDIT_LIMIT;
+
+/* The file the pipeline editor works on (Studio 2.368.0; the user: 在載入裝置設定
+   那邊新增切換xml 例如 run.xml->run1.xml ... 如果xml太大也不允許切換). run.xml
+   always; one of run1..run15.xml when the device lists it at no more than
+   EXTRA_RUN_FILE_EDIT_LIMIT, the line past which the other-files pane will not
+   open one either: the editor draws every condition of a filter, and a list of
+   tens of thousands of entries stalls the page (the parse and the checks of a
+   3 MB list take ~2 s on every edit). A size the device does not report -- an
+   older pywww -- counts as too big. The modules, the capture and the Overview
+   go by run.xml whatever is open. */
+export const MAIN_RUN_FILE = "run.xml";
+export const isMainRunFile = (name) => String(name ?? MAIN_RUN_FILE) === MAIN_RUN_FILE;
+
+/* What the file picker offers, from get_running_filelist: run.xml first, then
+   run1..run15.xml in number order, each {name, size, why} -- why "" when it
+   opens, "big" past the limit, "unknown" with no size. */
+export function runFileChoices(payload) {
+  const rows = Array.isArray(payload?.files) ? payload.files : [];
+  const main = rows.find((f) => String(f?.name ?? "").trim() === MAIN_RUN_FILE);
+  const size = main && Number.isFinite(Number(main.size)) ? Number(main.size) : null;
+  return [{ name: MAIN_RUN_FILE, size, why: "" },
+    ...extraRunFilesFrom(payload).map((f) => ({ ...f,
+      why: f.size === null ? "unknown" : isExtraRunFileEditable(f.size) ? "" : "big" }))];
+}
+
+/* Why the editor cannot open this file now, "" when it can: "gone" (the
+   device no longer lists it), "big" or "unknown" (as above). run.xml always
+   opens -- with none on the device it is an empty configuration. */
+export function runFileOpenProblem(name, choices) {
+  if (isMainRunFile(name)) return "";
+  const c = (choices ?? []).find((x) => x.name === name);
+  return c ? c.why : "gone";
+}
+
+/* Which file a pre-submit snapshot holds: a snapshot of run1..run15.xml
+   carries the file's name as its description, run.xml's none (as every
+   snapshot did before), so the history of each file is its own and a
+   snapshot of a list cannot be loaded into run.xml by mistake. */
+// a list's snapshot is described by its file name -- the Studio's own, or
+// "run1.xml: before module acl#1 ..." when a module apply made it (pywww 1.50.41)
+export const snapshotFile = (f) => {
+  const m = /^(run(?:[1-9]|1[0-5])\.xml)(?::|$)/.exec(String(f?.description ?? "").trim());
+  return m ? m[1] : MAIN_RUN_FILE;
+};
+export const snapshotsOf = (files, file) =>
+  autoSaves(files).filter((f) => snapshotFile(f) === (file || MAIN_RUN_FILE));
+
+/* An id for something new: one past the highest of `ids` (only those under
+   `below`, so a module's slot from 8000 does not pull a new filter into it),
+   skipping any in `taken` -- the filters the device runs from its other files,
+   which a new filter of this file must not collide with. */
+export function nextFreeId(ids, taken = [], below = Infinity) {
+  const nums = (ids ?? []).map(Number).filter((n) => Number.isFinite(n));
+  const used = new Set([...nums, ...(taken ?? []).map(Number)]);
+  let n = Math.max(0, ...nums.filter((i) => i < below)) + 1;
+  while (used.has(n)) n += 1;
+  return n;
+}
+
+/* The filters of this document the device already runs from another file:
+   the device's filter ids, less those of this file's own running copy, met
+   with the document's. Nothing when the running copy is not known (a
+   template: submitting it replaces run.xml, whatever ids it shares). */
+export function crossFileFilterClashes(docFilters, deviceFilters, fileRunningXml) {
+  if (fileRunningXml == null) return [];
+  const own = new Set(runXmlFilterIds(fileRunningXml));
+  const elsewhere = new Set((deviceFilters ?? []).map((d) => Number(d.id)).filter((id) => !own.has(id)));
+  return (docFilters ?? []).map((f) => Number(f.id)).filter((id) => elsewhere.has(id));
+}
 
 /* Uploading a file from this computer into one of the fifteen names. A
    device whose pywww streams a submit to disk says so in get_capabilities

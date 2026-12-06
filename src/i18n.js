@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.367.0";
+export const STUDIO_VERSION = "2.368.0";
 
 export const I18N = {
   en: {
@@ -818,6 +818,24 @@ export const I18N = {
     "btn.loadRunning": "load running", "btn.loading": "loading…",
     "btn.loadFailed": "load failed",
     "btn.login": "login", "btn.logout": "logout",
+    "file.pickTip": "The device file being edited -- pick another of its configuration files (run1.xml ...) to edit that one",
+    "file.menuTitle": "Configuration file",
+    "file.whyShort.big": "over {max}", "file.whyShort.unknown": "size unknown",
+    "file.why.big": "Over {max}: too big to open in the editor. Download it from Export → Other config files.",
+    "file.why.unknown": "The device does not report this file's size (older firmware), so it is not opened in the editor.",
+    "file.listing": "reading the device's files…",
+    "file.none": "The device has no other configuration files (run1.xml – run15.xml).",
+    "file.note": "The editor, the Overview and the modules work on the file opened here. A file over {max} cannot be opened here.",
+    "file.fellBack.big": "{file} is over {max} now, too big for the editor: run.xml was loaded instead.",
+    "file.fellBack.unknown": "The device does not report the size of {file}: run.xml was loaded instead.",
+    "file.fellBack.gone": "The device no longer has {file}: run.xml was loaded instead.",
+    "file.fellBack.failed": "{file} could not be read: run.xml was loaded instead.",
+    "file.ovNote": "The Overview describes {file}, the file open in the editor (switch beside load running).",
+    "mod.fileNote": "The editor has {file} open: the modules below are read from it and applied to it.",
+    "mod.fileUnsupported": "The editor has {file} open, and this device's web service applies modules to run.xml alone (pywww 1.50.41 / 1.48.46 and later take other files): switch to run.xml to use them.",
+    "file.clash": "{id} is also defined in another configuration file on the device -- give it an id of its own in {file}",
+    "confirm.discardBodyFile": "Switching to {file} replaces the whole document. Your current edits will be lost and undo history will be cleared.",
+    "ex.confirmBodyFile": "This will overwrite {file} on the device and apply it live. run.xml stays as it is.",
     "sync.dirty": "unapplied changes", "sync.synced": "in sync",
     "sync.dirtyTip": "The current config differs from what's running on the device",
     "sync.dirtyModTip": "The {m} hold edits not yet applied to the device",
@@ -2097,6 +2115,24 @@ export const I18N = {
     "btn.loadRunning": "載入裝置設定", "btn.loading": "載入中…",
     "btn.loadFailed": "載入失敗",
     "btn.login": "登入", "btn.logout": "登出",
+    "file.pickTip": "目前編輯的裝置設定檔;可切換到裝置上的其他設定檔(run1.xml 等)",
+    "file.menuTitle": "設定檔",
+    "file.whyShort.big": "超過 {max}", "file.whyShort.unknown": "大小不明",
+    "file.why.big": "超過 {max},檔案太大,無法在編輯器開啟。請到 匯出 → 其他設定檔 下載。",
+    "file.why.unknown": "裝置沒有回報這個檔案的大小(較舊的韌體),無法在編輯器開啟。",
+    "file.listing": "讀取裝置的設定檔…",
+    "file.none": "裝置上沒有其他設定檔(run1.xml – run15.xml)。",
+    "file.note": "編輯器、首頁與模組都以這裡開啟的檔案為準。超過 {max} 的檔案不能在這裡開啟。",
+    "file.fellBack.big": "{file} 現在超過 {max},無法在編輯器開啟,已改為載入 run.xml。",
+    "file.fellBack.unknown": "裝置沒有回報 {file} 的大小,已改為載入 run.xml。",
+    "file.fellBack.gone": "裝置上已沒有 {file},已改為載入 run.xml。",
+    "file.fellBack.failed": "{file} 讀取失敗,已改為載入 run.xml。",
+    "file.ovNote": "首頁顯示的是 {file}(編輯器目前開啟的檔案,可在 載入裝置設定 旁切換)。",
+    "mod.fileNote": "編輯器目前開啟的是 {file}:下方的模組讀取自這個檔案,也套用到這個檔案。",
+    "mod.fileUnsupported": "編輯器目前開啟的是 {file},但這台裝置的網頁服務只能把模組套用到 run.xml(pywww 1.50.41 / 1.48.46 起才支援其他檔案):請切換到 run.xml 再使用模組。",
+    "file.clash": "{id} 也定義在裝置的其他設定檔中,請在 {file} 改用其他編號",
+    "confirm.discardBodyFile": "切換到 {file} 會取代整份文件。目前的編輯會遺失,復原紀錄也會清除。",
+    "ex.confirmBodyFile": "這會覆蓋裝置上的 {file} 並即時套用,run.xml 不受影響。",
     "sync.dirty": "尚未套用的變更", "sync.synced": "已同步",
     "sync.dirtyTip": "目前設定與裝置執行中的設定不同",
     "sync.dirtyModTip": "{m}有尚未套用到裝置的修改",

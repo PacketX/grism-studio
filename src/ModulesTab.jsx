@@ -31,7 +31,7 @@
    A field's `when: {key, value}` ties it to another field's choice (shown and
    required only then); `wide` gives it the whole row.
    ============================================================ */
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import AclEditor from "./AclModule.jsx";
 import { aclFormFromParams, aclMissing, deviceMsg, waitForDeviceApply } from "./grism-core.js";
 
@@ -331,7 +331,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
   const doPreview = async () => {
     setPreview({ loading: true }); setPvView("xml"); setCopied(false);
     try {
-      const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", ...(docDirty && ctx?.docXml ? { base: ctx.docXml } : {}) });
+      const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", filename: ctx?.file || "run.xml", ...(docDirty && ctx?.docXml ? { base: ctx.docXml } : {}) });
       setPreview({ data });
     } catch (e) { setPreview({ err: e.message }); }
   };
@@ -433,8 +433,12 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
     </section>);
 }
 
-export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx, reloadSeq = 0, active = true }) {
+export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false, t, lang = "en", onDeviceChanged, mode = "settings", moduleType = "mec", ctx: ctxIn, reloadSeq = 0, active = true, file = "run.xml" }) {
   const tr = t || ((k) => k);
+  /* The configuration file the modules are read from and applied to: the one
+     open in the editor, run.xml or run1..run15.xml (2.368.0, the user: 開runN.xml
+     一樣要支援模組). It rides on every call, and the forms reach it through ctx. */
+  const ctx = useMemo(() => ({ ...(ctxIn || {}), file }), [ctxIn, file]);
   const [handwrittenChains, setHandwrittenChains] = useState(0); // chains outside the modules: what the ACL module's apply reads in
   /* An apply goes the way the Export tab's submit does (the user, 2026-12-03:
      套用的話要比照匯出到裝置 有還原跟等待的畫面): the screen is locked behind an
@@ -475,6 +479,11 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const [formKey, setFormKey] = useState(0);            // remounts the forms after an apply or release
   const [handwritten, setHandwritten] = useState(false); // run.xml still holds configuration outside the modules
   const [suggest, setSuggest] = useState({});             // values the device has seen, for the list columns that name a source
+  /* A pywww before 1.50.41 / 1.48.46 ignores `filename` and answers for
+     run.xml: with another file open, nothing is shown or applied there --
+     an apply would land in run.xml while the page said run1.xml. */
+  const [fileUnsupported, setFileUnsupported] = useState(false);
+  const canOperate = canOperateIn && !fileUnsupported;
   const timer = useRef(null);
 
   /* an apply or release hands run.xml to the device's watcher, which moves it
@@ -483,15 +492,24 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const load = useCallback(async () => {
     setListState("loading");
     try {
-      const [cat, inst] = await Promise.all([getJson("/grism/task/get_modules"), getJson("/grism/task/get_module_instances")]);
+      const [cat, inst] = await Promise.all([getJson("/grism/task/get_modules"), getJson("/grism/task/get_module_instances?filename=" + encodeURIComponent(file))]);
       setCatalogue(cat.modules || []);
-      setInstances(inst.instances || []);
+      const unsupported = file !== "run.xml" && inst.filename !== file;
+      setFileUnsupported(unsupported);
+      setInstances(unsupported ? [] : inst.instances || []);
       setHandwritten(!!inst.handwritten);
       setHandwrittenChains(Number(inst.handwritten_chains) || 0);
       setListState("ok");
     } catch { setListState("error"); }
-  }, []);
+  }, [file]);
   useEffect(() => { if (loggedIn) load(); }, [loggedIn, load]);
+  // another file opened: its instances, and every form afresh from them
+  const seenFile = useRef(file);
+  useEffect(() => {
+    if (seenFile.current === file) return;
+    seenFile.current = file;
+    setNotice(null); setFormKey((k) => k + 1);
+  }, [file]);
   /* 載入裝置設定 (2.355.0): the bar's load from the device reads the instances
      again and starts every form afresh from what the device holds -- the edits
      not applied go, as the document's do (the page asked first). */
@@ -545,7 +563,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
       // carries the document's unsubmitted changes as the apply's base
       const carryDoc = !!(CUSTOM[type] && ctx?.docDirty && ctx?.docXml);
       const secs = hold ? Math.min(3600, Math.max(10, Number(holdSecs) || 60)) : 0;
-      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace", ...(carryDoc ? { base: ctx.docXml } : {}), ...(secs ? { confirm: secs } : {}) });
+      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace", filename: file, ...(carryDoc ? { base: ctx.docXml } : {}), ...(secs ? { confirm: secs } : {}) });
       const argsChanged = r.args && (Object.keys(r.args.args || {}).length || Object.keys(r.args["in-tunnels"] || {}).length);
       // the device applies it now: the screen waits for it, as the Export tab does
       // (a settings change -- the MEC module's -- restarts the engine on ARM64, hence the patience)
@@ -568,7 +586,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const doEnable = async (type) => {
     setBusy("apply"); setNotice(null);
     try {
-      await postJson("/grism/task/apply_module", { type, params: {}, mode: "merge" });
+      await postJson("/grism/task/apply_module", { type, params: {}, mode: "merge", filename: file });
       const warn = await waitApplied();
       setNotice({ type, kind: warn ? "err" : "ok", msg: (warn ? deviceMsg(warn, lang) + " " : "") + trFor(tr, type, "enabled") });
       setFormKey((k) => k + 1);
@@ -580,7 +598,7 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
   const doRelease = async (type, id) => {
     setBusy("release"); setNotice(null);
     try {
-      await postJson("/grism/task/remove_module", { type, id });
+      await postJson("/grism/task/remove_module", { type, id, filename: file });
       const warn = await waitApplied();
       setNotice({ type, kind: warn ? "err" : "ok", msg: (warn ? deviceMsg(warn, lang) + " " : "") + trFor(tr, type, "released") });
       setFormKey((k) => k + 1);
@@ -704,9 +722,11 @@ export default function ModulesTab({ loggedIn, canOperate = false, t, lang = "en
           <span className="sys-card-metric">{instances.length}</span>
         </h3>
         <p className="set-hint">{tr("mod.note")}</p>
+        {/* the modules of the file open in the editor */}
+        {file !== "run.xml" && <p className="set-hint warn mod-file">{tr(fileUnsupported ? "mod.fileUnsupported" : "mod.fileNote").replace(/\{file\}/g, file)}</p>}
         {listState === "error" && <p className="set-hint err">{tr("mod.unavailable")}</p>}
         {listState === "loading" && !catalogue && <p className="sys-note dim">{tr("set.loading")}</p>}
-        {!canOperate && catalogue && <p className="set-hint dim">{tr("mod.readOnly")}</p>}
+        {!canOperateIn && catalogue && <p className="set-hint dim">{tr("mod.readOnly")}</p>}
       </section>
       {(catalogue || []).map((m) => {
         const mine = instances.filter((i) => i.type === m.type);

@@ -35,7 +35,8 @@ import {
   newUserProblem, changePasswordProblem, internalAccountsNoteKey, accountsErrorKey,
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
   extraRunFilesFrom, extraRunFileHref, freeExtraRunFileNames, extraRunFileNames, uploadRunFileTarget, runFileUploadWay, runXmlHeadProblem, formatFileSize, uploadSpaceCheck, storageLocationOf, parseAllowList, allowListCovers,
-  isExtraRunFileEditable, newExtraRunFileProblem, grismStructureError, rootElementError, problemLine,
+  isExtraRunFileEditable, EXTRA_RUN_FILE_EDIT_LIMIT, MAIN_RUN_FILE, isMainRunFile, runFileChoices, runFileOpenProblem, snapshotFile, snapshotsOf, nextFreeId, crossFileFilterClashes,
+  newExtraRunFileProblem, grismStructureError, rootElementError, problemLine,
   parseXsd, validateAgainstXsd, xsdProblemLine,
   countryOptions, mgmtPortNames, PORT_PICKER_FIELDS, portOptionsForField,
   savedConfigsFrom, buildSaveXmlName, nextSaveSlot, formatSavedTime,
@@ -186,13 +187,25 @@ export default function GrismStudio() {
   /* The module instances on the device (Settings > Modules). With a MEC
      instance applied, the pipeline gets a MEC tab in front of its ordinary
      tabs (the user, 2026-11-18: the editor's tabs stay; 2.287 hid them). */
+  /* The device file the document is (Studio 2.368.0; the user: 在載入裝置設定那邊
+     新增切換xml 例如 run.xml->run1.xml ... 如果xml太大也不允許切換, then 開runN.xml
+     一樣要支援模組跟封包側錄 首頁也跟著調整): run.xml, or one of run1..run15.xml
+     picked beside 載入裝置設定 -- what a load reads, what the Export tab submits
+     to and keeps snapshots of, what the sync pill compares with, the file the
+     modules are read from and applied to, and what the Overview describes. A
+     ref beside it for the loaders, which are made once. */
+  const [docFile, setDocFileState] = useState(MAIN_RUN_FILE);
+  const docFileRef = useRef(MAIN_RUN_FILE);
+  const setDocFile = useCallback((f) => { docFileRef.current = f; setDocFileState(f); }, []);
   const [modInstances, setModInstances] = useState([]);
   const loadModules = useCallback(async () => {
     try {
-      const res = await fetch("/grism/task/get_module_instances", { credentials: "include" });
+      const res = await fetch("/grism/task/get_module_instances?filename=" + encodeURIComponent(docFileRef.current), { credentials: "include" });
       if (!res.ok) { setModInstances([]); return; }
       const d = await res.json();
-      setModInstances(Array.isArray(d?.instances) ? d.instances : []);
+      // an older pywww answers for run.xml whatever was asked: no module tabs on another file there
+      const asked = docFileRef.current;
+      setModInstances(Array.isArray(d?.instances) && (isMainRunFile(asked) || d.filename === asked) ? d.instances : []);
     } catch { setModInstances([]); }
   }, []);
   // the module pages the pipeline may show, in this order (MEC breakout, the
@@ -509,6 +522,18 @@ export default function GrismStudio() {
   // user can see which sections and which rows they actually touched.
   const changes = useMemo(() => (baselineDoc ? diffDoc(baselineDoc, doc) : null), [baselineDoc, doc]);
   const [docSource, setDocSource] = useState("template"); // "template" | "running" | "new" — drives which top-bar button is highlighted
+  const onMainFile = isMainRunFile(docFile);
+  const [runFiles, setRunFiles] = useState(null);   // the picker's choices (runFileChoices), null until read
+  const [fileMenu, setFileMenu] = useState(false);
+  const fetchRunFiles = useCallback(async () => {
+    try {
+      const res = await fetch("/grism/task/get_running_filelist", { credentials: "include" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const c = runFileChoices(await res.json());
+      setRunFiles(c);
+      return c;
+    } catch { return null; }
+  }, []);
   const [templateName, setTemplateName] = useState(() => TEMPLATES.find((t) => t.id === "starter")?.title ?? "Starter"); // title of the template the doc came from (for the Templates button label)
   const dirty = baseline !== null && runXml !== baseline;
   /* The pill on 載入裝置設定 also counts the ACL tables' edits not yet applied
@@ -580,15 +605,31 @@ export default function GrismStudio() {
       missingF.forEach((id) => w.push({ id: `missingF-${c.cid}-${id}`, scope: `chain:${c.cid}`, label: id, msg: `filter ${id} isn't defined in this config` }));
       missingO.forEach((id) => w.push({ id: `missingO-${c.cid}-${id}`, scope: `chain:${c.cid}`, label: id, msg: `output ${id} isn't defined in this config` }));
     });
+    /* A filter of this document the device already runs from another of its
+       files (run.xml beside a list, or the other way round): two filters under
+       one id is not something to build on (Studio 2.368.0). */
+    if (login.who) crossFileFilterClashes(doc.filters, deviceFilters, baseline).forEach((id) =>
+      w.push({ id: `clash-F${id}`, scope: `F${id}`, label: `F${id}`, msg: t("file.clash").replace("{id}", `F${id}`).replace("{file}", docFile) }));
     return w;
-  }, [doc.chains, definedIds, outputIds, deviceIds]);
+  }, [doc.chains, doc.filters, definedIds, outputIds, deviceIds, login.who, deviceFilters, baseline, docFile, t]);
 
   // --- load the device's running config ---
   const [load, setLoad] = useState({ state: "idle", msg: "" }); // idle | loading | ok | error
-  const doLoadRunning = useCallback(async () => {
+  const doLoadRunning = useCallback(async (want, fellBack = null) => {
+    const file = typeof want === "string" && want ? want : docFileRef.current || MAIN_RUN_FILE;
     setLoad({ state: "loading", msg: "" });
+    /* A file other than run.xml opens only while the device lists it within the
+       size limit -- checked again at every load, since a list picked when it was
+       small may have been replaced by a big one since. One that cannot open
+       sends the load to run.xml, saying why, rather than leave the old copy of
+       that file on screen to be submitted over the new one. */
+    if (!isMainRunFile(file)) {
+      const choices = await fetchRunFiles();
+      const why = choices ? runFileOpenProblem(file, choices) : "unknown";
+      if (why) return doLoadRunning(MAIN_RUN_FILE, { file, why });
+    } else fetchRunFiles();
     try {
-      const res = await fetch("/grism/task/get_running_file?filename=run.xml", { credentials: "include" });
+      const res = await fetch("/grism/task/get_running_file?filename=" + encodeURIComponent(file), { credentials: "include" });
       // 404 means the device has no run.xml, which is a state, not a failure.
       // Anything else really is one. (If a device were ever to lack the endpoint
       // entirely it would read as "no configuration" here — still better than
@@ -600,13 +641,17 @@ export default function GrismStudio() {
       docRef.current = normalized; setDocRaw(normalized);
       resetHistory();                          // the load itself is not undoable
       setDocSource("running");
+      setDocFile(file);
       setBaseline(serializeRun(normalized)); setBaselineDoc(normalized); // in sync with the device
       setActiveFilter(parsed.filters[0]?.id ?? 1);
       setActiveOutput(parsed.outputs[0]?.id ?? 1);
       setActiveAction(parsed.actions[0]?.id ?? 1);
       setActiveChain(parsed.chains[0]?.cid ?? null);
-      setLoad({ state: "ok", empty, msg: warnings.length ? `loaded with ${warnings.length} warning${warnings.length>1?"s":""}` : "loaded running config", warnings });
+      setLoad({ state: "ok", empty: empty && isMainRunFile(file), msg: warnings.length ? `loaded with ${warnings.length} warning${warnings.length>1?"s":""}` : "loaded running config", warnings, fellBack });
     } catch (e) {
+      // a list that would not read: run.xml instead, never an empty document
+      // aimed at the list (a submit from it would empty the list)
+      if (!isMainRunFile(file)) return doLoadRunning(MAIN_RUN_FILE, { file, why: "failed" });
       // The device answered with something unreadable — truncated, not XML at
       // all, "XML is not well-formed". Whatever it is, it is not the starter
       // template, and leaving that on screen makes it what Export and Submit
@@ -617,11 +662,12 @@ export default function GrismStudio() {
       docRef.current = blank; setDocRaw(blank);
       resetHistory();
       setDocSource("new");
+      setDocFile(MAIN_RUN_FILE);
       setBaseline(serializeRun(blank)); setBaselineDoc(blank);
       setActiveFilter(null); setActiveOutput(null); setActiveAction(null); setActiveChain(null);
-      setLoad({ state: "error", cleared: true, msg: e.message || "load failed" });
+      setLoad({ state: "error", cleared: true, msg: e.message || "load failed", fellBack });
     }
-  }, [resetHistory]);
+  }, [resetHistory, fetchRunFiles, setDocFile]);
   // whether the current document has unsaved edits worth confirming before we
   // replace it: either the user made undoable changes, or it differs from the
   // device baseline. When clean, loads apply directly without a confirm dialog.
@@ -641,15 +687,19 @@ export default function GrismStudio() {
       docRef.current = nd; setDocRaw(nd);
       setBaseline(null); setBaselineDoc(null);
       setDocSource("template"); setTemplateName(tpl.title);
+      setDocFile(MAIN_RUN_FILE);   // a template is a run.xml
       setLoad({ state: "idle", msg: "" });
       resetHistory(); setActiveFilter(1); setShowTemplates(false);
       if (goTo) setTab(goTo);
     } });
   }, [requestLoad]);
 
-  const loadRunning = useCallback(() => {
+  /* With a file name, that file (the picker beside the button); else the file
+     already open -- the button itself reads it again. */
+  const loadRunning = useCallback((want) => {
+    const file = typeof want === "string" && want ? want : docFileRef.current;
     // the module tabs (ACL, MEC) read their instances again and start their forms afresh
-    requestLoad({ kind: "running", run: () => { doLoadRunning(); loadModules(); setModReloadSeq((n) => n + 1); } });
+    requestLoad({ kind: "running", file, run: async () => { await doLoadRunning(file); loadModules(); setModReloadSeq((n) => n + 1); } });
   }, [doLoadRunning, requestLoad, loadModules]);
 
   /* Ask the device who is signed in, and what that account may do. Any failure
@@ -736,7 +786,7 @@ export default function GrismStudio() {
   // state after login, but the user's work is left intact.
   const loadBaseline = useCallback(async () => {
     try {
-      const res = await fetch("/grism/task/get_running_file?filename=run.xml", { credentials: "include" });
+      const res = await fetch("/grism/task/get_running_file?filename=" + encodeURIComponent(docFileRef.current), { credentials: "include" });
       if (!res.ok) return;
       const text = await res.text();
       const { doc: parsed } = parseRun(text);
@@ -838,10 +888,11 @@ export default function GrismStudio() {
       docRef.current = nd; setDocRaw(nd);
       setBaseline(null); setBaselineDoc(null);
       setDocSource("template"); setTemplateName(starter.title);
+      setDocFile(MAIN_RUN_FILE); setRunFiles(null);
       setLoad({ state: "idle", msg: "" });
       resetHistory(); setActiveFilter(1);
     }
-  }, [resetHistory]);
+  }, [resetHistory, setDocFile]);
 
   /* One place that watches every request, because there are ninety of them and
      two things have to hold for all of them.
@@ -1081,6 +1132,15 @@ export default function GrismStudio() {
               )}
             </button>
           )}
+          {/* which of the device's files the document is, and the others to
+              switch to: run.xml, run1..run15.xml up to the size limit */}
+          {login.who && (
+            <RunFilePicker file={docFile} choices={runFiles} open={fileMenu} t={t}
+              busy={load.state === "loading"}
+              onOpen={() => { setFileMenu(true); fetchRunFiles(); }}
+              onClose={() => setFileMenu(false)}
+              onPick={(name) => { setFileMenu(false); if (name !== docFile) loadRunning(name); }} />
+          )}
         </>}
         {/* Which document is open. A template is usually picked from the
             overview, so the label has to survive there and not only in the
@@ -1236,6 +1296,10 @@ export default function GrismStudio() {
       {/* An empty canvas right after signing in is ambiguous — say the device has
           nothing configured, so it does not read as a load that silently failed. */}
       {load.state === "ok" && load.empty && <div className="load-banner">{t("banner.deviceEmpty")}</div>}
+      {load.fellBack && load.state !== "loading" && (
+        <div className="load-banner warn">{t("file.fellBack." + load.fellBack.why).replace("{file}", load.fellBack.file)
+          .replace("{max}", formatFileSize(EXTRA_RUN_FILE_EDIT_LIMIT))}</div>
+      )}
 
       {login.open && (
         <div className="tmpl-scrim" onClick={() => setLogin((l) => ({ ...l, open: false }))}>
@@ -1277,7 +1341,11 @@ export default function GrismStudio() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">{t("confirm.discardTitle")}</div>
             <p className="modal-body">
-              {pendingLoad.kind === "running" ? t("confirm.discardBodyRunning") : t("confirm.discardBodyTemplate")}
+              {pendingLoad.kind === "running"
+                ? (pendingLoad.file && pendingLoad.file !== docFile
+                    ? t("confirm.discardBodyFile").replace("{file}", pendingLoad.file)
+                    : t("confirm.discardBodyRunning"))
+                : t("confirm.discardBodyTemplate")}
               {pendingLoad.modules ? " " + t("confirm.discardModules").replace("{m}", modDirtyNames(t)) : ""}
             </p>
             <button className="opt drop" onClick={() => { const run = pendingLoad.run; setPendingLoad(null); run(); }}>
@@ -1310,6 +1378,9 @@ export default function GrismStudio() {
             {tab === "actions" && <span>{t("adv.actions")}</span>}
           </div>
         )}
+        {tab === "overview" && !onMainFile && (
+          <div className="load-banner file-note">{t("file.ovNote").replace("{file}", docFile)}</div>
+        )}
         {tab === "overview" && (
           <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFilters} portDescs={portDescs}
             onOpenTemplates={() => setShowTemplates(true)}
@@ -1322,7 +1393,7 @@ export default function GrismStudio() {
           <SystemLogTab loggedIn={!!login.who} t={t} />
         )}
         {tab === "settings" && (
-          <SettingsTab loggedIn={!!login.who} readOnly={login.ro} priv={login.priv} t={t} lang={lang} portOptions={devicePorts ?? DEFAULT_PORTS} onSignedOut={doLogout}
+          <SettingsTab loggedIn={!!login.who} readOnly={login.ro} priv={login.priv} t={t} lang={lang} portOptions={devicePorts ?? DEFAULT_PORTS} onSignedOut={doLogout} docFile={docFile}
             onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }}
             onUseTemplate={(id) => applyTemplate(TEMPLATES.find((x) => x.id === id), "chain")}
             filterIds={doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f) }))} />
@@ -1357,7 +1428,7 @@ export default function GrismStudio() {
         {moduleTabs.includes("mec") && (
           <div style={tab === "mec" ? { display: "contents" } : { display: "none" }}>
           <ModulesTab mode="detail" moduleType="mec" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
-            active={tab === "mec"} ctx={{ onHistory: onModHistory.mec }}
+            file={docFile} active={tab === "mec"} ctx={{ onHistory: onModHistory.mec }}
             reloadSeq={modReloadSeq} onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }} />
           </div>
         )}
@@ -1371,7 +1442,7 @@ export default function GrismStudio() {
           <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
             reloadSeq={modReloadSeq}
             onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
-            active={tab === "acl"}
+            file={docFile} active={tab === "acl"}
             ctx={{ onHistory: onModHistory.acl, filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
               // the lists the device holds outside the document (run1.xml ...), pickable as conditions
               deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
@@ -1387,7 +1458,7 @@ export default function GrismStudio() {
                   portOptions={devicePorts ?? DEFAULT_PORTS} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={t} />) : null; },
               // the next id after the hand-written ones: the module slots start at 8000, so a
               // placeholder filter an instance left there must not push a new filter into them
-              newFilter: () => { const nextId = Math.max(0, ...doc.filters.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
+              newFilter: () => { const nextId = nextFreeId(doc.filters.map((x) => x.id), extraFilters.map((d) => d.id), 8000); setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
               deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })),
               // the same for outputs: a destination's editor in place, a new output made beside a rule
               // (the user, 2026-12-03: 送往port比照篩選器也多一個新輸出埠的功能)
@@ -1438,7 +1509,7 @@ export default function GrismStudio() {
             deviceDoc={baselineDoc} dirty={dirty} mgmtPorts={mgmtPorts} disabledPorts={disabledPorts} panelPorts={allDataPorts} />
         )}
         {tab === "export" && (
-          <ExportTab runXml={runXml} baseline={baseline} problems={allProblems} warnings={allWarnings} docSource={docSource} loggedIn={!!login.who} lang={lang} t={t}
+          <ExportTab runXml={runXml} baseline={baseline} problems={allProblems} warnings={allWarnings} docSource={docSource} docFile={docFile} loggedIn={!!login.who} lang={lang} t={t}
             onApplied={() => { setBaseline(runXml); setBaselineDoc(doc); }}
             onApplyXml={applyXmlToDoc}
             onGoto={gotoScope} />
@@ -1446,6 +1517,54 @@ export default function GrismStudio() {
         </TabErrorBoundary>
       </div>
     </div>
+  );
+}
+
+/* The file the document is, and the device's other run*.xml to switch to
+   (Studio 2.368.0). A file over the size limit, or whose size the device does
+   not report, is listed greyed with the reason; the Export tab's other files
+   is where such a list is downloaded. */
+function RunFilePicker({ file, choices, open, busy, t, onOpen, onClose, onPick }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const down = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    const key = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [open, onClose]);
+  const max = formatFileSize(EXTRA_RUN_FILE_EDIT_LIMIT);
+  const list = choices ?? [{ name: MAIN_RUN_FILE, size: null, why: "" }];
+  return (
+    <span className="file-pick" ref={ref}>
+      <button className={"file-pick-btn" + (isMainRunFile(file) ? "" : " other")} disabled={busy}
+        onClick={() => (open ? onClose() : onOpen())} title={t("file.pickTip")}
+        aria-haspopup="listbox" aria-expanded={open}>
+        <span className="mono">{file}</span><span className="file-pick-caret" aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="file-pick-menu" role="listbox">
+          <div className="file-pick-head">{t("file.menuTitle")}</div>
+          {list.map((c) => {
+            const off = !!c.why, cur = c.name === file;
+            return (
+              <button key={c.name} role="option" aria-selected={cur} aria-disabled={off}
+                className={"file-pick-item" + (cur ? " cur" : "") + (off ? " off" : "")}
+                onClick={() => { if (!off) onPick(c.name); }}
+                title={off ? t("file.why." + c.why).replace("{max}", max) : undefined}>
+                <span className="file-pick-check" aria-hidden="true">{cur ? "✓" : ""}</span>
+                <span className="mono file-pick-name">{c.name}</span>
+                <span className="file-pick-size">{c.size !== null ? formatFileSize(c.size) : ""}</span>
+                {off && <span className="file-pick-why">{t("file.whyShort." + c.why).replace("{max}", max)}</span>}
+              </button>);
+          })}
+          {choices === null && <div className="file-pick-note">{t("file.listing")}</div>}
+          {choices !== null && list.length === 1 && <div className="file-pick-note">{t("file.none")}</div>}
+          <div className="file-pick-note">{t("file.note").replace("{max}", max)}</div>
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -2522,7 +2641,7 @@ function DebugCard({ tr, onReboot }) {
   );
 }
 
-function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged }) {
+function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged, docFile = MAIN_RUN_FILE }) {
   const tr = t || ((k) => k);
   /* What this account may do here. Below config the page is the one card
      everyone gets, changing their own password -- an operator's work is on
@@ -5796,7 +5915,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       {/* Modules: a feature as a few fields. The device owns the catalogue and
           the schema (pywww modules.py); the tab only draws and asks. */}
       {section === "modules" && (
-        <ModulesTab loggedIn={loggedIn} canOperate={privAtLeast(priv, PRIV.OPERATOR)} t={tr} lang={lang} onDeviceChanged={onDeviceChanged} />
+        <ModulesTab loggedIn={loggedIn} canOperate={privAtLeast(priv, PRIV.OPERATOR)} t={tr} lang={lang} onDeviceChanged={onDeviceChanged} file={docFile} />
       )}
       {section === "services" && (
         <div className="set-forms">
@@ -9041,7 +9160,8 @@ function FiltersTab({ doc, setDoc, activeFilter, setActiveFilter, setFilterRoot,
   const f = doc.filters.find((x) => x.id === activeFilter) || doc.filters[0];
 
   const addFilter = () => {
-    const nextId = Math.max(0, ...doc.filters.map((x) => x.id)) + 1;
+    // past this document's ids, and clear of the filters the device runs from its other files
+    const nextId = nextFreeId(doc.filters.map((x) => x.id), extraFilters.map((d) => d.id));
     const newFilter = { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") };
     setDoc((d) => ({ ...d, filters: [...d.filters, newFilter] }));
     setActiveFilter(nextId);
@@ -9089,7 +9209,7 @@ function FiltersTab({ doc, setDoc, activeFilter, setActiveFilter, setFilterRoot,
           </div>
         )}
         onReorder={(next) => setDoc((d) => ({ ...d, filters: next }))}
-        onDuplicate={(x) => { const nextId = Math.max(0, ...doc.filters.map((y) => y.id)) + 1; const copy = { ...cloneForDup(x), id: nextId }; setDoc((d) => ({ ...d, filters: [...d.filters, copy] })); setActiveFilter(nextId); }}
+        onDuplicate={(x) => { const nextId = nextFreeId(doc.filters.map((y) => y.id), extraFilters.map((d) => d.id)); const copy = { ...cloneForDup(x), id: nextId }; setDoc((d) => ({ ...d, filters: [...d.filters, copy] })); setActiveFilter(nextId); }}
         addLabel={tr("common.addFilter")} dupLabel={tr("flt.dupFilter")} onAdd={addFilter} />
 
       {devF ? <DeviceFilterPane d={devF} t={tr} /> : !f ? (
@@ -13165,13 +13285,14 @@ function XmlDiff({ base, current, tr, inline = false }) {
 
    Reloading one only replaces the document being edited -- getting it back
    onto the device is a submit like any other, which is itself snapshotted. */
-function VersionHistory({ files, onLoad, onDelete, busy, lang, tr }) {
+function VersionHistory({ files, file = MAIN_RUN_FILE, onLoad, onDelete, busy, lang, tr }) {
   const [ask, setAsk] = React.useState(null);
   const [askDel, setAskDel] = React.useState(null);
-  const rows = autoSaves(files ?? []);
+  // the open file's own snapshots (Studio 2.368.0): run.xml's never mix with a list's
+  const rows = snapshotsOf(files ?? [], file);
   return (
     <section className="ex-hist">
-      <h4 className="ex-hist-title">{tr("ex.histTitle")}
+      <h4 className="ex-hist-title">{tr("ex.histTitle")}{!isMainRunFile(file) && <code className="xb-file">{file}</code>}
         {rows.length > 0 && <span className="ex-hist-n">{rows.length}</span>}
       </h4>
       <p className="set-hint">{tr("ex.histNote").replace("{n}", String(AUTO_SAVE_KEEP))}</p>
@@ -13221,7 +13342,7 @@ function VersionHistory({ files, onLoad, onDelete, busy, lang, tr }) {
   );
 }
 
-function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, onApplyXml, onApplied, docSource, loggedIn, lang, t }) {
+function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, onApplyXml, onApplied, docSource, docFile = MAIN_RUN_FILE, loggedIn, lang, t }) {
   const tr = t || ((k) => k);
   const [copied, setCopied] = useState(false);
   const [submit, setSubmit] = useState({ state: "idle", msg: "" }); // idle | sending | ok | error
@@ -13300,7 +13421,9 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
      and not worth refusing to go on for. */
   const snapshotBeforeSubmit = async () => {
     try {
-      const res = await fetch("/grism/task/get_running_file?filename=run.xml", { credentials: "include" });
+      // the file this submit replaces; a list's snapshot carries its name
+      // (snapshotFile), and each file keeps its own AUTO_SAVE_KEEP
+      const res = await fetch("/grism/task/get_running_file?filename=" + encodeURIComponent(docFile), { credentials: "include" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const current = await res.text();
       if (!current.trim()) return "";                      // nothing running yet: nothing to keep
@@ -13310,11 +13433,12 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
         slot: nextSaveSlot(autoSaves(all)),
         timestamp: Date.now(),
         size: new TextEncoder().encode(current).length,
+        description: isMainRunFile(docFile) ? "" : docFile,
       });
       await savePost("save_xml", { name, data: current });
       const after = await loadHistory();
       // prune oldest-first; one failing to go is not worth failing the submit
-      for (const gone of autoSavesToPrune(after, AUTO_SAVE_KEEP)) {
+      for (const gone of autoSavesToPrune(snapshotsOf(after, docFile), AUTO_SAVE_KEEP)) {
         try { await savePost("del_xml", { name: gone }); } catch { /* next time */ }
       }
       await loadHistory();
@@ -13390,7 +13514,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
       // same-origin: the tool is served from the device, so a relative path
       // needs no host and shares the device's session cookie automatically.
       const body = new URLSearchParams();
-      body.set("filename", "run.xml");
+      body.set("filename", docFile);
       body.set("data", runXml);
       if (hold) body.set("confirm", String(Math.min(3600, Math.max(10, Number(holdSecs) || 60))));
       const res = await fetch("/grism/task/submitxml", {
@@ -13449,7 +13573,8 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
           <div className={"modal" + (docSource === "template" ? " modal-warn" : "")} onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">{docSource === "template" ? tr("ex.confirmTitleTmpl") : tr("ex.confirmTitle")}</div>
             <p className="modal-body">
-              {docSource === "template" ? tr("ex.confirmBodyTmpl") : tr("ex.confirmBody")}
+              {docSource === "template" ? tr("ex.confirmBodyTmpl")
+                : isMainRunFile(docFile) ? tr("ex.confirmBody") : tr("ex.confirmBodyFile").replace(/\{file\}/g, docFile)}
             </p>
             <label className="hold-row">
               <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> {tr("ex.confirmHold")}{" "}
@@ -13479,7 +13604,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
         )}
         {pendingMsg && <p className="set-hint ok pending-msg">{pendingMsg}</p>}
         <div className="xb-head">
-          <span className="xb-title">{tr("ex.completeRun")}{editing && <span className="xb-editing"> · {tr("ex.editing")}</span>}</span>
+          <span className="xb-title">{tr("ex.completeRun")} <code className="xb-file">{docFile}</code>{editing && <span className="xb-editing"> · {tr("ex.editing")}</span>}</span>
           {/* Edited, and the card shows the whole file as a diff -- the last
               look before submitting is at this card, and there is nothing to
               choose between: unedited it is the XML, as it always was. The
@@ -13529,7 +13654,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
         {!editing && applyWarn.length > 0 && <p className="submit-note warn">{tr("ex.appliedWith")} {applyWarn.length} {applyWarn.length>1?tr("ex.warningsWord"):tr("ex.warningWord")}: {applyWarn.slice(0,3).join("; ")}{applyWarn.length>3?"…":""}</p>}
         {!editing && apply.warn && <p className="submit-note warn">{apply.warn}</p>}
         {!editing && submit.state === "error" && <p className="submit-note err">{tr("ex.submitFailed")}: {submit.msg}. {tr("ex.checkSignedIn")}</p>}
-        {!editing && submit.state === "ok" && <p className="submit-note ok">{tr("ex.appliedLive")} <code>run.xml</code>.</p>}
+        {!editing && submit.state === "ok" && <p className="submit-note ok">{tr("ex.appliedLive")} <code>{docFile}</code>.</p>}
         {!editing && problems.length > 0 && <ul className="problem-list">
           {problems.map((p, i) => <li key={i} onClick={() => onGoto(p.scope)}><code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}</li>)}
         </ul>}
@@ -13550,7 +13675,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
               open={showSaved} onClose={() => setShowSaved(false)} t={t} />
           </section>
           {histErr && <p className="submit-note warn">{histErr}</p>}
-          <VersionHistory files={history} onLoad={loadVersion} onDelete={deleteVersion} busy={histBusy} lang={lang} tr={tr} />
+          <VersionHistory files={history} file={docFile} onLoad={loadVersion} onDelete={deleteVersion} busy={histBusy} lang={lang} tr={tr} />
         </>}
       </aside>
       {loggedIn && <OtherConfigFiles t={t} />}
