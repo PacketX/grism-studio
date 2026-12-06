@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.368.0";
+export const STUDIO_VERSION = "2.369.0";
 
 export const I18N = {
   en: {
@@ -818,7 +818,8 @@ export const I18N = {
     "btn.loadRunning": "load running", "btn.loading": "loading…",
     "btn.loadFailed": "load failed",
     "btn.login": "login", "btn.logout": "logout",
-    "file.pickTip": "The device file being edited -- pick another of its configuration files (run1.xml ...) to edit that one",
+    "file.pickTip": "Switch to another of the device's configuration files (run.xml, run1.xml ...)",
+    "file.loadTip": "Reads {file} from the device again (the file being edited)",
     "file.menuTitle": "Configuration file",
     "file.whyShort.big": "over {max}", "file.whyShort.unknown": "size unknown",
     "file.why.big": "Over {max}: too big to open in the editor. Download it from Export → Other config files.",
@@ -830,7 +831,7 @@ export const I18N = {
     "file.fellBack.unknown": "The device does not report the size of {file}: run.xml was loaded instead.",
     "file.fellBack.gone": "The device no longer has {file}: run.xml was loaded instead.",
     "file.fellBack.failed": "{file} could not be read: run.xml was loaded instead.",
-    "file.ovNote": "The Overview describes {file}, the file open in the editor (switch beside load running).",
+    "file.ovNote": "The Overview describes {file}, the file open in the editor (switch with the ▾ of load running).",
     "mod.fileNote": "The editor has {file} open: the modules below are read from it and applied to it.",
     "mod.fileUnsupported": "The editor has {file} open, and this device's web service applies modules to run.xml alone (pywww 1.50.41 / 1.48.46 and later take other files): switch to run.xml to use them.",
     "file.clash": "{id} is also defined in another configuration file on the device -- give it an id of its own in {file}",
@@ -2115,7 +2116,8 @@ export const I18N = {
     "btn.loadRunning": "載入裝置設定", "btn.loading": "載入中…",
     "btn.loadFailed": "載入失敗",
     "btn.login": "登入", "btn.logout": "登出",
-    "file.pickTip": "目前編輯的裝置設定檔;可切換到裝置上的其他設定檔(run1.xml 等)",
+    "file.pickTip": "切換到裝置上的其他設定檔(run.xml、run1.xml 等)",
+    "file.loadTip": "從裝置重新讀取 {file}(目前編輯的檔案)",
     "file.menuTitle": "設定檔",
     "file.whyShort.big": "超過 {max}", "file.whyShort.unknown": "大小不明",
     "file.why.big": "超過 {max},檔案太大,無法在編輯器開啟。請到 匯出 → 其他設定檔 下載。",
@@ -2127,7 +2129,7 @@ export const I18N = {
     "file.fellBack.unknown": "裝置沒有回報 {file} 的大小,已改為載入 run.xml。",
     "file.fellBack.gone": "裝置上已沒有 {file},已改為載入 run.xml。",
     "file.fellBack.failed": "{file} 讀取失敗,已改為載入 run.xml。",
-    "file.ovNote": "首頁顯示的是 {file}(編輯器目前開啟的檔案,可在 載入裝置設定 旁切換)。",
+    "file.ovNote": "首頁顯示的是 {file}(編輯器目前開啟的檔案,可用 載入裝置設定 的 ▾ 切換)。",
     "mod.fileNote": "編輯器目前開啟的是 {file}:下方的模組讀取自這個檔案,也套用到這個檔案。",
     "mod.fileUnsupported": "編輯器目前開啟的是 {file},但這台裝置的網頁服務只能把模組套用到 run.xml(pywww 1.50.41 / 1.48.46 起才支援其他檔案):請切換到 run.xml 再使用模組。",
     "file.clash": "{id} 也定義在裝置的其他設定檔中,請在 {file} 改用其他編號",

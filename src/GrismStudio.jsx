@@ -1119,27 +1119,35 @@ export default function GrismStudio() {
         </nav>
         <div className="tabs-spacer" />
         {docWorkspace && <>
-          {login.who && (
-            <button className={"load-btn " + load.state + (docSource === "running" ? " src-active" : "")} onClick={loadRunning} disabled={load.state === "loading"}
-              title={baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyModTip").replace("{m}", modDirtyNames(t)) : t("sync.syncedTip")) : t("btn.loadRunningTip")}>
-              {load.state === "loading" ? t("btn.loading") : load.state === "error" ? t("btn.loadFailed") : t("btn.loadRunning")}
-              {/* sync state belongs to the loaded config, so it rides on this button */}
-              {baseline !== null && (
-                <span className={"load-sync " + (syncDirty ? "dirty" : "synced")}>
-                  <span className="load-sync-dot" aria-hidden="true" />
-                  {syncDirty ? t("sync.dirty") : t("sync.synced")}
-                </span>
-              )}
-            </button>
-          )}
-          {/* which of the device's files the document is, and the others to
-              switch to: run.xml, run1..run15.xml up to the size limit */}
+          {/* One control (2.369.0; the user: 如果只有一個run.xml就不用顯示出來,
+              then 想辦法跟載入裝置設定按鈕整合成同一個): 載入裝置設定 reloads the
+              file the document is, which it names when that is not run.xml,
+              and a ▾ joined to it lists the device's run*.xml to switch to --
+              only while there is something to switch to or back from. Every
+              load reads the list, and so does the Export tab's other-files
+              strip when it adds, uploads or deletes one. */}
           {login.who && (
             <RunFilePicker file={docFile} choices={runFiles} open={fileMenu} t={t}
-              busy={load.state === "loading"}
+              split={!onMainFile || (runFiles?.length ?? 0) > 1}
+              state={load.state} busy={load.state === "loading"}
               onOpen={() => { setFileMenu(true); fetchRunFiles(); }}
               onClose={() => setFileMenu(false)}
-              onPick={(name) => { setFileMenu(false); if (name !== docFile) loadRunning(name); }} />
+              onPick={(name) => { setFileMenu(false); if (name !== docFile) loadRunning(name); }}>
+              <button className={"load-btn " + load.state + (docSource === "running" ? " src-active" : "")}
+                onClick={() => { setFileMenu(false); loadRunning(); }} disabled={load.state === "loading"}
+                title={(onMainFile ? "" : t("file.loadTip").replace("{file}", docFile) + "\n")
+                  + (baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyModTip").replace("{m}", modDirtyNames(t)) : t("sync.syncedTip")) : t("btn.loadRunningTip"))}>
+                {load.state === "loading" ? t("btn.loading") : load.state === "error" ? t("btn.loadFailed") : t("btn.loadRunning")}
+                {!onMainFile && <span className="load-file">{docFile}</span>}
+                {/* sync state belongs to the loaded config, so it rides on this button */}
+                {baseline !== null && (
+                  <span className={"load-sync " + (syncDirty ? "dirty" : "synced")}>
+                    <span className="load-sync-dot" aria-hidden="true" />
+                    {syncDirty ? t("sync.dirty") : t("sync.synced")}
+                  </span>
+                )}
+              </button>
+            </RunFilePicker>
           )}
         </>}
         {/* Which document is open. A template is usually picked from the
@@ -1510,6 +1518,7 @@ export default function GrismStudio() {
         )}
         {tab === "export" && (
           <ExportTab runXml={runXml} baseline={baseline} problems={allProblems} warnings={allWarnings} docSource={docSource} docFile={docFile} loggedIn={!!login.who} lang={lang} t={t}
+            onRunFilesChanged={fetchRunFiles}
             onApplied={() => { setBaseline(runXml); setBaselineDoc(doc); }}
             onApplyXml={applyXmlToDoc}
             onGoto={gotoScope} />
@@ -1520,11 +1529,12 @@ export default function GrismStudio() {
   );
 }
 
-/* The file the document is, and the device's other run*.xml to switch to
-   (Studio 2.368.0). A file over the size limit, or whose size the device does
-   not report, is listed greyed with the reason; the Export tab's other files
-   is where such a list is downloaded. */
-function RunFilePicker({ file, choices, open, busy, t, onOpen, onClose, onPick }) {
+/* 載入裝置設定 (the children) with the device's run*.xml to switch to on a ▾
+   joined to it (Studio 2.368.0 a button of its own, 2.369.0 one control). A
+   file over the size limit, or whose size the device does not report, is
+   listed greyed with the reason; the Export tab's other files is where such a
+   list is downloaded. No ▾ (split false) is the button alone. */
+function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, onOpen, onClose, onPick, children }) {
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -1534,34 +1544,37 @@ function RunFilePicker({ file, choices, open, busy, t, onOpen, onClose, onPick }
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
   }, [open, onClose]);
+  // the ▾ goes when there is nothing left to switch to: its menu with it
+  useEffect(() => { if (!split && open) onClose(); }, [split, open, onClose]);
   const max = formatFileSize(EXTRA_RUN_FILE_EDIT_LIMIT);
   const list = choices ?? [{ name: MAIN_RUN_FILE, size: null, why: "" }];
   return (
-    <span className="file-pick" ref={ref}>
-      <button className={"file-pick-btn" + (isMainRunFile(file) ? "" : " other")} disabled={busy}
-        onClick={() => (open ? onClose() : onOpen())} title={t("file.pickTip")}
-        aria-haspopup="listbox" aria-expanded={open}>
-        <span className="mono">{file}</span><span className="file-pick-caret" aria-hidden="true">▾</span>
-      </button>
-      {open && (
-        <div className="file-pick-menu" role="listbox">
-          <div className="file-pick-head">{t("file.menuTitle")}</div>
+    <span className={"run-pick" + (split ? " split" : "")} ref={ref}>
+      {children}
+      {split && (
+        <button className={"run-pick-caret " + state + (isMainRunFile(file) ? "" : " other") + (open ? " open" : "")} disabled={busy}
+          onClick={() => (open ? onClose() : onOpen())} title={t("file.pickTip")}
+          aria-label={t("file.pickTip")} aria-haspopup="listbox" aria-expanded={open}>▾</button>
+      )}
+      {split && open && (
+        <div className="run-pick-menu" role="listbox">
+          <div className="run-pick-head">{t("file.menuTitle")}</div>
           {list.map((c) => {
             const off = !!c.why, cur = c.name === file;
             return (
               <button key={c.name} role="option" aria-selected={cur} aria-disabled={off}
-                className={"file-pick-item" + (cur ? " cur" : "") + (off ? " off" : "")}
+                className={"run-pick-item" + (cur ? " cur" : "") + (off ? " off" : "")}
                 onClick={() => { if (!off) onPick(c.name); }}
                 title={off ? t("file.why." + c.why).replace("{max}", max) : undefined}>
-                <span className="file-pick-check" aria-hidden="true">{cur ? "✓" : ""}</span>
-                <span className="mono file-pick-name">{c.name}</span>
-                <span className="file-pick-size">{c.size !== null ? formatFileSize(c.size) : ""}</span>
-                {off && <span className="file-pick-why">{t("file.whyShort." + c.why).replace("{max}", max)}</span>}
+                <span className="run-pick-check" aria-hidden="true">{cur ? "✓" : ""}</span>
+                <span className="mono run-pick-name">{c.name}</span>
+                <span className="run-pick-size">{c.size !== null ? formatFileSize(c.size) : ""}</span>
+                {off && <span className="run-pick-why">{t("file.whyShort." + c.why).replace("{max}", max)}</span>}
               </button>);
           })}
-          {choices === null && <div className="file-pick-note">{t("file.listing")}</div>}
-          {choices !== null && list.length === 1 && <div className="file-pick-note">{t("file.none")}</div>}
-          <div className="file-pick-note">{t("file.note").replace("{max}", max)}</div>
+          {choices === null && <div className="run-pick-note">{t("file.listing")}</div>}
+          {choices !== null && list.length === 1 && <div className="run-pick-note">{t("file.none")}</div>}
+          <div className="run-pick-note">{t("file.note").replace("{max}", max)}</div>
         </div>
       )}
     </span>
@@ -11235,7 +11248,7 @@ function SavedConfigs({ runXml, onLoadXml, lang, open, onClose, t, inline = fals
    submitxml. Past the size limit the core sets, a file is download-only:
    these reach tens of megabytes and would wedge a textarea.
    ============================================================ */
-function OtherConfigFiles({ t }) {
+function OtherConfigFiles({ t, onList }) {
   const tr = t || ((k) => k);
   const [open, setOpen] = useState(false);   // the strip is visible; the list unfolds on demand
   const [files, setFiles] = useState(null);      // null until first load
@@ -11254,6 +11267,10 @@ function OtherConfigFiles({ t }) {
 
   useEffect(() => { if (open) loadRunSchema().then(setSchema); }, [open]);
   useEffect(() => () => upXhr.current?.abort(), []);
+  /* the file picker beside 載入裝置設定 shows only while the device has more
+     than run.xml: a file added, uploaded or deleted here re-reads its list */
+  const listKey = files ? files.map((f) => f.name).join(",") : null;
+  useEffect(() => { if (listKey !== null) onList?.(); }, [listKey, onList]);
   /* A passing word ("saved", "deleted", "uploaded") that clears itself after
      a while -- unless something newer has taken its place by then, which a
      plain timer would wipe as well. */
@@ -13342,7 +13359,7 @@ function VersionHistory({ files, file = MAIN_RUN_FILE, onLoad, onDelete, busy, l
   );
 }
 
-function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, onApplyXml, onApplied, docSource, docFile = MAIN_RUN_FILE, loggedIn, lang, t }) {
+function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, onApplyXml, onApplied, onRunFilesChanged, docSource, docFile = MAIN_RUN_FILE, loggedIn, lang, t }) {
   const tr = t || ((k) => k);
   const [copied, setCopied] = useState(false);
   const [submit, setSubmit] = useState({ state: "idle", msg: "" }); // idle | sending | ok | error
@@ -13678,7 +13695,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
           <VersionHistory files={history} file={docFile} onLoad={loadVersion} onDelete={deleteVersion} busy={histBusy} lang={lang} tr={tr} />
         </>}
       </aside>
-      {loggedIn && <OtherConfigFiles t={t} />}
+      {loggedIn && <OtherConfigFiles t={t} onList={onRunFilesChanged} />}
     </div>
   );
 }
