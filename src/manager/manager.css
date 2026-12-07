@@ -12,7 +12,6 @@
 .mgr-navgroup-h:hover{color:var(--txt);}
 .mgr-navgroup.folded.has-on .mgr-navgroup-h{color:var(--accent);}
 .mgr-navgroup-caret{font-size:10px; width:9px; display:inline-block;}
-.mgr-navgroup-icon{display:block; flex:none;}
 /* 設定's own pages: general, plugins, firmware, backups, accounts */
 .mgr-subnav{display:flex; gap:4px; flex-wrap:wrap; margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line);}
 .mgr-subnav button{background:transparent; border:1px solid var(--line); color:var(--txt-dim); font-family:inherit; font-size:12.5px;

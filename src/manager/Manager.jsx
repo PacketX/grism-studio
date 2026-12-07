@@ -110,8 +110,8 @@ export default function Manager() {
                 {pluginTabs.length > 0 && (
                   <div className={"mgr-navgroup" + (pxOpen ? "" : " folded") + (pxOn ? " has-on" : "")} role="group" aria-label={t("tab.plugins")}>
                     <button type="button" className="mgr-navgroup-h" aria-expanded={pxOpen} onClick={() => setPxOpen((x) => !x)}
-                      aria-label={t("tab.plugins")} title={t("tab.plugins") + " · " + t(pxOpen ? "nav.foldPlugins" : "nav.openPlugins")}>
-                      <span className="mgr-navgroup-caret">{pxOpen ? "▾" : "▸"}</span><PluginIcon /></button>
+                      title={t(pxOpen ? "nav.foldPlugins" : "nav.openPlugins")}>
+                      <span className="mgr-navgroup-caret">{pxOpen ? "▾" : "▸"}</span>{t("tab.plugins")}</button>
                     {pxOpen && pluginTabs.map(navBtn)}
                   </div>
                 )}
@@ -145,16 +145,6 @@ export default function Manager() {
           </>
         )}
     </div>
-  );
-}
-
-/* the plugins' group in the bar is marked by this, not by a word (the user, 2026-12-07: 上面列表的外掛文字改成圖示) */
-function PluginIcon() {
-  return (
-    <svg className="mgr-navgroup-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none"
-      stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
-      <path d="M4 8h4V6.5a2.5 2.5 0 0 1 5 0V8h4v4h1.5a2.5 2.5 0 0 1 0 5H17v4H4v-4h1.5a2.5 2.5 0 0 0 0-5H4z" />
-    </svg>
   );
 }
 
