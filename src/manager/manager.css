@@ -280,8 +280,12 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-files-table td{vertical-align:middle;}
 .mgr-files-pick{width:28px;}
 .mgr-files-name{word-break:break-all;}
-.mgr-files-dir{font-weight:600; text-align:left;}
-.mgr-files-ico{display:inline-block; width:22px;}
+.mgr-files-dir{font-weight:600; text-align:left; display:inline-flex; align-items:center; gap:7px;}
+.mgr-files-fname{display:inline-flex; align-items:center; gap:7px;}
+.mgr-files-ico{flex:none; color:var(--txt-dim);}
+.mgr-files-ico.dir{color:var(--accent);}
+.mgr-files-asklist li{display:flex; align-items:center; gap:6px;}
+.mgr-files .mgr-danger:disabled{opacity:.4; cursor:default;}
 .mgr-files-size, .mgr-files-time{white-space:nowrap;}
 .mgr-files-act{white-space:nowrap; text-align:right;}
 .mgr-files-act > * + *{margin-left:6px;}

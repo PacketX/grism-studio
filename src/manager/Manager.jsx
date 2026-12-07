@@ -2081,6 +2081,19 @@ function HostView({ t, call, me }) {
    /srv/grism-capture這個目錄做 檢視 下載 刪除)). Listing is the view level's, downloading and
    deleting the operator's, as on a node's own storage pages. */
 const FILES_REFRESH_MS = 15000;
+const FILE_ICON_PATHS = {
+  dir: "M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z",
+  file: "M6 3h8l4 4v14H6z M14 3v4h4",
+  link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1 M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
+};
+function FileIcon({ kind }) {
+  return (
+    <svg className={"mgr-files-ico " + kind} width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+      stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+      <path d={FILE_ICON_PATHS[kind] || FILE_ICON_PATHS.file} />
+    </svg>
+  );
+}
 function FilesView({ t, call, me }) {
   const [path, setPath] = useState(() => readPrefs().filesPath || "");
   const [d, setD] = useState(null);
@@ -2222,8 +2235,8 @@ function FilesView({ t, call, me }) {
                   <td className="mgr-files-name">
                     {e.kind === "dir"
                       ? <button type="button" className="mgr-link mgr-files-dir" onClick={() => setPath(join(e.name))}>
-                          <span className="mgr-files-ico" aria-hidden="true">📁</span>{e.name}</button>
-                      : <span className="mono"><span className="mgr-files-ico" aria-hidden="true">{e.kind === "link" ? "↪" : "📄"}</span>{e.name}</span>}
+                          <FileIcon kind="dir" />{e.name}</button>
+                      : <span className="mono mgr-files-fname"><FileIcon kind={e.kind === "link" ? "link" : "file"} />{e.name}</span>}
                     {e.protected && <span className="mgr-tag" title={t("fm.protectedHint")}>{t("fm.protected")}</span>}
                     {e.recent && <span className="mgr-tag warn" title={t("fm.recentHint")}>{t("fm.recent")}</span>}
                     {e.kind === "link" && <span className="mgr-tag">{t("fm.link")}</span>}
@@ -2247,7 +2260,7 @@ function FilesView({ t, call, me }) {
         <Modal title={t("fm.askTitle").replace("{n}", ask.length)} onClose={() => setAsk(null)} warn>
           <p>{t("fm.askBody").replace("{where}", d.root + (path ? "/" + path : ""))}</p>
           <ul className="mgr-files-asklist">
-            {ask.slice(0, 12).map((e) => <li key={e.name} className="mono">{e.kind === "dir" ? "📁 " : ""}{e.name}
+            {ask.slice(0, 12).map((e) => <li key={e.name} className="mono"><FileIcon kind={e.kind === "dir" ? "dir" : e.kind === "link" ? "link" : "file"} />{e.name}
               <span className="mgr-dim"> {e.kind === "dir" ? t("fm.askDir").replace("{n}", e.items ?? "?") : e.kind === "file" ? fmtBytes(e.size) : ""}</span></li>)}
             {ask.length > 12 && <li className="mgr-dim">{t("fm.askMore").replace("{n}", ask.length - 12)}</li>}
           </ul>
