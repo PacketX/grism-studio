@@ -1620,7 +1620,7 @@ export default function GrismStudio() {
             </span>
           </div>
           {chainView === "rules" ? (
-            <ChainRules key={docFile} doc={doc} setDoc={setDoc} ctx={aclCtx} tr={t} lang={lang} file={docFile}
+            <ChainRules key={docFile} doc={doc} setDoc={setDoc} ctx={aclCtx} tr={t} lang={lang}
               canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} />
           ) : (
           <ChainTab doc={doc} definedIds={definedIds} outputIds={outputIds}

@@ -669,7 +669,7 @@ const checkTables = (form) => ({ tables: (form.tables || []).map((t) => {
   catch { return { unreachable: [], steps: 0, tooBig: true }; }
 }) });
 
-export function ChainRules({ doc, setDoc, ctx = {}, tr, lang, canOperate, file }) {
+export function ChainRules({ doc, setDoc, ctx = {}, tr, lang, canOperate }) {
   const [err, setErr] = useState("");
   const form = useMemo(() => ({ name: "", tables: (doc.chains || []).map(tableOf) }), [doc.chains]);
   const setForm = useCallback((fn) => {
@@ -696,7 +696,8 @@ export function ChainRules({ doc, setDoc, ctx = {}, tr, lang, canOperate, file }
   const c2 = useMemo(() => ({ ...ctx, check: checkTables }), [ctx]);
   return (
     <div className="chain-rules">
-      <p className="set-hint dim chain-rules-lead">{tr("ch.rulesLead").replace("{file}", file || "run.xml")}</p>
+      {/* no file name here (the user: 規則表不需要把run.xml 寫出來): the load button names a list file */}
+      <p className="set-hint dim chain-rules-lead">{tr("ch.rulesLead")}</p>
       {err && <p className="set-hint err">{err}</p>}
       {missing.length > 0 && <p className="set-hint warn">{tr("mod.missing")}:{missing.join(";")}</p>}
       <AclEditor form={form} setForm={setForm} ctx={c2} tr={tr} lang={lang} canOperate={canOperate} inst={null} module={{ type: "acl" }} />
