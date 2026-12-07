@@ -495,7 +495,8 @@ export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false,
     setListState("loading");
     try {
       const [cat, inst] = await Promise.all([getJson("/grism/task/get_modules"), getJson("/grism/task/get_module_instances?filename=" + encodeURIComponent(file))]);
-      setCatalogue(cat.modules || []);
+      // the ACL is the chains tab's rules view since 2.375.0: no module card, no instance tab
+      setCatalogue((cat.modules || []).filter((m) => m.type !== "acl"));
       const unsupported = file !== "run.xml" && inst.filename !== file;
       setFileUnsupported(unsupported);
       setInstances(unsupported ? [] : inst.instances || []);

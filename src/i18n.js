@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.374.1";
+export const STUDIO_VERSION = "2.375.0";
 
 export const I18N = {
   en: {
@@ -524,6 +524,10 @@ export const I18N = {
     "acl.notePh": "optional", "acl.noteTip": "Written as the alt of the row's last filter step; shown on the chain and in the Overview's rules table",
     "acl.dead": "Never reached: the rows above already decide every packet it could match; the device does not get it",
     "acl.checking": "Checking with the device…", "acl.problems": "The device would refuse this:", "acl.warnings": "Notes:", "acl.steps": "{n} chain steps",
+    "ch.viewLabel": "How the chains are shown", "ch.viewGraph": "Picture", "ch.viewRules": "Rules table",
+    "ch.rulesLead": "Each chain of {file} as a table: top to bottom, the first row that matches decides; click a row to edit it. A change is a change to the document: undo it with the bar's ↶, send it from Export.",
+    "acl.derivedTable": "This chain was changed in its picture or by hand since its table was last edited here: the table is read from the chain as it is now.",
+    "acl.tooBig": "These rows would make more than 4000 chain steps: rows with several condition groups that share nothing with the rows around them repeat under every branch -- fewer groups per row, or the groups in the same order.",
     "acl.empty": "No table: nothing from any port is forwarded. Add an ingress table to start.",
     "mod.acl.help": "Top to bottom, the first row that matches decides; a row's condition groups must all hold. Click a filter chip to edit the filter here, or make a new one beside a rule; hover a chip and press \"not\" to negate it. Outputs are edited on the Outputs tab.",
     "acl.editFilterTip": "Edit this filter here", "acl.newFilter": "New filter…", "acl.newFilterTip": "Make a new filter and add it to this group",
@@ -1835,6 +1839,10 @@ export const I18N = {
     "acl.notePh": "選填", "acl.noteTip": "寫成這列最後一個篩選步驟的 alt;鏈結圖與首頁規則表都會顯示",
     "acl.dead": "永遠不會到達:上面的列已經決定了它能命中的所有封包;不會寫進裝置",
     "acl.checking": "向裝置檢查中…", "acl.problems": "裝置會拒絕:", "acl.warnings": "提醒:", "acl.steps": "{n} 個鏈結步驟",
+    "ch.viewLabel": "鏈結的呈現方式", "ch.viewGraph": "鏈結圖", "ch.viewRules": "規則表",
+    "ch.rulesLead": "{file} 的每條鏈結一張表:由上往下,第一列命中生效;點一列即可編輯。修改就是文件的修改:可用上方 ↶ 復原,到「匯出」送出。",
+    "acl.derivedTable": "這條鏈結在上次用表格編輯後,在鏈結圖或檔案中被改過:表格依目前的鏈結重新列出。",
+    "acl.tooBig": "這些列會產生超過 4000 個鏈結步驟:有多組條件、又和前後列沒有共同條件的列,會在每個分支下重複出現——請減少每列的條件組數,或讓各列的條件組順序一致。",
     "acl.empty": "沒有任何表格:每個埠進來的封包都不轉送。按「新增入口表格」開始。",
     "mod.acl.help": "由上往下,第一列命中生效;一列的條件群組都要成立。點篩選器 chip 可在這裡直接編輯,也可以在規則旁新增篩選器;滑到 chip 上按「非」可反向。輸出在輸出分頁編輯。",
     "acl.editFilterTip": "在這裡編輯這個篩選器", "acl.newFilter": "新篩選器…", "acl.newFilterTip": "新增一個篩選器並加進這組條件",

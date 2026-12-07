@@ -896,6 +896,205 @@ export function aclNameTables(text, tables, lang) {
     : s.replace(/\btable (\d+) \((.+?)\)/g, (_, n, p) => lab(+n, p)).replace(/\btable (\d+) ingress\b/g, (_, n) => lab(+n)).replace(/\btable (\d+)\b/g, (_, n) => lab(+n));
 }
 
+/* ===================== a chain as a rule table (2.375.0) =====================
+   The ACL module is no more a module: the chains tab shows every chain of the
+   open file either as its picture or as its rules table (the user, 2026-12-07:
+   ACL模組 這樣切換設計在這個環境下會有點怪; 在切換run.xml <-> run1.xml 會出現ACL不見的狀況;
+   會建議在鏈結裡面切換ACL嗎? -> 好). One table per chain, in the document's
+   order; an edit compiles the table back into that chain's tree, in the
+   document, undoable and submitted from Export like any other edit.
+
+   aclRowsOfTree() lists a tree's rows (match side first, as docRules reads
+   it) and aclCompile() builds a tree from rows -- pywww's _acl_rows() and
+   _acl_compile() (modules.py), ported: the first row's first step is the
+   node, under its match side every row goes on with that step satisfied, under
+   its notmatch side every row that needs it is out, a row with no step left is
+   the leaf and the rows after it on that path are not reached. The two are
+   inverses on the trees the Studio holds, but rows of several condition groups
+   come back expanded (a row per path), a dead row does not come back at all,
+   and a note on a row that forwards nothing has no element to sit on -- so a
+   table edited here that the tree alone would not give back is kept as typed,
+   in a comment above its chain: <!-- grism-acl {"rules": [...], "sig": "..."} -->,
+   written only when it differs from what the tree gives, and set aside as
+   soon as the chain's tree no longer has the signature it was written with
+   (edited in the picture, or by hand): the chains are the truth. */
+export const ACL_MAX_NODES = 4000;
+const ACL_MARK_RE = /^\s*grism-acl\s+(\{[\s\S]*\})\s*$/;
+const ACL_OLD_MARK_RE = /^\s*grism-module\s+acl#\d+\b/;
+const aclNote = (v) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); return RULE_NOTE_GENERIC.has(t.toLowerCase()) ? "" : t; };
+// what may stand inside an XML comment or attribute here
+const aclSafe = (v) => String(v ?? "").replace(/--+/g, "—").replace(/\s+/g, " ").trim();
+const aclStep = (g) => ({ fids: aclJoin(aclTokens(g.fids)), op: aclStr(g.op).toLowerCase() === "and" ? "and" : "or", alt: aclStr(g.alt) });
+const outMulti = (ports) => String(ports ?? "").split(",").filter((p) => p.trim()).length > 1;
+function aclOutAttrs(n) {
+  const a = {};
+  if (n.mode === "loadBalance" && outMulti(n.ports)) { a.type = "loadBalance"; a.lbtype = n.lb || "5thash"; }
+  if (n.vlantype) { a.vlantype = String(n.vlantype); if (n.vlanid != null && n.vlanid !== "") a.vlanid = String(n.vlanid); }
+  return a;
+}
+
+/* a tree's rows: [{conds: [{fids, op, alt}], out, attrs, note}], the last the default */
+export function aclRowsOfTree(tree) {
+  const rows = [];
+  const walk = (n, steps) => {
+    if (!n || (n.t !== "out" && n.t !== "branch")) { rows.push({ conds: steps, out: "", attrs: {}, note: "" }); return; }
+    if (n.t === "out") { rows.push({ conds: steps, out: aclStr(n.ports), attrs: aclOutAttrs(n), note: steps.length ? "" : aclNote(n.note) }); return; }
+    const step = { fids: aclJoin(aclTokens(n.fids)), op: n.fidOp === "and" ? "and" : "or", alt: aclNote(n.fidAlt) || aclNote(n.fidNote) };
+    walk(n.match, [...steps, step]);
+    walk(n.notmatch, steps);
+  };
+  walk(tree, []);
+  return rows;
+}
+
+/* rows -> {tree, unreachable: [row index], steps}; a group naming no filter is
+   no condition (aclParams). Throws "acl.tooBig" past ACL_MAX_NODES steps. */
+export function aclCompile(rules) {
+  const emitted = new Set();
+  let count = 0;
+  const same = (a, b) => a.fids === b.fids && a.op === b.op;
+  const build = (rows, bare) => {
+    if (!rows.length) return mkUnset();
+    const [i, steps, r] = rows[0];
+    if (!steps.length) {
+      emitted.add(i);
+      if (!aclStr(r.out)) return mkUnset();
+      const n = { id: nid(), t: "out", ports: aclStr(r.out), mode: r.attrs?.type === "loadBalance" ? "loadBalance" : "duplicate", lb: r.attrs?.lbtype || "5thash" };
+      if (r.attrs?.vlantype) { n.vlantype = r.attrs.vlantype; if (r.attrs.vlanid != null && r.attrs.vlanid !== "") n.vlanid = r.attrs.vlanid; }
+      // a note is written before a bare <out> only: beside a <fid> it would read back as the step's
+      const note = bare && !r.conds.length ? aclSafe(r.note) : "";
+      if (note) { n.note = note; n._cBefore = [` ${note} `]; }
+      return n;
+    }
+    const st = steps[0];
+    if (++count > ACL_MAX_NODES) throw new Error("acl.tooBig");
+    const matchRows = rows.map(([j, ss, rr]) => [j, ss.filter((x) => !same(x, st)), rr]);
+    const notRows = rows.slice(1).filter(([, ss]) => !ss.some((x) => same(x, st)));
+    const alt = rows.flatMap(([, ss]) => ss).find((x) => same(x, st) && x.alt)?.alt || "";
+    const match = build(matchRows, false), notmatch = build(notRows, true);
+    // a step that sends nothing either way does nothing: no step (the chain check would refuse it)
+    if (isUnset(match) && isUnset(notmatch)) return mkUnset();
+    return { id: nid(), t: "branch", fids: st.fids, fidOp: st.op, fidAlt: aclSafe(alt), match, notmatch };
+  };
+  const norm = (aclParams({ tables: [{ rules }] }).tables[0].rules || []).map((r) => ({ ...r, conds: r.conds.map(aclStep) }));
+  const tree = build(norm.map((r, i) => [i, r.conds, r]), true);
+  return { tree, unreachable: norm.map((_, i) => i).filter((i) => !emitted.has(i)), steps: count };
+}
+
+/* what matters of a tree, hashed: a kept table belongs to the tree it was written with */
+export function aclTreeSig(tree) {
+  const s = (n) => !n || (n.t !== "out" && n.t !== "branch") ? "-"
+    : n.t === "out" ? `o(${aclStr(n.ports)}|${JSON.stringify(aclOutAttrs(n))})`
+    : `b(${aclJoin(aclTokens(n.fids))}|${n.fidOp === "and" ? "and" : "or"}|${aclNote(n.fidAlt) || aclNote(n.fidNote)}|${s(n.match)}|${s(n.notmatch)})`;
+  const text = s(tree);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0") + text.length.toString(36);
+}
+// rows as they compare: empty groups out (their note carried), attributes in order, a note only where it shows
+const aclCanon = (rules) => JSON.stringify((aclParams({ tables: [{ rules: rules || [] }] }).tables[0].rules || []).map((r) => ({
+  c: r.conds.map(aclStep).map((g) => [g.fids, g.op, aclNote(g.alt)]), o: aclStr(r.out),
+  a: Object.keys(r.attrs || {}).sort().map((k) => [k, String(r.attrs[k])]).filter(([k]) => (k !== "type" && k !== "lbtype") || outMulti(r.out)),
+  n: r.conds.length ? "" : aclNote(r.note) })));
+
+/* a chain's table: its kept rules while they still belong to its tree, else the tree's rows */
+const aclName = (c) => aclStr(c?._comment);
+export function aclTableOfChain(c) {
+  const sig = aclTreeSig(c.tree);
+  const kept = c.acl && c.acl.sig === sig && Array.isArray(c.acl.rules) && c.acl.rules.length ? c.acl.rules : null;
+  const rules = kept ? c.acl.rules : aclRowsOfTree(c.tree);
+  if (!rules.length || rules[rules.length - 1].conds.length) rules.push(aclDefaultRow());
+  const in_attrs = c.inVlan?.vlantype ? { vlantype: c.inVlan.vlantype, ...(c.inVlan.vlanid != null && c.inVlan.vlanid !== "" ? { vlanid: String(c.inVlan.vlanid) } : {}) } : {};
+  return { name: aclName(c), in: aclStr(c.ports), in_attrs, attrs: {}, rules, _cid: c.cid, _derived: !!c.acl && !kept };
+}
+
+/* a table into its chain: the tree compiled from the rows, the ingress, the
+   name as the comment above it; what the table does not speak of -- the
+   chain's other comments -- kept from the chain it was. */
+export function aclChainOfTable(t, prev = null) {
+  const { tree, unreachable, steps } = aclCompile(t.rules);
+  const c = { ...(prev ?? {}), cid: prev?.cid ?? nid(), ports: aclStr(t.in), tree };
+  delete c.inVlan;
+  if (t.in_attrs?.vlantype) c.inVlan = { vlantype: t.in_attrs.vlantype, ...(t.in_attrs.vlanid != null && t.in_attrs.vlanid !== "" ? { vlanid: t.in_attrs.vlanid } : {}) };
+  const name = aclSafe(t.name);
+  if (aclName(prev) !== name) { if (name) c._comment = ` ${name} `; else delete c._comment; }
+  if (!isUnset(tree)) delete c._cTail;
+  c.acl = { rules: t.rules, sig: aclTreeSig(tree) };
+  return { chain: c, unreachable, steps };
+}
+
+/* the comment that keeps a chain's table as typed, or null when the tree gives it back by itself */
+export function aclMarkOf(c) {
+  if (!c?.acl || !Array.isArray(c.acl.rules) || c.acl.sig !== aclTreeSig(c.tree)) return null;
+  const typed = aclParams({ tables: [{ rules: c.acl.rules }] }).tables[0].rules;
+  if (aclCanon(typed) === aclCanon(aclRowsOfTree(c.tree))) return null;
+  const rules = typed.map((r) => ({ conds: r.conds.map((g) => ({ fids: aclJoin(aclTokens(g.fids)), op: g.op === "and" ? "and" : "or", alt: aclSafe(g.alt) })),
+    out: aclStr(r.out), attrs: r.attrs || {}, note: aclSafe(r.note) }));
+  // "--" cannot stand in a comment: the JSON escapes it
+  return ` grism-acl ${JSON.stringify({ rules, sig: c.acl.sig }).replace(/--/g, "-\\u002d")} `;
+}
+
+/* After a parse: a chain's kept table out of its comments into `acl`, and the
+   ACL module's markers (<!-- grism-module acl#N ... -->, pywww 1.50.36-1.50.43)
+   gone -- the head one's tables kept as the chains' typed tables where they
+   still compile to the chains' trees, their names as the chains' names. The
+   next submit of the file takes the markers out on the device too. */
+export function liftAclMarks(doc) {
+  const oldTables = [];
+  const isOld = (c) => ACL_OLD_MARK_RE.test(String(c ?? ""));
+  const takeOld = (c) => {
+    const m = /^\s*grism-module\s+acl#\d+\s+(\{[\s\S]*\})\s*$/.exec(String(c ?? ""));
+    if (m) { try { (JSON.parse(m[1])?.params?.tables || []).forEach((t) => oldTables.push(t)); } catch { /* a marker that will not read */ } }
+  };
+  const strip = (item) => {
+    if (!item) return false;
+    let had = false;
+    if (Array.isArray(item._comments)) {
+      const keep = item._comments.filter((c) => { if (isOld(c)) { takeOld(c); had = true; return false; } return true; });
+      if (keep.length) item._comments = keep; else delete item._comments;
+    }
+    if (item._comment != null && isOld(item._comment)) {
+      takeOld(item._comment); had = true;
+      if (item._comments?.length) item._comment = item._comments.pop(); else delete item._comment;
+      if (item._comments && !item._comments.length) delete item._comments;
+    }
+    return had;
+  };
+  ["filters", "inputs", "outputs", "actions"].forEach((k) => (doc[k] || []).forEach(strip));
+  if (Array.isArray(doc._trailing)) {
+    doc._trailing = doc._trailing.filter((c) => { if (isOld(c)) { takeOld(c); return false; } return true; });
+    if (!doc._trailing.length) delete doc._trailing;
+  }
+  const fromOld = [];
+  (doc.chains || []).forEach((c) => {
+    if (strip(c)) fromOld.push(c);
+    // the new kept table: the comment line that reads grism-acl {...}
+    const lines = [...(c._comments || []), ...(c._comment != null ? [c._comment] : [])];
+    const at = lines.findIndex((l) => ACL_MARK_RE.test(String(l)));
+    if (at < 0) return;
+    try {
+      const j = JSON.parse(ACL_MARK_RE.exec(String(lines[at]))[1]);
+      if (Array.isArray(j?.rules) && j.sig) c.acl = { rules: aclFormFromParams({ tables: [{ rules: j.rules }] }).tables[0].rules, sig: String(j.sig) };
+    } catch { /* not ours to read: dropped all the same */ }
+    lines.splice(at, 1);
+    delete c._comments; delete c._comment;
+    if (lines.length) { c._comment = lines.pop(); if (lines.length) c._comments = lines; }
+  });
+  // the module's tables onto its chains, by what they compile to
+  if (fromOld.length && oldTables.length) {
+    const typed = aclFormFromParams({ tables: oldTables }).tables;
+    const bySig = new Map();
+    typed.forEach((t) => { try { const sg = aclTreeSig(aclCompile(t.rules).tree); if (!bySig.has(sg)) bySig.set(sg, t); } catch { /* too big: left to the tree */ } });
+    fromOld.forEach((c) => {
+      const t = bySig.get(aclTreeSig(c.tree));
+      if (!t) return;
+      if (!c.acl) c.acl = { rules: t.rules, sig: aclTreeSig(c.tree) };
+      if (t.name && c._comment == null) c._comment = ` ${aclSafe(t.name)} `;
+    });
+  }
+  return doc;
+}
+
 // 1,2,3,5,7,8 -> "1–3, 5, 7, 8": a run of three or more as a range
 export function aclRanges(ns, sep = ", ") {
   const out = [];
@@ -2198,7 +2397,8 @@ export function serializeRun(doc) {
   (doc.inputs ?? []).forEach((inp) => parts.push(withComment(inp, serializeInput(inp))));
   (doc.outputs ?? []).forEach((o) => parts.push(withComment(o, serializeOutput(o))));
   (doc.actions ?? []).forEach((a) => parts.push(withComment(a, serializeAction(a))));
-  (doc.chains ?? []).forEach((c) => parts.push(withComment(c, serializeChain(c))));
+  // a chain's table kept as typed (2.375.0), its own line above the chain's comments
+  (doc.chains ?? []).forEach((c) => { const m = aclMarkOf(c); parts.push((m ? `  <!--${m}-->\n` : "") + withComment(c, serializeChain(c))); });
   // the comments after the last element: a module instance that writes no
   // element (the ACL module with no chain) keeps its marker there
   (doc._trailing ?? []).forEach((c) => parts.push(`  <!--${c}-->`));
@@ -2537,6 +2737,7 @@ export function parseRun(xmlText) {
   // comments after the last element (a module instance with no element keeps
   // its marker there) go back where they were
   if (pendingComment.length) doc._trailing = pendingComment;
+  liftAclMarks(doc);
   return { doc, warnings };
 }
 

@@ -4,6 +4,7 @@ import { STUDIO_VERSION, makeT } from "./i18n.js";
 import { apiUrl, API_BASE, MANAGER, managerFetch } from "./api-base.js";
 import { PacketxLogo } from "./PacketxLogo.jsx";
 import ModulesTab from "./ModulesTab.jsx";
+import { ChainRules } from "./AclModule.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
@@ -211,7 +212,8 @@ export default function GrismStudio() {
   }, []);
   // the module pages the pipeline may show, in this order (MEC breakout, the
   // ACL rule tables); one per module type the device holds an instance of
-  const MODULE_TABS = ["mec", "acl"];
+  // the ACL is the chains tab's rules view since 2.375.0, not a module tab
+  const MODULE_TABS = ["mec"];
   const moduleTabs = MODULE_TABS.filter((m) => modInstances.some((i) => i.type === m));
   const moduleMode = moduleTabs.length > 0;
   const WORKSPACES = [
@@ -738,6 +740,11 @@ export default function GrismStudio() {
      with the filter picked, and remembers where it came from for the chip that
      goes back. `back` is null on the way back itself. */
   const [returnTo, setReturnTo] = useState(null);   // {to, file, tab, filterId, chainId}
+  const [chainView, setChainViewState] = useState(() => { try { return JSON.parse(localStorage.getItem("grism-studio-prefs") || "{}").chainView === "rules" ? "rules" : "graph"; } catch { return "graph"; } });
+  const setChainView = useCallback((v) => {
+    setChainViewState(v);
+    try { const p = JSON.parse(localStorage.getItem("grism-studio-prefs") || "{}"); p.chainView = v; localStorage.setItem("grism-studio-prefs", JSON.stringify(p)); } catch { /* private mode */ }
+  }, []);
   const openInFile = useCallback((file, filterId, back = { file: docFileRef.current, tab, filterId: activeFilter, chainId: activeChain }) => {
     requestLoad({ kind: "running", file, run: async () => {
       await doLoadRunning(file);
@@ -1046,6 +1053,34 @@ export default function GrismStudio() {
     return () => { window.fetch = real; };
   }, [doLogout, t]);
 
+
+  /* What the rules view of the chains tab picks from and opens (the ACL tab's
+     until 2.375.0): the document's filters and outputs, the device's lists,
+     the ports, the filter and output editors in place. */
+  const aclCtx = {
+    filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
+              // the lists the device holds outside the document (run1.xml ...), pickable as conditions
+              deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
+              outputs: doc.outputs.map((o) => ({ id: "O" + o.id, name: outputLabel(o) || "", label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
+              ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope,
+              // the document goes with an apply while it holds changes the device has
+              // not seen (a filter made beside a rule), as the apply's `base`
+              docDirty: dirty, docXml: runXml,
+              // the filter editor in place: the ACL tab edits and makes filters beside
+              // the rules (the user, 2026-12-03: 不要再跳到過濾器頁面)
+              renderFilterEditor: (fid) => { const f = doc.filters.find((x) => x.id === fid); return f ? (
+                <FilterEditorCard doc={doc} setDoc={setDoc} f={f} setFilterRoot={setFilterRoot} hbTargets={hbTargets}
+                  portOptions={devicePorts ?? DEFAULT_PORTS} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={t} />) : null; },
+              // the next id after the hand-written ones: the module slots start at 8000, so a
+              // placeholder filter an instance left there must not push a new filter into them
+              newFilter: () => { const nextId = nextFreeId(doc.filters.map((x) => x.id), extraFilters.map((d) => d.id), 8000); setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
+              deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })),
+              // the same for outputs: a destination's editor in place, a new output made beside a rule
+              // (the user, 2026-12-03: 送往port比照篩選器也多一個新輸出埠的功能)
+              renderOutputEditor: (oid) => { const o = doc.outputs.find((x) => x.id === oid); return o ? (
+                <OutputEditorCard doc={doc} setDoc={setDoc} o={o} portOptions={[...(devicePorts ?? DEFAULT_PORTS), ...deviceStorages]} portDescs={portDescs} t={t} />) : null; },
+              newOutput: () => { const nextId = Math.max(0, ...doc.outputs.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, outputs: [...(d.outputs ?? []), mkOutput(nextId)] })); return nextId; },
+              deleteOutput: (oid) => setDoc((d) => ({ ...d, outputs: d.outputs.filter((x) => x.id !== oid) })) };
   return (
     <div className={"gs-root" + (theme === "light" ? " light" : "") + (login.ro ? " read-only" : "")}>
       <ModalA11y />
@@ -1551,37 +1586,6 @@ export default function GrismStudio() {
             stays mounted while the instance exists and is only hidden on the
             other tabs, so an edit in progress survives a trip to the Filters
             tab and back (the user, 2026-12-03: 過去之後 就回不到ACL). */}
-        {moduleTabs.includes("acl") && (
-          <div style={tab === "acl" ? { display: "contents" } : { display: "none" }}>
-          <ModulesTab mode="detail" moduleType="acl" loggedIn={!!login.who} canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} t={t} lang={lang}
-            reloadSeq={modReloadSeq}
-            onDeviceChanged={(info) => { loadModules(); if (!dirty || info?.carriedDoc) doLoadRunning(); else loadBaseline(); }}
-            file={docFile} active={tab === "acl"}
-            ctx={{ onHistory: onModHistory.acl, filters: doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f), name: String(f.name || f.alt || "").trim() })),
-              // the lists the device holds outside the document (run1.xml ...), pickable as conditions
-              deviceFilters: extraFilters.map((d) => ({ id: "F" + d.id, refs: d.refs })),
-              outputs: doc.outputs.map((o) => ({ id: "O" + o.id, name: outputLabel(o) || "", label: "O" + o.id + (outputLabel(o) ? " — " + outputLabel(o) : "") })),
-              ports: devicePorts ?? DEFAULT_PORTS, portDescs, onGotoScope: gotoScope,
-              // the document goes with an apply while it holds changes the device has
-              // not seen (a filter made beside a rule), as the apply's `base`
-              docDirty: dirty, docXml: runXml,
-              // the filter editor in place: the ACL tab edits and makes filters beside
-              // the rules (the user, 2026-12-03: 不要再跳到過濾器頁面)
-              renderFilterEditor: (fid) => { const f = doc.filters.find((x) => x.id === fid); return f ? (
-                <FilterEditorCard doc={doc} setDoc={setDoc} f={f} setFilterRoot={setFilterRoot} hbTargets={hbTargets}
-                  portOptions={devicePorts ?? DEFAULT_PORTS} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={t} />) : null; },
-              // the next id after the hand-written ones: the module slots start at 8000, so a
-              // placeholder filter an instance left there must not push a new filter into them
-              newFilter: () => { const nextId = nextFreeId(doc.filters.map((x) => x.id), extraFilters.map((d) => d.id), 8000); setDoc((d) => ({ ...d, filters: [...d.filters, { id: nextId, name: "", sessionBase: "no", matchedlog: "no", root: mkGroup("or") }] })); return nextId; },
-              deleteFilter: (fid) => setDoc((d) => ({ ...d, filters: d.filters.filter((x) => x.id !== fid) })),
-              // the same for outputs: a destination's editor in place, a new output made beside a rule
-              // (the user, 2026-12-03: 送往port比照篩選器也多一個新輸出埠的功能)
-              renderOutputEditor: (oid) => { const o = doc.outputs.find((x) => x.id === oid); return o ? (
-                <OutputEditorCard doc={doc} setDoc={setDoc} o={o} portOptions={[...(devicePorts ?? DEFAULT_PORTS), ...deviceStorages]} portDescs={portDescs} t={t} />) : null; },
-              newOutput: () => { const nextId = Math.max(0, ...doc.outputs.map((x) => x.id).filter((i) => i < 8000)) + 1; setDoc((d) => ({ ...d, outputs: [...(d.outputs ?? []), mkOutput(nextId)] })); return nextId; },
-              deleteOutput: (oid) => setDoc((d) => ({ ...d, outputs: d.outputs.filter((x) => x.id !== oid) })) }} />
-          </div>
-        )}
         {tab === "capture" && (
           <CaptureTab loggedIn={!!login.who} t={t} doc={doc} loopPorts={loopPorts}
             ports={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs}
@@ -1607,6 +1611,18 @@ export default function GrismStudio() {
           <ActionsTab doc={doc} setDoc={setDoc} activeAction={activeAction} setActiveAction={setActiveAction} portOptions={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs} t={t} touched={changes?.actions?.touched} />
         )}
         {tab === "chain" && (
+          <div className="chain-viewwrap">
+          {/* the chains as their picture or as rule tables (2.375.0; the user: 會建議在鏈結裡面切換ACL嗎? -> 好) */}
+          <div className="chain-viewbar" role="tablist" aria-label={t("ch.viewLabel")}>
+            <span className="chain-viewseg">
+              <button type="button" role="tab" aria-selected={chainView !== "rules"} className={chainView !== "rules" ? "on" : ""} onClick={() => setChainView("graph")}>{t("ch.viewGraph")}</button>
+              <button type="button" role="tab" aria-selected={chainView === "rules"} className={chainView === "rules" ? "on" : ""} onClick={() => setChainView("rules")}>{t("ch.viewRules")}</button>
+            </span>
+          </div>
+          {chainView === "rules" ? (
+            <ChainRules key={docFile} doc={doc} setDoc={setDoc} ctx={aclCtx} tr={t} lang={lang} file={docFile}
+              canOperate={privAtLeast(login.priv, PRIV.OPERATOR)} />
+          ) : (
           <ChainTab doc={doc} definedIds={definedIds} outputIds={outputIds}
             setChainTreeFor={setChainTreeFor} setDoc={setDoc} touched={changes?.chains?.touched}
             activeChain={activeChain} setActiveChain={setActiveChain}
@@ -1616,6 +1632,8 @@ export default function GrismStudio() {
             portOptions={devicePorts ?? DEFAULT_PORTS} portsFromDevice={devicePorts !== null}
             portDescs={portDescs} hbTargets={hbTargets} deviceFilters={deviceFiltersX}
             extraFilters={extraFilters} deviceIds={deviceIds} />
+          )}
+          </div>
         )}
         {tab === "simulate" && (
           <SimulateTab doc={doc} definedIds={definedIds} portOptions={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs} loopPorts={loopPorts} t={t} loggedIn={!!login.who}

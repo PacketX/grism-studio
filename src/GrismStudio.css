@@ -2768,3 +2768,14 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
 .run-up-modal{max-width:520px;}
 .run-up-as{display:flex; align-items:center; gap:8px; margin:8px 0;}
 .run-up-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:12px;}
+
+/* 2.375.0: the chains tab shows its chains as a picture or as rule tables */
+.chain-viewwrap{display:flex; flex-direction:column; min-height:0; flex:1;}
+.chain-viewbar{display:flex; align-items:center; gap:12px; padding:12px 24px 0;}
+.chain-viewseg{display:inline-flex; border:1px solid var(--line-2); border-radius:8px; overflow:hidden;}
+.chain-viewseg button{background:transparent; border:0; color:var(--txt-dim); padding:5px 14px; font-size:12.5px; cursor:pointer; font-family:inherit;}
+.chain-viewseg button + button{border-left:1px solid var(--line-2);}
+.chain-viewseg button.on{background:var(--accent); color:var(--accent-ink, #fff); font-weight:600;}
+.chain-viewwrap > .chain-layout3{padding-top:12px;}
+.chain-rules{flex:1; min-height:0; overflow:auto; padding:12px 24px 40px; max-width:1500px; width:100%; box-sizing:border-box; margin:0 auto;}
+.chain-rules-lead{margin:0 0 8px;}

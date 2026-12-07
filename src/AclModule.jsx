@@ -16,8 +16,9 @@
    is complete, the device is asked (preview_module, nothing written) what it
    would refuse and which rows are never reached, a moment after each edit.
    ============================================================ */
-import React, { useState, useEffect, useRef } from "react";
-import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing, aclNameTables, aclParams, deviceMsg } from "./grism-core.js";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing, aclNameTables, aclParams, deviceMsg,
+  aclCompile, aclTableOfChain, aclChainOfTable } from "./grism-core.js";
 
 const LB_TYPES = ["session", "5thash", "rr", "sip", "dip"];
 const splitList = (t) => String(t ?? "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -445,8 +446,10 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const base = ctx.docDirty && ctx.docXml ? ctx.docXml : null;
   const key = JSON.stringify(form) + "|" + (base || "");
   const missing = aclMissing(form, tr);
+  // the chains tab compiles here (2.375.0): which rows are never reached, at once, nothing asked of the device
+  const local = useMemo(() => (ctx.check ? ctx.check(form) : null), [form, ctx.check]);
   useEffect(() => {
-    if (!canOperate || missing.length) { setLive(null); return; }
+    if (local || !canOperate || missing.length) { setLive(null); return; }
     let gone = false;
     setLive((l) => ({ ...(l || {}), loading: true }));
     const h = setTimeout(async () => {
@@ -457,7 +460,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
     }, 700);
     return () => { gone = true; clearTimeout(h); };
   }, [key, canOperate]);
-  const detail = live?.data?.detail?.tables || [];
+  const detail = local?.tables || live?.data?.detail?.tables || [];
   const problems = live?.data?.validate?.problems || [];
   const warnings = (live?.data?.warnings || []).filter((w) => !/field catalogue/.test(w));
 
@@ -541,6 +544,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                 </span>)}
             </div>
             {isOpen && (<>
+            {t._derived && <p className="set-hint warn acl-derived">{tr("acl.derivedTable")}</p>}
+            {detail[ti]?.tooBig && <p className="set-hint err">{tr("acl.tooBig")}</p>}
             {inAttrs && <p className="set-hint dim acl-pre">{tr("acl.pre")}: {tr("acl.inAttrs").replace("{a}", inAttrs)}</p>}
             <table className="acl-rules">
               <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th className="act">{tr("ov.col.act")}</th><th className="note">{tr("ov.col.note")}</th><th className="btns" /></tr></thead>
@@ -642,5 +647,58 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
             </div>
           </div>
         </div>)}
+    </div>);
+}
+
+/* ============================================================
+   The chains of the open file as rule tables (2.375.0)
+
+   The ACL is no longer a module bound to one file (the user, 2026-12-07:
+   在切換run.xml <-> run1.xml 會出現ACL不見的狀況; 會建議在鏈結裡面切換ACL嗎?
+   -> 好): the chains tab shows the open file's chains as their picture or as
+   these tables, one per chain. The tables are read from the document every
+   render (aclTableOfChain, cached per chain object so an untouched table keeps
+   its identity), and an edit compiles the tables that changed back into their
+   chains (aclChainOfTable) through the document's own setDoc -- undo, the
+   unsaved-changes count and Export's submit are the document's.
+   ============================================================ */
+const tableCache = new WeakMap();
+const tableOf = (c) => { let t = tableCache.get(c); if (!t) { t = aclTableOfChain(c); tableCache.set(c, t); } return t; };
+const checkTables = (form) => ({ tables: (form.tables || []).map((t) => {
+  try { const r = aclCompile(t.rules); return { unreachable: r.unreachable, steps: r.steps }; }
+  catch { return { unreachable: [], steps: 0, tooBig: true }; }
+}) });
+
+export function ChainRules({ doc, setDoc, ctx = {}, tr, lang, canOperate, file }) {
+  const [err, setErr] = useState("");
+  const form = useMemo(() => ({ name: "", tables: (doc.chains || []).map(tableOf) }), [doc.chains]);
+  const setForm = useCallback((fn) => {
+    let failed = "";
+    setDoc((d) => {
+      const cur = { name: "", tables: (d.chains || []).map(tableOf) };
+      const next = typeof fn === "function" ? fn(cur) : fn;
+      if (!next || next.tables === cur.tables) return d;
+      const byCid = new Map((d.chains || []).map((c) => [c.cid, c]));
+      try {
+        const chains = next.tables.map((tb) => {
+          const prev = tb._cid != null ? byCid.get(tb._cid) : null;
+          if (prev && tableOf(prev) === tb) return prev;           // untouched: the chain as it was
+          const { chain } = aclChainOfTable(tb, prev);
+          tableCache.set(chain, { ...tb, _cid: chain.cid, _derived: false });
+          return chain;
+        });
+        return { ...d, chains };
+      } catch (e) { failed = e.message === "acl.tooBig" ? tr("acl.tooBig") : String(e.message || e); return d; }
+    });
+    setErr(failed);
+  }, [setDoc, tr]);
+  const missing = aclMissing(form, tr);
+  const c2 = useMemo(() => ({ ...ctx, check: checkTables }), [ctx]);
+  return (
+    <div className="chain-rules">
+      <p className="set-hint dim chain-rules-lead">{tr("ch.rulesLead").replace("{file}", file || "run.xml")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      {missing.length > 0 && <p className="set-hint warn">{tr("mod.missing")}:{missing.join(";")}</p>}
+      <AclEditor form={form} setForm={setForm} ctx={c2} tr={tr} lang={lang} canOperate={canOperate} inst={null} module={{ type: "acl" }} />
     </div>);
 }

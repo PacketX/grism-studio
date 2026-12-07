@@ -220,6 +220,71 @@ group("filters of other files");
   check("the open document's own chains naming it", C.docChainsUsing(runx, 1000).length === 1 && C.docChainsUsing(runx, 3).length === 1 && C.docChainsUsing(runx, 9).length === 0);
 }
 
+/* ---------- a chain as a rule table (2.375.0) ---------- */
+group("chains as rule tables");
+{
+  const row = (conds, out = "", note = "", attrs = {}) => ({ conds: conds.map((g) => (typeof g === "string" ? { fids: g, op: "or", alt: "" } : g)), out, attrs, note });
+  // a plain first-match table comes back as it was typed
+  const simple = [row(["F1"], "P1"), row(["!F2"], "0"), row(["F3,F4"], "P2,P3", "", { type: "loadBalance", lbtype: "sip" }), row([], "P9")];
+  const c1 = C.aclCompile(simple);
+  check("compile: one step per row, the default last", c1.tree.t === "branch" && c1.tree.fids === "F1" && c1.tree.notmatch.fids === "!F2"
+    && c1.tree.notmatch.notmatch.match.mode === "loadBalance" && c1.tree.notmatch.notmatch.notmatch.ports === "P9" && c1.unreachable.length === 0 && c1.steps === 3);
+  check("…and flattens back to the same rows", JSON.stringify(C.aclRowsOfTree(c1.tree)) === JSON.stringify(simple.map((r) => ({ ...r, attrs: r.attrs }))),
+    JSON.stringify(C.aclRowsOfTree(c1.tree)));
+  // several groups in a row come back expanded; the typed table is what is kept
+  const multi = [row(["F1", "F2"], "P1"), row(["F3"], "P2"), row([], "")];
+  const c2 = C.aclCompile(multi);
+  const back = C.aclRowsOfTree(c2.tree);
+  check("a row of two groups: the tree gives more rows back", back.length > multi.length, String(back.length));
+  check("…the rows after it under both sides of its first step", c2.tree.fids === "F1" && c2.tree.match.fids === "F2" && c2.tree.match.notmatch.fids === "F3" && c2.tree.notmatch.fids === "F3");
+  // a row no path reaches
+  const dead = [row(["F1"], "P1"), row(["F1"], "P2"), row([], "")];
+  check("a row behind one that takes all of it is unreachable", JSON.stringify(C.aclCompile(dead).unreachable) === "[1]");
+  check("a row past a row with no condition is unreachable", JSON.stringify(C.aclCompile([row([], "P1"), row(["F1"], "P2"), row([], "")]).unreachable) === "[1,2]");
+  check("an empty group is no condition", C.aclCompile([row([{ fids: "", op: "or", alt: "x" }], "P1"), row([], "")]).tree.ports === "P1");
+  check("a step that sends nothing either way is no step", C.isUnset(C.aclCompile([row(["F1"], ""), row([], "")]).tree));
+  // chain <-> table, through the document's XML
+  const ch = C.aclChainOfTable({ name: "ingress V1", in: "V1", in_attrs: {}, attrs: {}, rules: multi }).chain;
+  const doc = C.normalizeDoc({ filters: [], inputs: [], outputs: [], actions: [], chains: [ch] });
+  const xml = C.serializeRun(doc);
+  check("a table the tree would not give back is kept above its chain", /<!-- grism-acl \{"rules":/.test(xml) && /<!-- ingress V1 -->\n  <chain>/.test(xml));
+  const re = C.parseRun(xml).doc;
+  const t2 = C.aclTableOfChain(re.chains[0]);
+  check("…and read back as typed", t2.rules.length === 3 && t2.rules[0].conds.length === 2 && t2.name === "ingress V1" && !t2._derived && !re.chains[0]._comments);
+  check("…the round trip is stable", C.serializeRun(re) === xml);
+  const plain = C.aclChainOfTable({ name: "", in: "V2", in_attrs: {}, attrs: {}, rules: simple }).chain;
+  check("a table the tree gives back needs no comment", !/grism-acl/.test(C.serializeRun(C.normalizeDoc({ filters: [], inputs: [], outputs: [], actions: [], chains: [plain] }))));
+  // the chain edited in its picture: the kept table is set aside
+  const edited = { ...re.chains[0], tree: { ...re.chains[0].tree, fids: "F7" } };
+  const t3 = C.aclTableOfChain(edited);
+  check("a chain edited elsewhere reads from its tree, and says so", t3._derived && t3.rules[0].conds[0].fids === "F7");
+  check("…and its stale comment is not written", !/grism-acl/.test(C.serializeRun(C.normalizeDoc({ filters: [], inputs: [], outputs: [], actions: [], chains: [edited] }))));
+  // a note on a row that forwards nothing lives in the kept table only; "--" cannot stand in a comment
+  const noted = C.aclChainOfTable({ name: "a--b", in: "V3", in_attrs: {}, attrs: {}, rules: [row([{ fids: "F1", op: "or", alt: "x--y" }], "P1"), row([], "", "nothing -- here")] }).chain;
+  const nx = C.serializeRun(C.normalizeDoc({ filters: [], inputs: [], outputs: [], actions: [], chains: [noted] }));
+  check("no '--' inside a comment or attribute", !/<!--(?:(?!-->)[\s\S])*--(?!>)/.test(nx.replace(/<!--/g, "\u0001").replace(/\u0001/g, "<!--")) && !/alt="[^"]*--/.test(nx), nx);
+  check("…the note of a row that forwards nothing survives the round trip", C.aclTableOfChain(C.parseRun(nx).doc.chains[0]).rules.at(-1).note === "nothing — here");
+  // the ACL module's markers: gone, their tables onto the chains they compile to
+  const head = JSON.stringify({ slot: 0, version: 1, params: { name: "", tables: [{ name: "from module", in: "V9", in_attrs: {}, attrs: {}, rules: multi }] } });
+  const old = C.parseRun(`<run>
+  <filter id="1" name="a"><or><find name="ip.src" relation="==" content="1.1.1.1"/></or></filter>
+  <!-- grism-module acl#1 ${head} -->
+  ${C.serializeChain({ ...C.aclChainOfTable({ name: "", in: "V9", in_attrs: {}, attrs: {}, rules: multi }).chain, acl: undefined }).split("\n").join("\n  ")}
+  <!-- grism-module acl#2 {"slot":1,"version":1,"params":{"name":"","tables":[]}} -->
+</run>`).doc;
+  check("the module's markers are gone", !old.chains[0]._comment?.includes("grism-module") && !old._trailing && !/grism-module/.test(C.serializeRun(old)), JSON.stringify({ c: old.chains[0]._comment, t: old._trailing }));
+  const ot = C.aclTableOfChain(old.chains[0]);
+  check("…its table is the chain's typed table, with its name", ot.rules.length === 3 && ot.rules[0].conds.length === 2 && ot.name === "from module" && !ot._derived);
+  check("a MEC marker stays", /grism-module mec#1/.test(C.serializeRun(C.parseRun('<run>\n  <!-- grism-module mec#1 {"slot":0} -->\n  <filter id="8001" name="x"><or></or></filter>\n</run>').doc)));
+  // the in-attributes and out-attributes of a table go into the chain and back
+  const va = C.aclChainOfTable({ name: "", in: "P0", in_attrs: { vlantype: "add", vlanid: "10" }, attrs: {}, rules: [row([], "P1", "", { vlantype: "strip" })] }).chain;
+  check("ingress and output VLAN marks carried", va.inVlan?.vlantype === "add" && va.inVlan.vlanid === "10" && va.tree.vlantype === "strip"
+    && JSON.stringify(C.aclTableOfChain(va).in_attrs) === '{"vlantype":"add","vlanid":"10"}');
+  let big = false;
+  try { C.aclCompile(Array.from({ length: 13 }, (_, i) => row([`F${i}`, `F${100 + i}`, `F${200 + i}`], "P1")).concat([row([], "")])); } catch (e) { big = e.message === "acl.tooBig"; }
+  check("a table past the step budget is refused", big || C.ACL_MAX_NODES > 4096);
+}
+
 /* ---------- whole-document round trip ---------- */
 group("run round trip");
 {
@@ -6419,14 +6484,14 @@ group("ACL module tables");
   // separate lines, trailing ones (a module instance with no element) stay at the end
   const { doc: dc } = C.parseRun(`<run>
   <!-- hosts -->
-  <!-- grism-module acl#1 {"slot":0,"version":1,"params":{"name":"","tables":[]}} -->
+  <!-- grism-module mec#1 {"slot":0,"version":3,"params":{"name":""}} -->
   <filter id="1" name="a"><or><find name="ip.src" relation="==" content="1.1.1.1"/></or></filter>
-  <!-- grism-module acl#2 {"slot":1,"version":1,"params":{"name":"","tables":[]}} -->
+  <!-- grism-module mec#2 {"slot":1,"version":3,"params":{"name":""}} -->
 </run>`);
-  check("several comments above an element keep their lines; a trailing comment is kept", dc.filters[0]._comment.includes("grism-module acl#1") && dc.filters[0]._comments?.length === 1
-    && dc.filters[0]._comments[0].trim() === "hosts" && dc._trailing?.length === 1 && dc._trailing[0].includes("acl#2"), JSON.stringify({ c: dc.filters[0]._comment, cs: dc.filters[0]._comments, t: dc._trailing }));
+  check("several comments above an element keep their lines; a trailing comment is kept", dc.filters[0]._comment.includes("grism-module mec#1") && dc.filters[0]._comments?.length === 1
+    && dc.filters[0]._comments[0].trim() === "hosts" && dc._trailing?.length === 1 && dc._trailing[0].includes("mec#2"), JSON.stringify({ c: dc.filters[0]._comment, cs: dc.filters[0]._comments, t: dc._trailing }));
   const out = C.serializeRun(dc);
-  check("written back as separate lines, the trailing one last", /<!-- hosts -->\n  <!-- grism-module acl#1 [^\n]*-->\n  <filter/.test(out) && /<\/filter>\n  <!-- grism-module acl#2 [^\n]*-->\n<\/run>/.test(out), out);
+  check("written back as separate lines, the trailing one last", /<!-- hosts -->\n  <!-- grism-module mec#1 [^\n]*-->\n  <filter/.test(out) && /<\/filter>\n  <!-- grism-module mec#2 [^\n]*-->\n<\/run>/.test(out), out);
   check("the comment round trip is stable", C.serializeRun(C.parseRun(out).doc) === out);
   // the device's refusals and warnings in Chinese (2.343.0)
   check("a validation problem with its place is translated in both halves", C.deviceMsg("chain 2 > match > notmatch: refers to a filter that is not defined: F9", "zh-TW") === "鏈結 2 > 命中 > 未命中:引用了不存在的篩選器:F9", C.deviceMsg("chain 2 > match > notmatch: refers to a filter that is not defined: F9", "zh-TW"));
