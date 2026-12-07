@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.375.1";
+export const STUDIO_VERSION = "2.375.2";
 
 export const I18N = {
   en: {
@@ -832,7 +832,7 @@ export const I18N = {
     "confirm.discardBodyNew": "Start {file} as a new, empty file? The edits not yet submitted are discarded.",
     "confirm.replaceNew": "An empty document opens; it reaches the device when submitted from Export.",
     "file.whyShort.big": "over {max}", "file.whyShort.unknown": "size unknown",
-    "file.why.big": "Over {max}: too big to open in the editor. Download it from Export → Other config files.",
+    "file.why.big": "Over {max}: too big to open in the editor. Download it with the ↓ on this row.",
     "file.why.unknown": "The device does not report this file's size (older firmware), so it is not opened in the editor.",
     "file.listing": "reading the device's files…",
     "file.none": "The device has no other configuration files (run1.xml – run15.xml).",
@@ -1182,7 +1182,7 @@ export const I18N = {
     "flt.unnamed": "unnamed", "flt.namePh": "e.g. block list",
     "flt.devHead": "On the device only", "flt.devTag": "read-only", "flt.devRowSub": "{n} entries", "flt.devNoCount": "on the device",
     "flt.fileHead": "In {file}", "flt.fileRowTip": "A filter of {file}: click to see it", "flt.roTag": "read-only", "flt.devFile": "File",
-    "flt.devBigBody": "{file} is too big to open in the editor, so its entries are not shown here; Export → Other files downloads it.",
+    "flt.devBigBody": "{file} is too big to open in the editor, so its entries are not shown here; download it from the ▾ beside load running.",
     "flt.inFile": "in {file}", "flt.editInFile": "Edit in {file}",
     "flt.usedHere": "The chains of {file} from {chains} use it.", "flt.usedHereNone": "No chain of {file} uses it.",
     "flt.roNote": "It can only be looked at here: it is submitted with {file}.",
@@ -2147,7 +2147,7 @@ export const I18N = {
     "confirm.discardBodyNew": "要開一個新的空白 {file} 嗎?尚未送出的修改會捨棄。",
     "confirm.replaceNew": "開啟空白文件;到「匯出」送出後才會存到裝置上。",
     "file.whyShort.big": "超過 {max}", "file.whyShort.unknown": "大小不明",
-    "file.why.big": "超過 {max},檔案太大,無法在編輯器開啟。請到 匯出 → 其他設定檔 下載。",
+    "file.why.big": "超過 {max},檔案太大,無法在編輯器開啟。可用這一列的 ↓ 下載。",
     "file.why.unknown": "裝置沒有回報這個檔案的大小(較舊的韌體),無法在編輯器開啟。",
     "file.listing": "讀取裝置的設定檔…",
     "file.none": "裝置上沒有其他設定檔(run1.xml – run15.xml)。",
@@ -2495,7 +2495,7 @@ export const I18N = {
     "flt.unnamed": "未命名", "flt.namePh": "例如 block list",
     "flt.devHead": "僅在裝置上", "flt.devTag": "唯讀", "flt.devRowSub": "{n} 筆", "flt.devNoCount": "在裝置上",
     "flt.fileHead": "{file} 的篩選器", "flt.fileRowTip": "{file} 的篩選器:點一下檢視", "flt.roTag": "唯讀", "flt.devFile": "所在檔案",
-    "flt.devBigBody": "{file} 太大,編輯器打不開,這裡不列出內容;到「匯出 → 其他設定檔」可以下載。",
+    "flt.devBigBody": "{file} 太大,編輯器打不開,這裡不列出內容;可從「載入裝置設定」的 ▾ 下拉選單下載。",
     "flt.inFile": "定義在 {file}", "flt.editInFile": "在 {file} 編輯",
     "flt.usedHere": "{file} 中入口 {chains} 的鏈結使用它。", "flt.usedHereNone": "{file} 的鏈結都沒有用到它。",
     "flt.roNote": "這裡只能檢視:它要跟著 {file} 一起送出。",
