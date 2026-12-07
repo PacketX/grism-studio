@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef, useLayoutEffect } from "react";
 import "./GrismStudio.css";
 import { STUDIO_VERSION, makeT } from "./i18n.js";
-import { apiUrl, MANAGER, managerFetch } from "./api-base.js";
+import { apiUrl, API_BASE, MANAGER, managerFetch } from "./api-base.js";
 import { PacketxLogo } from "./PacketxLogo.jsx";
 import ModulesTab from "./ModulesTab.jsx";
 import {
@@ -27,7 +27,7 @@ import {
   inputFieldsFor, inputProblems, isDrop, isEmptyFilter, isUnset, layoutChain,
   mkAction, mkActionMod, mkChain, firstTwoPorts, mkDrop, mkFind, lastFindField, mkGroup,
   mkInput, mkNot, mkOut, mkOutput, mkOutputMod, mkUnset,
-  buildInstantCapture, captureProblems, captureRewriteRisk, buildLoopFix, filterLabel, waitForDeviceApply, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
+  buildInstantCapture, captureProblems, captureRewriteRisk, captureFolderChoices, capturePrefKey, restoredCapture, captureDirFor, buildLoopFix, filterLabel, waitForDeviceApply, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
   createPcapReader, decodePacket, packetRowText, hexDump, fmtPacketTime, captureFileHref, finishedCaptureName, parseFilterExpr,
   branchConditions, outDestinations, destPitch, compactPorts, fitNodeText, vlanOpText, plainPortRuns, portChoices, advancedInUse, selectAfterRemoval, dirCrumbs, joinDir, parentDir, trafficGenDefaults, parseStorageDirs, parseStorageFiles, parseStorages, storagePath, namesOnly, nid, portLabel, protocolName, signedInUser, sortPortNames,
   summarizeCountries, summarizeCountryExtras, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
@@ -2426,8 +2426,8 @@ function SystemLogTab({ loggedIn, t }) {
                     {viewing === f.name
                       ? <span className="xf-size log-shown">{tr("log.shown")}</span>
                       : <button className="copy-btn" onClick={() => open(f.name)}>{tr("xf.open")}</button>}
-                    <a className="copy-btn" download={f.name} href={f.name === LOG_CURRENT ? "/grism/get_log"
-                      : "/grism/task/get_log_file?name=" + encodeURIComponent(f.name)}>{tr("xf.download")}</a>
+                    <a className="copy-btn" download={f.name} href={apiUrl(f.name === LOG_CURRENT ? "/grism/get_log"
+                      : "/grism/task/get_log_file?name=" + encodeURIComponent(f.name))}>{tr("xf.download")}</a>
                   </li>
                 ))}
               </ul>
@@ -6277,7 +6277,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
             <h3 className="sys-card-title">{tr("set.bkTake")}</h3>
             <p className="set-hint">{tr("set.bkTakeNote")}</p>
             <div className="set-actions">
-              {backupUrl && <a className="copy-btn" href={backupUrl} download>{tr("set.bkDownload")}</a>}
+              {backupUrl && <a className="copy-btn" href={apiUrl(backupUrl)} download>{tr("set.bkDownload")}</a>}
               <button className="sys-refresh" disabled={submit.state === "sending"}
                 onClick={async () => {
                   setSubmit({ state: "sending", msg: "" });
@@ -7735,12 +7735,22 @@ function TrafficCountriesTab({ loggedIn, t, lang = "en" }) {
 /* ===================== storage browsing =====================
    Shared by the capture page and the replay-pcap inputs: list the enabled
    volumes, the directories inside one, and the files inside that. */
-function useStorageBrowser(loggedIn, { defaultDir = "", defaultStorage = "" } = {}) {
+function useStorageBrowser(loggedIn, { defaultDir = "", defaultStorage = "", dirFor = null } = {}) {
   const [storages, setStorages] = React.useState([]);
   const [storage, setStorage] = React.useState("");
   const defaultStorageRef = React.useRef(defaultStorage);
-  const [dir, setDir] = React.useState(defaultDir);
+  /* dirFor(volume) names the folder to open a volume on (the capture page: the
+     one last used there); without it every volume opens on defaultDir. */
+  const dirForRef = React.useRef(dirFor);
+  dirForRef.current = dirFor;
+  const [dir, setDir] = React.useState(() => (dirFor && defaultStorage ? dirFor(defaultStorage) : defaultDir));
   const [files, setFiles] = React.useState([]);
+  const [topDirs, setTopDirs] = React.useState([]);   // the volume's top-level folders
+  /* True from a volume change until its folder is settled: until then `dir`
+     is still the previous volume's, which a caller remembering folders per
+     volume must not file under the new one. A ref, so an effect of the same
+     commit sees it. */
+  const settlingRef = React.useRef(false);
 
   // Fetched again after every upload and delete, and right before an upload
   // is checked against it: the free space is what changes under the page.
@@ -7770,17 +7780,32 @@ function useStorageBrowser(loggedIn, { defaultDir = "", defaultStorage = "" } = 
   // Open on the caller's preferred directory when the volume actually has it;
   // otherwise start at the volume root and let the user walk down from there.
   React.useEffect(() => {
-    if (!loggedIn || !storage || !defaultDir) return;
+    if (!loggedIn || !storage) return;
+    const want = dirForRef.current ? dirForRef.current(storage) : defaultDir;
+    if (!want && !dirForRef.current) return;
+    settlingRef.current = true;
     let alive = true;
     (async () => {
+      let next = "";
       try {
         const top = parseStorageDirs(await post({ name: storage }));
+        if (!alive) return;
+        setTopDirs(top);
         // a nested default ("sda1/day1") is there when its first level is
-        if (alive) setDir(top.includes(defaultDir.split("/")[0]) ? defaultDir : "");
-      } catch { if (alive) setDir(""); }
+        next = want && top.includes(want.split("/")[0]) ? want : "";
+      } catch { if (!alive) return; setTopDirs([]); }
+      settlingRef.current = false;
+      setDir(next);
     })();
     return () => { alive = false; };
   }, [loggedIn, storage, post, defaultDir]);
+
+  // The folder dropdown reads the volume's top level again whenever it is
+  // opened, so a folder made since shows up.
+  const loadTopDirs = React.useCallback(async () => {
+    if (!storage) return;
+    try { setTopDirs(parseStorageDirs(await post({ name: storage }))); } catch { /* keep what is shown */ }
+  }, [storage, post]);
 
   // Listing a volume with no directory gives its root; with one, that directory.
   const listFiles = React.useCallback(async () => {
@@ -7816,19 +7841,36 @@ function useStorageBrowser(loggedIn, { defaultDir = "", defaultStorage = "" } = 
   const removeFile = React.useCallback((name) => removeFiles([name]), [removeFiles]);
 
   return { storages, storage, setStorage, dir, setDir, files, listFiles, loadStorages, removeFile, removeFiles,
-    enterDir, goUp, crumbs: dirCrumbs(dir),
+    enterDir, goUp, crumbs: dirCrumbs(dir), topDirs, loadTopDirs, settlingRef,
     volume: storages.find((x) => x.name === storage) };
 }
 
 /* The volume and directory selectors both pages share. */
-/* Just the volume: the directory is chosen by walking the breadcrumbs, so a
-   separate dropdown would be a second way to do the same thing. */
+/* Just the volume. The replay picker walks folders by its breadcrumbs; the
+   capture page adds CaptureFolderPicker beside this. */
 function StoragePickers({ br, tr }) {
   return (
     <label className="ml"><span>{tr("cap.storage")}</span>
       <select value={br.storage} onChange={(e) => br.setStorage(e.target.value)}>
         {br.storages.length === 0 && <option value="">{tr("cap.noStorage")}</option>}
         {br.storages.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+      </select></label>
+  );
+}
+
+/* The capture page's folder: the volume's folders as a list (2.371.0; before,
+   the folder was reached only by walking the file list's breadcrumbs). It and
+   the breadcrumbs move the same `dir`, so the files listed are always the
+   folder a capture writes to. */
+function CaptureFolderPicker({ br, tr }) {
+  const choices = captureFolderChoices(br.topDirs, br.dir);
+  return (
+    <label className="ml"><span>{tr("cap.folder")}</span>
+      <select value={br.dir} disabled={!br.storage}
+        onMouseDown={br.loadTopDirs} onFocus={br.loadTopDirs}
+        onChange={(e) => br.setDir(e.target.value)}>
+        {!br.dir && <option value="" disabled>{choices.length ? tr("cap.pickFolder") : tr("cap.noFolder")}</option>}
+        {choices.map((d) => <option key={d} value={d}>{d}</option>)}
       </select></label>
   );
 }
@@ -8113,7 +8155,7 @@ function StorageFilePicker({ tr, loggedIn, chosen = [], onChange, max = 100 }) {
                   <td className="cap-actions">
                     {isPartialCapture(f.name)
                       ? <span className="dim file-partial">{tr("cap.writing")}</span>
-                      : <a className="copy-btn" href={f.href} download>{tr("cap.download")}</a>}
+                      : <a className="copy-btn" href={apiUrl(f.href)} download>{tr("cap.download")}</a>}
                   </td>
                   <td className="sel-col">
                     <input type="checkbox" disabled={sel.held(f.name)}
@@ -8523,11 +8565,29 @@ function PacketLive({ storage, dir, filename, names = [], q, onQ, tr, onClose })
 
 function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPorts = [], onApplyXml, onGoExport }) {
   const tr = t || ((k) => k);
-  const [sel, setSel] = React.useState([]);          // ingress ports
-  const [filter, setFilter] = React.useState("");
-  const [stl, setStl] = React.useState(5);
-  const br = useStorageBrowser(loggedIn, { defaultDir: "snapshot" });
+  /* The last capture's settings come back (2.371.0; the user: 封包側錄幫我記住上次
+     選擇的參數): interfaces, filter, seconds, volume, and the folder last used on
+     each volume -- per device, since a manager serves every node from one
+     origin. What the device no longer has is left out where it is used (an
+     interface it lacks, a filter the document no longer holds), not dropped
+     from what is kept: the port list and the document arrive after the page. */
+  const prefKey = capturePrefKey(API_BASE);
+  const [saved] = React.useState(() => restoredCapture(readPrefs()[prefKey]));
+  const [sel, setSel] = React.useState(saved.ports);  // ingress ports
+  const [filter, setFilter] = React.useState(saved.filter);
+  const [stl, setStl] = React.useState(saved.stl);
+  const dirsRef = React.useRef(saved.dirs);
+  const br = useStorageBrowser(loggedIn, { defaultDir: "snapshot", defaultStorage: saved.storage,
+    dirFor: (vol) => captureDirFor({ dirs: dirsRef.current }, vol) });
   const { storage, dir, files, listFiles } = br;
+  const selOn = sel.filter((p) => ports.includes(p));
+  const filterOn = filter && filterIds.some((f) => String(f.id) === filter) ? filter : "";
+  React.useEffect(() => {
+    if (!loggedIn) return;
+    const keep = { ports: sel, filter, stl: Number(stl) || saved.stl, storage: storage || saved.storage, dirs: dirsRef.current };
+    if (storage && !br.settlingRef.current) keep.dirs = dirsRef.current = { ...dirsRef.current, [storage]: dir };
+    writePref(prefKey, keep);
+  }, [loggedIn, sel, filter, stl, storage, dir]);
   const [running, setRunning] = React.useState(0);   // seconds left while capturing
   const [err, setErr] = React.useState("");
   const [auto, setAuto] = React.useState(true);     // keep the folder listing fresh
@@ -8591,12 +8651,12 @@ function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPo
 
   if (!loggedIn) return <div className="sys-wrap"><div className="sys-need-login">{tr("tf.needLogin")}</div></div>;
 
-  const opts = { ports: sel, filter, stl: Number(stl) || 0, storage, dir };
+  const opts = { ports: selOn, filter: filterOn, stl: Number(stl) || 0, storage, dir };
   const problems = captureProblems(opts);
-  const rewrites = captureRewriteRisk(doc, sel);
+  const rewrites = captureRewriteRisk(doc, selOn);
   const offerFix = () => {
     setFixErr("");
-    const plan = buildLoopFix(doc, sel, loopPorts);
+    const plan = buildLoopFix(doc, selOn, loopPorts);
     if (!plan.ok) { setFixErr(tr("cap.rwFixNone")); return; }
     setFixAsk(plan);
   };
@@ -8664,10 +8724,10 @@ function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPo
 
       <section className="sys-card">
         <div className="set-grid">
-          <InterfacePicker value={sel.length === ports.length ? "all" : sel.join(",")} ports={ports} descs={portDescs} tr={tr}
+          <InterfacePicker value={selOn.length === ports.length ? "all" : selOn.join(",")} ports={ports} descs={portDescs} tr={tr}
             hideBulk onChange={(v) => setSel(interfacesToList(v, ports))} />
           <label className="ml"><span>{tr("set.lgFilter")}</span>
-            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <select value={filterOn} onChange={(e) => setFilter(e.target.value)}>
               <option value="">{tr("set.lgAllTraffic")}</option>
               {filterIds.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select></label>
@@ -8675,6 +8735,7 @@ function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPo
             <input type="number" min="1" max="3600" value={stl}
               onChange={(e) => setStl(e.target.value)} /></label>
           <StoragePickers br={br} tr={tr} />
+          <CaptureFolderPicker br={br} tr={tr} />
         </div>
         <label className="cap-live-toggle" title={tr("cap.liveOnHint")}>
           <input type="checkbox" checked={liveOn} onChange={(e) => {
@@ -8813,7 +8874,7 @@ function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPo
                         ? (fileSel.held(f.name) ? <span className="dim file-partial">{tr("cap.writing")}</span> : null)
                         : <>
                             {liveOn && <button className="copy-btn" onClick={() => setLiveFile(f.name)}>{tr("cap.view")}</button>}
-                            <a className="copy-btn" href={f.href} download>{tr("cap.download")}</a>
+                            <a className="copy-btn" href={apiUrl(f.href)} download>{tr("cap.download")}</a>
                           </>}
                     </td>
                     <td className="sel-col"><input type="checkbox"
@@ -11515,7 +11576,7 @@ function OtherConfigFiles({ t, onList }) {
                     {editable
                       ? <button className="copy-btn" disabled={busy === f.name} onClick={() => openFile(f.name)}>
                           {busy === f.name ? tr("xf.loading") : tr("xf.open")}</button>
-                      : <a className="copy-btn" href={extraRunFileHref(f.name)} download={f.name}>{tr("xf.download")}</a>}
+                      : <a className="copy-btn" href={apiUrl(extraRunFileHref(f.name))} download={f.name}>{tr("xf.download")}</a>}
                     <button className="copy-btn xf-del" onClick={() => setConfirmDel(f.name)}>{tr("xf.delete")}</button>
                   </li>
                 );

@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.370.0";
+export const STUDIO_VERSION = "2.371.0";
 
 export const I18N = {
   en: {
@@ -20,6 +20,7 @@ export const I18N = {
     "cap.note": "Record traffic to a storage volume for a fixed number of seconds, then download it as a pcap. The capture runs alongside the current configuration and removes itself when the time is up.",
     "cap.stl": "Seconds to live", "cap.storage": "Storage", "cap.dir": "Directory", "cap.writesTo": "Writes to",
     "cap.used": "Used", "cap.free": "Free", "cap.noStorage": "no storage available",
+    "cap.folder": "Folder", "cap.pickFolder": "choose a folder", "cap.noFolder": "no folder on this volume",
     "cap.start": "Start capture", "cap.running": "Capturing…",
     "cap.stop": "Stop", "cap.stopping": "Stopping…",
     "cap.applying": "Starting", "cap.applyingBody": "Waiting for the device to apply the capture configuration…",
@@ -1318,6 +1319,7 @@ export const I18N = {
     "cap.note": "將流量錄製到儲存空間指定秒數,再以 pcap 下載。側錄會與目前設定並行運作,時間到自動結束。",
     "cap.stl": "存活秒數", "cap.storage": "儲存空間", "cap.dir": "目錄", "cap.writesTo": "寫入位置:",
     "cap.used": "已用", "cap.free": "可用", "cap.noStorage": "沒有可用的儲存空間",
+    "cap.folder": "資料夾", "cap.pickFolder": "選擇資料夾", "cap.noFolder": "這個儲存空間沒有資料夾",
     "cap.start": "開始側錄", "cap.running": "側錄中…",
     "cap.stop": "中斷", "cap.stopping": "中斷中…",
     "cap.applying": "啟動中", "cap.applyingBody": "等待裝置套用側錄設定…",

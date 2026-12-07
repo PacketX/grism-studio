@@ -1334,6 +1334,32 @@ group("packet capture");
     C.captureFileHref("/H1/", "/snapshot/", "x.pcap") === "/grism/task/download_storage_file?name=H1&dir=snapshot&filename=x.pcap");
 }
 
+group("capture: folder list and remembered settings");
+{
+  const F = C.captureFolderChoices;
+  check("folders in name order, lost+found left out",
+    JSON.stringify(F(["snapshot", "lost+found", "chrome", "in", "cap10", "cap9"], "chrome"))
+      === JSON.stringify(["cap9", "cap10", "chrome", "in", "snapshot"]));
+  check("a deeper folder walked into stays in the list", F(["sda1", "in"], "sda1/day1").includes("sda1/day1"));
+  check("the chosen folder listed even before the volume is read", JSON.stringify(F([], "snapshot")) === '["snapshot"]');
+  check("no folder chosen adds nothing", JSON.stringify(F(["in"], "")) === '["in"]');
+  check("not a list: nothing", F(null, "").length === 0);
+  check("one key per device", C.capturePrefKey("") === "capture" && C.capturePrefKey("/n/1") === "capture@/n/1"
+    && C.capturePrefKey("/n/1") !== C.capturePrefKey("/n/2"));
+  const R = C.restoredCapture;
+  const d = R(undefined);
+  check("nothing kept: the old defaults", d.ports.length === 0 && d.filter === "" && d.stl === 5 && d.storage === ""
+    && Object.keys(d.dirs).length === 0);
+  const r = R({ ports: ["P0", "P0", 3, ""], filter: "F801", stl: "30", storage: "H2", dirs: { H2: "chrome", H1: 7, "": "x" } });
+  check("kept settings come back", JSON.stringify(r.ports) === '["P0"]' && r.filter === "F801" && r.stl === 30
+    && r.storage === "H2" && JSON.stringify(r.dirs) === '{"H2":"chrome"}');
+  check("seconds out of range: the default", R({ stl: 0 }).stl === 5 && R({ stl: 99999 }).stl === 5 && R({ stl: "x" }).stl === 5);
+  check("garbage: the defaults", R("x").stl === 5 && R([1]).ports.length === 0 && R({ dirs: [1] }).dirs && R({ filter: 3 }).filter === "");
+  check("a volume opens on its last folder", C.captureDirFor(r, "H2") === "chrome");
+  check("a volume never used opens on the default", C.captureDirFor(r, "H1") === "snapshot" && C.captureDirFor({}, "H1") === "snapshot");
+  check("a volume last used at its top stays there", C.captureDirFor({ dirs: { H1: "" } }, "H1") === "");
+}
+
 /* ---------- firmware update ---------- */
 group("firmware update");
 {
@@ -5827,6 +5853,17 @@ group("API base under GRISM Manager");
   check("full and protocol-relative URLs are left alone", P("https://a/b", B) === "https://a/b" && P("//a/b", B) === "//a/b");
   check("a relative path is left alone", P("grism/task/x", B) === "grism/task/x");
   check("not a string: left alone", P(null, B) === null);
+  // An <a href> is not a request the page makes, so the fetch wrapper never sees
+  // it: every link to the device must go through apiUrl() itself, or under the
+  // manager it lands on the manager's own path and 404s (the HL1's pcap
+  // downloads, 2026-12-07). Only the manager's way back is not the device's.
+  const src = ["./GrismStudio.jsx", "./ModulesTab.jsx", "./AclModule.jsx"]
+    .map((f) => { try { return readFileSync(new URL(f, import.meta.url), "utf8"); } catch { return ""; } }).join("\n");
+  const bare = [...src.matchAll(/\bhref=\{([^}]*)\}/g)].map((m) => m[1].trim())
+    .filter((e) => !e.startsWith("apiUrl(") && e !== 'MANAGER.home || "/"' && !e.startsWith("`https://"));
+  check("every link to the device goes through apiUrl", bare.length === 0, bare.join(" | "));
+  check("a capture download under the manager", P(C.captureFileHref("H2", "chrome", "a.pcap"), B)
+    === "/n/3/grism/task/download_storage_file?name=H2&dir=chrome&filename=a.pcap");
 }
 
 /* ---------- GRISM Manager's pages ---------- */

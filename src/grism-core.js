@@ -5483,6 +5483,41 @@ export function parseStorageFiles(payload, { storage, dir } = {}) {
 export const parseStorageDirs = (payload) =>
   parseStorageFiles(payload).filter((r) => r.isDir).map((r) => r.name);
 
+/* The capture page's folder dropdown: the volume's top-level folders in name
+   order (an ext filesystem's lost+found is nobody's capture folder), with the
+   folder now chosen kept in the list when it is deeper than the top -- walked
+   into below -- or not listed (yet). */
+export function captureFolderChoices(topDirs, dir) {
+  const cur = String(dir ?? "").replace(/^\/+|\/+$/g, "");
+  const list = [...new Set((Array.isArray(topDirs) ? topDirs : []).map((d) => String(d ?? "").trim())
+    .filter((d) => d && d !== "lost+found"))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  if (cur && !list.includes(cur)) list.push(cur);
+  return list;
+}
+
+/* What the capture page remembers of its last use: interfaces, filter,
+   seconds, the volume and, per volume, the folder last used on it. Kept per
+   device -- a GRISM Manager serves every node's Studio from one origin, so one
+   key would hand one node's ports and folders to another. */
+export const capturePrefKey = (apiBase) => (apiBase ? `capture@${apiBase}` : "capture");
+export function restoredCapture(saved) {
+  const s = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  const stl = Math.trunc(Number(s.stl));
+  const dirs = s.dirs && typeof s.dirs === "object" && !Array.isArray(s.dirs)
+    ? Object.fromEntries(Object.entries(s.dirs).filter(([k, v]) => k && typeof v === "string")) : {};
+  return {
+    ports: Array.isArray(s.ports) ? [...new Set(s.ports.filter((p) => typeof p === "string" && p))] : [],
+    filter: typeof s.filter === "string" ? s.filter : "",
+    stl: stl >= 1 && stl <= 3600 ? stl : 5,
+    storage: typeof s.storage === "string" ? s.storage : "",
+    dirs,
+  };
+}
+/* The folder to open a volume on: the one last used there, else the default. */
+export const captureDirFor = (saved, storage, fallback = "snapshot") =>
+  saved?.dirs && Object.prototype.hasOwnProperty.call(saved.dirs, storage) ? saved.dirs[storage] : fallback;
+
 /* Path helpers for walking into and back out of directories. */
 export const joinDir = (dir, name) => [dir, name].map((p) => String(p ?? "").replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/");
 export const parentDir = (dir) => String(dir ?? "").replace(/^\/+|\/+$/g, "").split("/").slice(0, -1).join("/");
