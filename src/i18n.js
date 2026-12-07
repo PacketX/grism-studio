@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.373.2";
+export const STUDIO_VERSION = "2.374.0";
 
 export const I18N = {
   en: {
@@ -823,6 +823,10 @@ export const I18N = {
     "file.loadTip": "Reads {file} from the device again (the file being edited)",
     "file.back": "← back to {file}", "file.backTip": "Open {file} again, where you were",
     "file.menuTitle": "Configuration file",
+    "file.newTag": "new, not submitted", "file.download": "Download {file}", "file.delete": "Delete {file}", "file.noFree": "run1.xml to run15.xml are all taken",
+    "file.upTitle": "Upload a configuration file", "file.delOpen": "It is the file open in the editor: run.xml opens instead.",
+    "confirm.discardBodyNew": "Start {file} as a new, empty file? The edits not yet submitted are discarded.",
+    "confirm.replaceNew": "An empty document opens; it reaches the device when submitted from Export.",
     "file.whyShort.big": "over {max}", "file.whyShort.unknown": "size unknown",
     "file.why.big": "Over {max}: too big to open in the editor. Download it from Export → Other config files.",
     "file.why.unknown": "The device does not report this file's size (older firmware), so it is not opened in the editor.",
@@ -2130,6 +2134,10 @@ export const I18N = {
     "file.loadTip": "從裝置重新讀取 {file}(目前編輯的檔案)",
     "file.back": "← 回到 {file}", "file.backTip": "回到 {file} 剛才的位置",
     "file.menuTitle": "設定檔",
+    "file.newTag": "新檔,尚未送出", "file.download": "下載 {file}", "file.delete": "刪除 {file}", "file.noFree": "run1.xml～run15.xml 都已使用",
+    "file.upTitle": "上傳設定檔", "file.delOpen": "它是編輯中的檔案,刪除後改開 run.xml。",
+    "confirm.discardBodyNew": "要開一個新的空白 {file} 嗎?尚未送出的修改會捨棄。",
+    "confirm.replaceNew": "開啟空白文件;到「匯出」送出後才會存到裝置上。",
     "file.whyShort.big": "超過 {max}", "file.whyShort.unknown": "大小不明",
     "file.why.big": "超過 {max},檔案太大,無法在編輯器開啟。請到 匯出 → 其他設定檔 下載。",
     "file.why.unknown": "裝置沒有回報這個檔案的大小(較舊的韌體),無法在編輯器開啟。",

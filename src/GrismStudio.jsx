@@ -35,9 +35,9 @@ import {
   newUserProblem, changePasswordProblem, internalAccountsNoteKey, accountsErrorKey,
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
   extraRunFilesFrom, extraRunFileHref, freeExtraRunFileNames, extraRunFileNames, uploadRunFileTarget, runFileUploadWay, runXmlHeadProblem, formatFileSize, uploadSpaceCheck, storageLocationOf, parseAllowList, allowListCovers,
-  isExtraRunFileEditable, EXTRA_RUN_FILE_EDIT_LIMIT, MAIN_RUN_FILE, isMainRunFile, runFileChoices, runFileOpenProblem, snapshotFile, snapshotsOf, nextFreeId, crossFileFilterClashes,
+  EXTRA_RUN_FILE_EDIT_LIMIT, MAIN_RUN_FILE, isMainRunFile, runFileChoices, runFileOpenProblem, snapshotFile, snapshotsOf, nextFreeId, crossFileFilterClashes,
   runFileFilterHomes, otherFileFilters, withFilterHomes, filterUsersElsewhere, docChainsUsing,
-  newExtraRunFileProblem, grismStructureError, rootElementError, problemLine,
+  grismStructureError, rootElementError, problemLine,
   parseXsd, validateAgainstXsd, xsdProblemLine,
   countryOptions, mgmtPortNames, PORT_PICKER_FIELDS, portOptionsForField,
   savedConfigsFrom, buildSaveXmlName, nextSaveSlot, formatSavedTime,
@@ -748,6 +748,36 @@ export default function GrismStudio() {
       if (back) setTab("filters");
     } });
   }, [doLoadRunning, requestLoad, loadModules, tab, activeFilter, activeChain]);
+  /* the ▾'s file operations (2.374.0): a new list opens as an empty document
+     under its name -- it exists on the device once submitted from Export --
+     an upload and a delete go through RunFileOps */
+  const [fileOp, setFileOp] = useState(null);       // {kind: "delete", name} | {kind: "upload", file, name, problem}
+  const upInput = useRef(null);
+  const canWriteFiles = privAtLeast(login.priv, PRIV.OPERATOR);
+  const newRunFile = useCallback((name) => {
+    requestLoad({ kind: "new", file: name, run: () => {
+      const blank = normalizeDoc({ filters: [], inputs: [], outputs: [], actions: [], chains: [] });
+      docRef.current = blank; setDocRaw(blank);
+      resetHistory();
+      setDocSource("new");
+      setDocFile(name);
+      setBaseline(null); setBaselineDoc(null);
+      setActiveFilter(null); setActiveOutput(null); setActiveAction(null); setActiveChain(null);
+      setLoad({ state: "idle", msg: "" });
+      setReturnTo(null);
+      loadModules(); setModReloadSeq((n) => n + 1);
+      setTab("filters");
+    } });
+  }, [requestLoad, resetHistory, setDocFile, loadModules]);
+  const pickUpload = async (f) => {
+    if (upInput.current) upInput.current.value = "";
+    if (!f) return;
+    let problem = "";
+    try { problem = runXmlHeadProblem(await f.slice(0, 65536).text()); }
+    catch { problem = "xf.upUnreadable"; }
+    const taken = (runFiles ?? []).filter((c) => !isMainRunFile(c.name)).map((c) => c.name);
+    setFileOp({ kind: "upload", file: f, name: uploadRunFileTarget(f.name, taken), problem });
+  };
   const goBack = useCallback(() => {
     const r = returnTo;
     if (!r) return;
@@ -1193,7 +1223,11 @@ export default function GrismStudio() {
           )}
           {login.who && (
             <RunFilePicker file={docFile} choices={runFiles} open={fileMenu} t={t}
-              split={!onMainFile || (runFiles?.length ?? 0) > 1}
+              split={!onMainFile || (runFiles?.length ?? 0) > 1 || canWriteFiles}
+              canWrite={canWriteFiles} isNew={docSource === "new" && !onMainFile}
+              onDelete={(name) => { setFileMenu(false); setFileOp({ kind: "delete", name }); }}
+              onNew={(name) => { setFileMenu(false); newRunFile(name); }}
+              onUpload={() => { setFileMenu(false); upInput.current?.click(); }}
               state={load.state} busy={load.state === "loading"}
               onOpen={() => { setFileMenu(true); fetchRunFiles(); }}
               onClose={() => setFileMenu(false)}
@@ -1409,12 +1443,19 @@ export default function GrismStudio() {
           </div>
         </div>
       )}
+      <input ref={upInput} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
+        onChange={(e) => pickUpload(e.target.files?.[0])} />
+      <RunFileOps op={fileOp} setOp={setFileOp} files={runFiles} docFile={docFile} t={t}
+        onChanged={fetchRunFiles}
+        onDeletedOpen={() => doLoadRunning(MAIN_RUN_FILE)}
+        onUploadedOpen={(name) => loadRunning(name)} />
       {pendingLoad && (
         <div className="modal-scrim confirm-load-scrim" onClick={() => setPendingLoad(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">{t("confirm.discardTitle")}</div>
             <p className="modal-body">
-              {pendingLoad.kind === "running"
+              {pendingLoad.kind === "new" ? t("confirm.discardBodyNew").replace("{file}", pendingLoad.file)
+                : pendingLoad.kind === "running"
                 ? (pendingLoad.file && pendingLoad.file !== docFile
                     ? t("confirm.discardBodyFile").replace("{file}", pendingLoad.file)
                     : t("confirm.discardBodyRunning"))
@@ -1423,7 +1464,7 @@ export default function GrismStudio() {
             </p>
             <button className="opt drop" onClick={() => { const run = pendingLoad.run; setPendingLoad(null); run(); }}>
               <span className="opt-name">{t("confirm.discardLoad")}</span>
-              <span className="opt-desc">{pendingLoad.kind === "running" ? t("confirm.replaceRunning") : t("confirm.replaceTemplate")}</span>
+              <span className="opt-desc">{pendingLoad.kind === "running" ? t("confirm.replaceRunning") : pendingLoad.kind === "new" ? t("confirm.replaceNew") : t("confirm.replaceTemplate")}</span>
             </button>
             <button className="opt-cancel" onClick={() => setPendingLoad(null)}>{t("common.cancel")}</button>
           </div>
@@ -1584,8 +1625,7 @@ export default function GrismStudio() {
         )}
         {tab === "export" && (
           <ExportTab runXml={runXml} baseline={baseline} problems={allProblems} warnings={allWarnings} docSource={docSource} docFile={docFile} loggedIn={!!login.who} lang={lang} t={t}
-            onRunFilesChanged={fetchRunFiles}
-            onApplied={() => { setBaseline(runXml); setBaselineDoc(doc); }}
+            onApplied={() => { setBaseline(runXml); setBaselineDoc(doc); if (!onMainFile && docSource === "new") setDocSource("running"); fetchRunFiles(); }}
             onApplyXml={applyXmlToDoc}
             onGoto={gotoScope} />
         )}
@@ -1600,8 +1640,11 @@ export default function GrismStudio() {
    file over the size limit, or whose size the device does not report, is
    listed greyed with the reason; the Export tab's other files is where such a
    list is downloaded. No ▾ (split false) is the button alone. */
-function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, onOpen, onClose, onPick, children }) {
+function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, onOpen, onClose, onPick, children,
+  canWrite = false, isNew = false, onDelete, onNew, onUpload }) {
   const ref = useRef(null);
+  const [adding, setAdding] = useState(null);       // the name a new file would take, while choosing it
+  useEffect(() => { if (!open) setAdding(null); }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const down = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
@@ -1614,6 +1657,9 @@ function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, on
   useEffect(() => { if (!split && open) onClose(); }, [split, open, onClose]);
   const max = formatFileSize(EXTRA_RUN_FILE_EDIT_LIMIT);
   const list = choices ?? [{ name: MAIN_RUN_FILE, size: null, why: "" }];
+  // a new file not yet submitted is open but not on the device: listed, marked new
+  const rows = isNew && !list.some((c) => c.name === file) ? [...list, { name: file, size: null, why: "", fresh: true }] : list;
+  const free = freeExtraRunFileNames(rows.map((c) => c.name).filter((n) => !isMainRunFile(n)));
   return (
     <span className={"run-pick" + (split ? " split" : "")} ref={ref}>
       {children}
@@ -1625,21 +1671,46 @@ function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, on
       {split && open && (
         <div className="run-pick-menu" role="listbox">
           <div className="run-pick-head">{t("file.menuTitle")}</div>
-          {list.map((c) => {
+          {rows.map((c) => {
             const off = !!c.why, cur = c.name === file;
             return (
-              <button key={c.name} role="option" aria-selected={cur} aria-disabled={off}
-                className={"run-pick-item" + (cur ? " cur" : "") + (off ? " off" : "")}
-                onClick={() => { if (!off) onPick(c.name); }}
-                title={off ? t("file.why." + c.why).replace("{max}", max) : undefined}>
-                <span className="run-pick-check" aria-hidden="true">{cur ? "✓" : ""}</span>
-                <span className="mono run-pick-name">{c.name}</span>
-                <span className="run-pick-size">{c.size !== null ? formatFileSize(c.size) : ""}</span>
-                {off && <span className="run-pick-why">{t("file.whyShort." + c.why).replace("{max}", max)}</span>}
-              </button>);
+              <div key={c.name} className={"run-pick-row" + (cur ? " cur" : "") + (off ? " off" : "")}>
+                <button role="option" aria-selected={cur} aria-disabled={off}
+                  className={"run-pick-item" + (cur ? " cur" : "") + (off ? " off" : "")}
+                  onClick={() => { if (!off && !c.fresh) onPick(c.name); }}
+                  title={off ? t("file.why." + c.why).replace("{max}", max) : undefined}>
+                  <span className="run-pick-check" aria-hidden="true">{cur ? "✓" : ""}</span>
+                  <span className="mono run-pick-name">{c.name}</span>
+                  <span className="run-pick-size">{c.fresh ? t("file.newTag") : c.size !== null ? formatFileSize(c.size) : ""}</span>
+                  {off && <span className="run-pick-why">{t("file.whyShort." + c.why).replace("{max}", max)}</span>}
+                </button>
+                {!c.fresh && <a className="run-pick-act" href={apiUrl(extraRunFileHref(c.name))} download={c.name}
+                  title={t("file.download").replace("{file}", c.name)} aria-label={t("file.download").replace("{file}", c.name)}>↓</a>}
+                {canWrite && !isMainRunFile(c.name) && !c.fresh && (
+                  <button className="run-pick-act del" onClick={() => onDelete?.(c.name)}
+                    title={t("file.delete").replace("{file}", c.name)} aria-label={t("file.delete").replace("{file}", c.name)}>✕</button>)}
+              </div>);
           })}
           {choices === null && <div className="run-pick-note">{t("file.listing")}</div>}
-          {choices !== null && list.length === 1 && <div className="run-pick-note">{t("file.none")}</div>}
+          {canWrite && (
+            <div className="run-pick-ops">
+              {adding === null ? (
+                <>
+                  <button className="run-pick-op" disabled={!free.length} onClick={() => setAdding(free[0])}
+                    title={free.length ? undefined : t("file.noFree")}>＋ {t("xf.add")}</button>
+                  <button className="run-pick-op" onClick={() => onUpload?.()}>↑ {t("xf.upload")}</button>
+                </>
+              ) : (
+                <span className="run-pick-new">
+                  <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label={t("xf.namePick")}>
+                    {free.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                  <button className="run-pick-op on" onClick={() => onNew?.(adding)}>{t("xf.create")}</button>
+                  <button className="run-pick-op" onClick={() => setAdding(null)}>{t("xf.cancel")}</button>
+                </span>
+              )}
+            </div>
+          )}
           <div className="run-pick-note">{t("file.note").replace("{max}", max)}</div>
         </div>
       )}
@@ -11421,159 +11492,60 @@ function SavedConfigs({ runXml, onLoadXml, lang, open, onClose, t, inline = fals
 }
 
 /* ============================================================
-   Other config files (run1.xml … run15.xml)
+   The device's run files: new, upload, delete (2.374.0)
 
-   Deliberately understated: the intended workflow is run.xml on the pane
-   above, and these are the exception -- extra filter lists, usually dropped
-   in over sftp. Collapsed by default, and it says nothing at all when the
-   device has none.
-
-   Small files open in the same editor run.xml uses and submit through
-   submitxml. Past the size limit the core sets, a file is download-only:
-   these reach tens of megabytes and would wedge a textarea.
+   The Export tab's 其他設定檔 strip is gone (the user: 這樣其他設定檔那邊好像
+   可以拿掉 把新增檔案跟上傳檔案放到載入裝置設定的下拉選單裡面): a list file
+   opens in the editor itself since 2.368.0, and a filter of another file is
+   seen from the one open since 2.373.0, so what the strip still did moved
+   into the ▾ beside 載入裝置設定 -- each file's download and delete on its
+   row, 新增檔案 and 上傳檔案 under the list. This holds what those start:
+   the upload's staging (the name it goes in under, a replace said so), its
+   progress and the wait for the device, and the delete's confirm.
    ============================================================ */
-function OtherConfigFiles({ t, onList }) {
+function RunFileOps({ op, setOp, files, docFile, t, onChanged, onDeletedOpen, onUploadedOpen }) {
   const tr = t || ((k) => k);
-  const [open, setOpen] = useState(false);   // the strip is visible; the list unfolds on demand
-  const [files, setFiles] = useState(null);      // null until first load
-  const [listErr, setListErr] = useState(false);
-  const [busy, setBusy] = useState("");          // name currently being read
-  const [editing, setEditing] = useState(null);  // { name, text, dirty }
   const [state, setState] = useState({ kind: "idle", msg: "" });
-  const [adding, setAdding] = useState(null);    // chosen name while adding
-  const [confirmDel, setConfirmDel] = useState(null);
-  const [apply, setApply] = useState({ active: false, msg: "", warn: "" });
-  const [schema, setSchema] = useState(undefined);   // undefined = still loading
-  const [upload, setUpload] = useState(null);    // { file, name, problem } while a file from this computer is staged
-  const [prog, setProg] = useState(null);        // { sent, total, writing, t0 } while it goes up
-  const upRef = useRef(null);
+  const [apply, setApply] = useState({ active: false, msg: "" });
+  const [prog, setProg] = useState(null);        // { sent, total, writing, t0 } while a file goes up
   const upXhr = useRef(null);
-
-  useEffect(() => { if (open) loadRunSchema().then(setSchema); }, [open]);
   useEffect(() => () => upXhr.current?.abort(), []);
-  /* the file picker beside 載入裝置設定 shows only while the device has more
-     than run.xml: a file added, uploaded or deleted here re-reads its list */
-  const listKey = files ? files.map((f) => f.name).join(",") : null;
-  useEffect(() => { if (listKey !== null) onList?.(); }, [listKey, onList]);
-  /* A passing word ("saved", "deleted", "uploaded") that clears itself after
-     a while -- unless something newer has taken its place by then, which a
-     plain timer would wipe as well. */
-  const sayFor = (st, ms) => {
-    setState(st);
-    setTimeout(() => setState((cur) => (cur === st ? { kind: "idle", msg: "" } : cur)), ms);
-  };
+  useEffect(() => { setState({ kind: "idle", msg: "" }); }, [op?.kind, op?.name]);
+  const taken = (files ?? []).filter((f) => !isMainRunFile(f.name)).map((f) => f.name);
+  const close = () => { if (!prog && state.kind !== "sending" && state.kind !== "wait") setOp(null); };
 
   const fetchList = async () => {
     const res = await fetch("/grism/task/get_running_filelist", { credentials: "include" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return extraRunFilesFrom(await res.json());
   };
-
-  const load = useCallback(async () => {
-    try {
-      setFiles(await fetchList());
-      setListErr(false);
-    } catch {
-      setFiles([]);
-      // a flag, not the message: translating here would tie this callback to
-      // tr, which is a new function on every render
-      setListErr(true);
-    }
-  }, []);
-
-  /* submitxml writes the file to ftproot and drops a .ok next to it; the device
-     moves it into running-config a moment later. Reloading straight away shows
-     a list without the file in it -- or, for a file replaced, the old one under
-     the same name, and a list loaded live never even marks the device as
-     loading -- so wait for it to turn up with the size it was sent with, and
-     give up rather than spin if it never does. Answers whether it saw it. */
-  const loadUntilPresent = async (name, size = null, tries = 12) => {
+  /* submitxml writes the file to ftproot and the watcher moves it a moment
+     later -- and a list loaded live never sets loading -- so the list is read
+     until the file shows with the size it was sent with. */
+  const untilPresent = async (name, size, tries = 60) => {
     for (let i = 0; i < tries; i++) {
-      try {
-        const listed = await fetchList();
-        setFiles(listed); setListErr(false);
-        if (listed.some((f) => f.name === name && (size === null || f.size === null || f.size === size))) return true;
-      } catch { /* keep trying; the final load() reports a lasting failure */ }
+      try { if ((await fetchList()).some((f) => f.name === name && (size === null || f.size === null || f.size === size))) return true; }
+      catch { /* keep trying */ }
       await new Promise((r) => setTimeout(r, 600));
     }
-    await load();
     return false;
-  };
-  // what the form submit leaves on the device: pywww strips the data
-  const formSize = (text) => new TextEncoder().encode(String(text).trim()).length;
-
-  /* List the files as soon as the export page shows this section, not only
-     once it is opened: the count beside the title is what the closed state is
-     for, and loading lazily left it blank until someone clicked "show". */
-  useEffect(() => { if (files === null) load(); }, [files, load]);
-
-  const openFile = async (name) => {
-    setBusy(name); setState({ kind: "idle", msg: "" });
-    try {
-      const res = await fetch(extraRunFileHref(name), { credentials: "include" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      setEditing({ name, text: await res.text() });
-    } catch {
-      setState({ kind: "err", msg: tr("xf.loadFailed") });
-    } finally { setBusy(""); }
-  };
-
-  const submitFile = async (name, text) => {
-    setState({ kind: "sending", msg: "" });
-    try {
-      const body = new URLSearchParams();
-      body.set("filename", name);
-      body.set("data", text);
-      const res = await fetch("/grism/task/submitxml", {
-        method: "POST", credentials: "include",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString(),
-      });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      setEditing(null); setAdding(null);
-      // the device applies the file the same way it applies run.xml, so hold
-      // the screen until it says it has finished
-      setApply({ active: true, msg: tr("ex.applying"), warn: "" });
-      const warn = await waitForDeviceApply((msg) => setApply({ active: true, msg, warn: "" }));
-      setApply({ active: false, msg: "", warn });
-      setState({ kind: "sending", msg: "" });
-      await loadUntilPresent(name, formSize(text));
-      if (warn) setState({ kind: "err", msg: warn });
-      else sayFor({ kind: "ok", msg: tr("xf.saved") }, 2500);
-    } catch (e) {
-      setState({ kind: "err", msg: tr("xf.submitFailed") + ": " + (e.message || e) });
-    }
   };
 
   const deleteFile = async (name) => {
-    setConfirmDel(null);
     setState({ kind: "sending", msg: "" });
     try {
       const res = await fetch("/grism/task/del_running?name=" + encodeURIComponent(name), { credentials: "include" });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      if (editing?.name === name) setEditing(null);
-      await load();
-      sayFor({ kind: "ok", msg: tr("xf.deleted") }, 2500);
+      setOp(null);
+      await onChanged?.();
+      if (name === docFile) onDeletedOpen?.();
     } catch {
       setState({ kind: "err", msg: tr("xf.deleteFailed") });
     }
   };
 
-  /* A file from this computer: staged with the name it will go in as, after a
-     look at its first 64 KB -- a list of hundreds of MB is never read whole
-     here. */
-  const pickUpload = async (f) => {
-    if (upRef.current) upRef.current.value = "";
-    if (!f) return;
-    setState({ kind: "idle", msg: "" }); setEditing(null); setAdding(null);
-    let problem = "";
-    try { problem = runXmlHeadProblem(await f.slice(0, 65536).text()); }
-    catch { problem = "xf.upUnreadable"; }
-    setUpload({ file: f, name: uploadRunFileTarget(f.name, (files ?? []).map((x) => x.name)), problem });
-  };
-
   const sendUpload = async () => {
-    const { file: f, name } = upload;
+    const { file: f, name } = op;
     setState({ kind: "sending", msg: "" });
     try {
       // the device's own word on whether it streams a submit; an older pywww
@@ -11591,9 +11563,6 @@ function OtherConfigFiles({ t, onList }) {
       const res = await new Promise((resolve, reject) => {
         const x = new XMLHttpRequest();
         upXhr.current = x;
-        // streamed, the name rides in the URL, so the device knows where the
-        // body goes before it arrives and writes it straight into place; the
-        // form way is the old submit, filename and data
         x.open("POST", "/grism/task/submitxml" + (way.way === "stream" ? "?" + new URLSearchParams({ filename: name }) : ""));
         x.withCredentials = true;
         x.upload.onprogress = (e) => setProg({ sent: Math.min(e.loaded, f.size), total: f.size, writing: e.loaded >= e.total, t0 });
@@ -11622,50 +11591,28 @@ function OtherConfigFiles({ t, onList }) {
         try { ans = JSON.parse(why); } catch { /* below */ }
         if (!ans?.ok || Number(ans.size) !== f.size) throw new Error(tr("xf.upNotTaken"));
       }
-      setUpload(null);
-      setApply({ active: true, msg: tr("ex.applying"), warn: "" });
-      const warn = await waitForDeviceApply((msg) => setApply({ active: true, msg, warn: "" }));
-      setApply({ active: false, msg: "", warn });
+      setApply({ active: true, msg: tr("ex.applying") });
+      const warn = await waitForDeviceApply((msg) => setApply({ active: true, msg }));
+      setApply({ active: false, msg: "" });
       setState({ kind: "wait", msg: tr("xf.upWaiting").replace("{name}", name) });
-      if (!(await loadUntilPresent(name, way.way === "stream" ? f.size : formSize(text), 60))) {
-        setState({ kind: "warn", msg: tr("xf.upNotListed").replace("{name}", name) });
-        return;
-      }
-      if (warn) setState({ kind: "err", msg: warn });
-      else sayFor({ kind: "ok", msg: tr("xf.uploaded").replace("{name}", name) }, 4000);
+      // what the form submit leaves on the device: pywww strips the data
+      const landed = await untilPresent(name, way.way === "stream" ? f.size : new TextEncoder().encode(String(text).trim()).length);
+      await onChanged?.();
+      if (!landed) { setState({ kind: "warn", msg: tr("xf.upNotListed").replace("{name}", name) }); return; }
+      if (warn) { setState({ kind: "err", msg: warn }); return; }
+      setOp(null);
+      if (name === docFile) onUploadedOpen?.(name);
     } catch (e) {
       upXhr.current = null; setProg(null);
       setState({ kind: "err", msg: tr("xf.upFailed") + ": " + (e.message || e) });
     }
   };
 
-  const formatEditing = () => {
-    try { setEditing({ ...editing, text: formatXml(editing.text) }); }
-    catch { /* indent only; editErr reports the syntax itself */ }
-  };
-
-  const taken = (files ?? []).map((f) => f.name);
-  const free = freeExtraRunFileNames(taken);
-  const addProblem = adding === null ? "" : newExtraRunFileProblem(adding, taken);
-  /* Checked against the device's own run.xsd, so the vocabulary is whatever
-     this firmware actually understands -- a schema failure refuses the submit.
-     Without a schema to check against, fall back to the structural check so a
-     device too old to serve one is still usable. Field-value complaints stay
-     advisory: these files are fragments and may lean on what run.xml defines. */
-  /* Memoised on the text being edited: as bare render-body expressions these
-     four re-parsed the file on every render of the page, including renders
-     caused by typing somewhere else entirely. */
-  const editText = editing ? editing.text : null;
-  const structErr = React.useMemo(() => (editText ? grismStructureError(editText) : ""), [editText]);
-  const xsdProblems = React.useMemo(
-    () => (editText && !structErr && schema ? validateAgainstXsd(editText, schema) : []),
-    [editText, structErr, schema]);
-  const editErr = structErr || (xsdProblems.length ? xsdProblemLine(xsdProblems[0]) : "");
-  const editIssues = React.useMemo(
-    () => (editText && !editErr ? grismXmlProblems(editText) : []), [editText, editErr]);
-
+  if (!op && !apply.active) return null;
+  const busy = state.kind === "sending" || state.kind === "wait" || !!prog;
+  const target = op?.kind === "upload" ? (files ?? []).find((f) => f.name === op.name) : null;
   return (
-    <section className="xfiles">
+    <>
       {apply.active && (
         <div className="apply-overlay">
           <div className="apply-card">
@@ -11675,152 +11622,68 @@ function OtherConfigFiles({ t, onList }) {
           </div>
         </div>
       )}
-      <button className="xf-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {tr("xf.title")}
-        {files && files.length > 0 && <span className="xf-count">{files.length}</span>}
-        <span className="xf-chev">{open ? tr("xf.hide") : tr("xf.show")}</span>
-      </button>
-      {open && (
-        <div className="xf-body">
-          <p className="xf-note">{tr("xf.note")}</p>
-          {listErr && <p className="submit-note err">{tr("xf.listFailed")}</p>}
-          {files !== null && files.length === 0 && !listErr && <p className="xf-empty">{tr("xf.none")}</p>}
-          {files !== null && files.length > 0 && (
-            <ul className="xf-list">
-              {files.map((f) => {
-                const editable = isExtraRunFileEditable(f.size);
-                return (
-                  <li key={f.name} className={editing?.name === f.name ? "on" : ""}>
-                    <code className="xf-name">{f.name}</code>
-                    <span className="xf-size">
-                      {f.size === null ? tr("xf.unknownSize") : formatFileSize(f.size)}
-                      {!editable && f.size !== null && <span className="xf-big"> · {tr("xf.tooBig")}</span>}
-                    </span>
-                    {editable
-                      ? <button className="copy-btn" disabled={busy === f.name} onClick={() => openFile(f.name)}>
-                          {busy === f.name ? tr("xf.loading") : tr("xf.open")}</button>
-                      : <a className="copy-btn" href={apiUrl(extraRunFileHref(f.name))} download={f.name}>{tr("xf.download")}</a>}
-                    <button className="copy-btn xf-del" onClick={() => setConfirmDel(f.name)}>{tr("xf.delete")}</button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          <input ref={upRef} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
-            onChange={(e) => pickUpload(e.target.files?.[0])} />
-          {upload && (() => {
-            const target = (files ?? []).find((f) => f.name === upload.name);
-            const sending = state.kind === "sending" || state.kind === "wait";
-            return (
-              <div className="xf-new xf-upload">
-                <span className="xf-up-file"><code>{upload.file.name}</code> <span className="dim">{formatFileSize(upload.file.size)}</span></span>
-                <label>{tr("xf.upAs")}
-                  <select value={upload.name} disabled={sending} onChange={(e) => setUpload({ ...upload, name: e.target.value })}>
-                    {!upload.name && <option value="">{tr("xf.upPick")}</option>}
-                    {extraRunFileNames().map((n) => <option key={n} value={n}>
-                      {n}{taken.includes(n) ? " · " + tr("xf.upReplaces") : ""}</option>)}
-                  </select>
-                </label>
-                {!prog && <button className="submit-btn" disabled={!upload.name || !!upload.problem || sending} onClick={sendUpload}>
-                  {sending ? tr("xf.submitting") : target ? tr("xf.upReplace") : tr("xf.upGo")}</button>}
-                {!prog && <button className="copy-btn" disabled={sending} onClick={() => setUpload(null)}>{tr("xf.cancel")}</button>}
-                {upload.problem && <span className="submit-note err">{tr(upload.problem)}</span>}
-                {!upload.problem && target && <span className="submit-note warn">
-                  {tr("xf.upReplaceNote").replace("{name}", target.name)
-                    .replace("{size}", target.size === null ? tr("xf.unknownSize") : formatFileSize(target.size))}</span>}
-              </div>
-            );
-          })()}
-          {prog && (() => {
-            const p = prog.total > 0 ? Math.min(100, Math.floor((prog.sent / prog.total) * 100)) : 0;
-            const secs = (Date.now() - prog.t0) / 1000;
-            const rate = secs > 1 ? prog.sent / secs : 0;
-            return (
-              <div className="upload-prog">
-                <div className="upload-prog-row">
-                  <span className="mono upload-prog-name">{upload?.name}</span>
-                  <span className="upload-prog-pct mono">{prog.writing ? tr("in.upWriting") : p + "%"}</span>
-                  <button className="copy-btn" onClick={() => upXhr.current?.abort()}>{tr("xf.cancel")}</button>
-                </div>
-                <div className="upload-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}>
-                  <div style={{ width: p + "%" }} /></div>
-                <div className="dim mono upload-prog-sub">{formatFileSize(prog.sent)} / {formatFileSize(prog.total)}
-                  {rate > 0 && <> · {formatFileSize(Math.round(rate))}/s</>}</div>
-              </div>
-            );
-          })()}
-
-          {adding === null
-            ? !upload && <div className="xf-adds">
-                {free.length > 0 && <button className="xf-add" onClick={() => setAdding(free[0])}>{tr("xf.add")}</button>}
-                <button className="xf-add" onClick={() => upRef.current?.click()}>{tr("xf.upload")}</button>
-              </div>
-            : (
-              <div className="xf-new">
-                <label>{tr("xf.namePick")}
-                  <select value={adding} onChange={(e) => setAdding(e.target.value)}>
-                    {free.map((n) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                </label>
-                <button className="copy-btn" disabled={!!addProblem}
-                  onClick={() => { setEditing({ name: adding, text: "<run>\n</run>" }); setAdding(null); }}>
-                  {tr("xf.create")}</button>
-                <button className="copy-btn" onClick={() => setAdding(null)}>{tr("xf.cancel")}</button>
-                {addProblem && <span className="submit-note err">{tr(addProblem)}</span>}
-              </div>
-            )}
-
-          {editing && (
-            <div className="xf-edit">
-              <div className="xb-head">
-                <span className="xb-title"><code>{editing.name}</code></span>
-                <div className="xb-actions">
-                  <button className="copy-btn" onClick={() => setEditing(null)}>{tr("xf.cancel")}</button>
-                  <button className="copy-btn" onClick={formatEditing}>{tr("ex.format")}</button>
-                  <button className="submit-btn" disabled={!!editErr || state.kind === "sending"}
-                    onClick={() => submitFile(editing.name, editing.text)}>
-                    {state.kind === "sending" ? tr("xf.submitting") : tr("xf.submit")}</button>
-                </div>
-              </div>
-              <p className="xf-note">{tr("xf.editingNote")}</p>
-              <XmlEditor value={editing.text} onChange={(v) => setEditing({ ...editing, text: v })} />
-              {/* syntax first -- a file that will not parse cannot be submitted --
-                  then the GRISM field checks, which inform without blocking: these
-                  files are fragments and may reference things run.xml defines. */}
-              {editErr && <p className="submit-note err">{tr("set.xmlInvalid")}: {editErr}
-                {xsdProblems.length > 1 && <> ({xsdProblems.length} {tr("ex.issues")})</>}</p>}
-              {!editErr && editIssues.length > 0 && (
-                <p className="submit-note warn">
-                  {editIssues.length} {editIssues.length > 1 ? tr("ex.issues") : tr("ex.issue")}:{" "}
-                  {editIssues.slice(0, 3).map(problemLine).join("; ")}
-                  {editIssues.length > 3 ? "…" : ""}</p>
-              )}
-              {!editErr && editIssues.length === 0 && <p className="submit-note ok">{tr("ex.xmlOk")}</p>}
-            </div>
-          )}
-
-          {state.kind === "err" && <p className="submit-note err">{state.msg}</p>}
-          {state.kind === "warn" && <p className="submit-note warn">{state.msg}</p>}
-          {state.kind === "wait" && <p className="submit-note">{state.msg}</p>}
-          {state.kind === "ok" && <p className="submit-note ok">{state.msg}</p>}
-
-          {confirmDel && (
-            <div className="modal-scrim" onClick={() => setConfirmDel(null)}>
-              <div className="modal modal-warn" onClick={(e) => e.stopPropagation()}>
-                <div className="modal-title">{tr("xf.deleteTitle")}</div>
-                <p className="modal-body"><code>{confirmDel}</code> — {tr("xf.deleteBody")}</p>
-                <button className="opt drop" onClick={() => deleteFile(confirmDel)}>
-                  <span className="opt-name">{tr("xf.deleteConfirm")}</span>
-                  <span className="opt-desc">{tr("xf.deleteBody")}</span>
-                </button>
-                <button className="opt-cancel" onClick={() => setConfirmDel(null)}>{tr("xf.cancel")}</button>
-              </div>
-            </div>
-          )}
+      {op?.kind === "delete" && (
+        <div className="modal-scrim" onClick={close}>
+          <div className="modal modal-warn" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">{tr("xf.deleteTitle")}</div>
+            <p className="modal-body"><code>{op.name}</code> — {tr("xf.deleteBody")}
+              {op.name === docFile && <> {tr("file.delOpen")}</>}</p>
+            <button className="opt drop" disabled={busy} onClick={() => deleteFile(op.name)}>
+              <span className="opt-name">{state.kind === "sending" ? tr("xf.submitting") : tr("xf.deleteConfirm")}</span>
+              <span className="opt-desc">{tr("xf.deleteBody")}</span>
+            </button>
+            {state.kind === "err" && <p className="submit-note err">{state.msg}</p>}
+            <button className="opt-cancel" onClick={close}>{tr("xf.cancel")}</button>
+          </div>
         </div>
       )}
-    </section>
+      {op?.kind === "upload" && (
+        <div className="modal-scrim" onClick={close}>
+          <div className="modal run-up-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">{tr("file.upTitle")}</div>
+            <p className="modal-body"><code>{op.file.name}</code> <span className="dim">{formatFileSize(op.file.size)}</span></p>
+            <label className="run-up-as">{tr("xf.upAs")}
+              <select value={op.name} disabled={busy} onChange={(e) => setOp({ ...op, name: e.target.value })}>
+                {!op.name && <option value="">{tr("xf.upPick")}</option>}
+                {extraRunFileNames().map((n) => <option key={n} value={n}>
+                  {n}{taken.includes(n) ? " · " + tr("xf.upReplaces") : ""}</option>)}
+              </select>
+            </label>
+            {op.problem && <p className="submit-note err">{tr(op.problem)}</p>}
+            {!op.problem && target && <p className="submit-note warn">
+              {tr("xf.upReplaceNote").replace("{name}", target.name)
+                .replace("{size}", target.size === null ? tr("xf.unknownSize") : formatFileSize(target.size))}</p>}
+            {prog && (() => {
+              const pc = prog.total > 0 ? Math.min(100, Math.floor((prog.sent / prog.total) * 100)) : 0;
+              const secs = (Date.now() - prog.t0) / 1000;
+              const rate = secs > 1 ? prog.sent / secs : 0;
+              return (
+                <div className="upload-prog">
+                  <div className="upload-prog-row">
+                    <span className="mono upload-prog-name">{op.name}</span>
+                    <span className="upload-prog-pct mono">{prog.writing ? tr("in.upWriting") : pc + "%"}</span>
+                    <button className="copy-btn" onClick={() => upXhr.current?.abort()}>{tr("xf.cancel")}</button>
+                  </div>
+                  <div className="upload-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pc}>
+                    <div style={{ width: pc + "%" }} /></div>
+                  <div className="dim mono upload-prog-sub">{formatFileSize(prog.sent)} / {formatFileSize(prog.total)}
+                    {rate > 0 && <> · {formatFileSize(Math.round(rate))}/s</>}</div>
+                </div>
+              );
+            })()}
+            {state.kind === "wait" && <p className="submit-note">{state.msg}</p>}
+            {state.kind === "warn" && <p className="submit-note warn">{state.msg}</p>}
+            {state.kind === "err" && <p className="submit-note err">{state.msg}</p>}
+            {!prog && (
+              <div className="run-up-actions">
+                <button className="copy-btn" disabled={busy} onClick={close}>{tr("xf.cancel")}</button>
+                <button className="submit-btn" disabled={!op.name || !!op.problem || busy} onClick={sendUpload}>
+                  {busy ? tr("xf.submitting") : target ? tr("xf.upReplace") : tr("xf.upGo")}</button>
+              </div>)}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -13543,7 +13406,7 @@ function VersionHistory({ files, file = MAIN_RUN_FILE, onLoad, onDelete, busy, l
   );
 }
 
-function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, onApplyXml, onApplied, onRunFilesChanged, docSource, docFile = MAIN_RUN_FILE, loggedIn, lang, t }) {
+function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, onApplyXml, onApplied, docSource, docFile = MAIN_RUN_FILE, loggedIn, lang, t }) {
   const tr = t || ((k) => k);
   const [copied, setCopied] = useState(false);
   const [submit, setSubmit] = useState({ state: "idle", msg: "" }); // idle | sending | ok | error
@@ -13879,7 +13742,6 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
           <VersionHistory files={history} file={docFile} onLoad={loadVersion} onDelete={deleteVersion} busy={histBusy} lang={lang} tr={tr} />
         </>}
       </aside>
-      {loggedIn && <OtherConfigFiles t={t} onList={onRunFilesChanged} />}
     </div>
   );
 }

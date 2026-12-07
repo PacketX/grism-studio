@@ -2746,3 +2746,22 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
   margin-right:6px; white-space:nowrap; cursor:pointer;}
 .return-chip:hover{background:rgba(var(--accent-rgb), .1);}
 .side-filter-bar button{width:auto; flex:none; padding:6px 14px;}
+
+/* 2.374.0: the ▾'s rows carry a download and a delete; new and upload under the list */
+.run-pick-row{display:flex; align-items:center; gap:2px;}
+.run-pick-row .run-pick-item{flex:1 1 auto; min-width:0;}
+.run-pick-act{flex:none; width:26px; height:26px; display:inline-flex; align-items:center; justify-content:center; border-radius:5px;
+  background:transparent; border:1px solid transparent; color:var(--txt-dim); font-size:13px; text-decoration:none; cursor:pointer; opacity:.55;}
+.run-pick-row:hover .run-pick-act{opacity:1;}
+.run-pick-act:hover{border-color:var(--line-2); color:var(--txt);}
+.run-pick-act.del:hover{color:var(--notmatch); border-color:var(--notmatch);}
+.run-pick-ops{display:flex; gap:6px; flex-wrap:wrap; padding:8px 8px 4px; margin-top:4px; border-top:1px solid var(--line);}
+.run-pick-op{background:transparent; border:1px dashed var(--line-2); color:var(--txt); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer;}
+.run-pick-op:hover:not(:disabled){border-color:var(--accent); color:var(--accent);}
+.run-pick-op:disabled{opacity:.45; cursor:default;}
+.run-pick-op.on{border-style:solid; border-color:var(--accent); color:var(--accent);}
+.run-pick-new{display:inline-flex; gap:6px; align-items:center;}
+.run-pick-new select{font-size:12px;}
+.run-up-modal{max-width:520px;}
+.run-up-as{display:flex; align-items:center; gap:8px; margin:8px 0;}
+.run-up-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:12px;}
