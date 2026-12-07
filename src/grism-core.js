@@ -6614,6 +6614,173 @@ export function outputLabel(o) {
   return name && port ? `${name} · ${port}` : (name || port);
 }
 
+/* ===================== searching the document (2.376.0) =====================
+   The pipeline's 搜尋 (the user, 2026-12-07: 封包處理內新增搜尋功能 例如我想知道
+   鏈結 有哪幾個地方有P1輸出 或是篩選器哪裡有出現ip 192.168.1.19等). What the
+   query is decides how it compares:
+   - a port or an id (P1, V12, M0, F12, O3, I2, A1): token for token, so P1 is
+     not P10 -- a chain's ingress and destinations, the rows that name a filter,
+     an output's port (and the rows that send to that output), a find whose
+     content is that port;
+   - an IPv4 address: a find whose content is that address, or a network, a
+     mask, a range or an octet pattern holding it ("within"), and the chain
+     rows that test such a filter;
+   - anything else: a case-blind substring of names, notes, comments, a find's
+     field and content, an output's or input's settings.
+   `others`: the filters of the device's other files read beside the document
+   ([{f, file}], withFilterHomes) -- searched too, each result naming its file
+   (scope "file:<file>:F<id>"), and the open file's rows that test them found.
+   Returns [{kind, scope, id, title, file?, hits: [{text, how}]}], scope for gotoScope. */
+const SEARCH_TOKEN_RE = /^[A-Za-z]{1,5}\d+$/;
+const ipv4Num = (v) => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(v ?? "").trim());
+  if (!m) return null;
+  const o = m.slice(1).map(Number);
+  return o.some((x) => x > 255) ? null : (((o[0] << 24) >>> 0) + (o[1] << 16) + (o[2] << 8) + o[3]) >>> 0;
+};
+/* whether a find's content holds an address: "exact", "within" (a network, a
+   mask, a range, an octet pattern) or null; several values, comma or space apart */
+export function ipCovers(content, ip) {
+  let best = null;
+  for (const raw of String(content ?? "").split(/[\s,;]+/).filter(Boolean)) {
+    const v = raw.trim();
+    const n = ipv4Num(v);
+    if (n !== null) { if (n === ip) return "exact"; continue; }
+    let m = /^([\d.]+)\/(\d{1,2})$/.exec(v);
+    if (m) {
+      const base = ipv4Num(m[1]), bits = Number(m[2]);
+      if (base !== null && bits <= 32) {
+        const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+        if (((base & mask) >>> 0) === ((ip & mask) >>> 0)) { if (bits === 32) return "exact"; best = "within"; }
+      }
+      continue;
+    }
+    m = /^([\d.]+)\/([\d.]+)$/.exec(v);
+    if (m) {
+      const base = ipv4Num(m[1]), mask = ipv4Num(m[2]);
+      if (base !== null && mask !== null && ((base & mask) >>> 0) === ((ip & mask) >>> 0)) best = "within";
+      continue;
+    }
+    m = /^([\d.]+)-([\d.]+)$/.exec(v);
+    if (m && ipv4Num(m[1]) !== null && ipv4Num(m[2]) !== null) {
+      if (ip >= ipv4Num(m[1]) && ip <= ipv4Num(m[2])) best = "within";
+      continue;
+    }
+    // octets: N, N-M or * each (10.0.0.1-50, 10.*.1.1)
+    const parts = v.split(".");
+    if (parts.length === 4 && parts.every((x) => /^(\*|\d{1,3}(-\d{1,3})?)$/.test(x))) {
+      const ipo = [ip >>> 24, (ip >>> 16) & 255, (ip >>> 8) & 255, ip & 255];
+      if (parts.every((x, i) => x === "*" || (x.includes("-") ? (ipo[i] >= +x.split("-")[0] && ipo[i] <= +x.split("-")[1]) : +x === ipo[i]))) best = "within";
+    }
+  }
+  return best;
+}
+const searchToks = (v) => String(v ?? "").split(/[\s,;]+/).map((x) => x.replace(/^!/, "").trim().toUpperCase()).filter(Boolean);
+
+export function searchDoc(doc, query, t = (k) => k, others = []) {
+  const q = String(query ?? "").trim();
+  if (!q) return [];
+  const ip = ipv4Num(q);
+  const mode = ip !== null ? "ip" : SEARCH_TOKEN_RE.test(q) ? "token" : "text";
+  const tok = q.toUpperCase(), low = q.toLowerCase();
+  const word = new RegExp(`(^|[^A-Za-z0-9])${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9])`, "i");
+  // free text: a substring; a token query in free text is a whole word (P1 is not in "P10")
+  const inText = (v) => { const s = String(v ?? ""); return s && (mode === "token" ? word.test(s) : mode === "text" ? s.toLowerCase().includes(low) : s.includes(q)); };
+  const inToks = (v) => searchToks(v).includes(tok);
+  const out = [];
+  const push = (kind, scope, id, title, hits) => { if (hits.length) out.push({ kind, scope, id, title, hits }); };
+  const findText = (f) => `${f.field} ${f.rel} ${f.val}`;
+  const fieldLabelOf = (f) => FIELD_INDEX[f.field]?.label ?? "";
+
+  // filters: what each one holds, and for an address, which ones hold it
+  const ipFilters = new Map();   // "F12" -> "exact" | "within"
+  const own = new Set((doc.filters ?? []).map((f) => Number(f.id)));
+  [...(doc.filters ?? []).map((f) => ({ f, file: "" })), ...(others ?? []).filter((o) => o?.f && !own.has(Number(o.f.id)))].forEach(({ f, file }) => {
+    const hits = [];
+    if (mode === "token" && tok === "F" + f.id) hits.push({ text: t("srch.self"), how: "exact" });
+    ["name", "alt", "_comment"].forEach((k) => { if (mode !== "ip" && inText(f[k])) hits.push({ text: `${t("srch.f." + k)}: ${String(f[k]).trim()}`, how: "text" }); });
+    (function walk(n) {
+      if (!n) return;
+      if (n.t === "find") {
+        if (mode === "ip") {
+          const how = ipCovers(n.val, ip);
+          if (how) { hits.push({ text: findText(n), how }); const k = "F" + f.id; if (ipFilters.get(k) !== "exact") ipFilters.set(k, how); }
+        } else if (mode === "token" ? inToks(n.val) || inText(n.val) : inText(findText(n)) || inText(fieldLabelOf(n))) {
+          hits.push({ text: findText(n), how: mode === "token" && inToks(n.val) ? "exact" : "text" });
+        }
+        return;
+      }
+      (n.children ?? []).forEach(walk);
+    })(f.root);
+    if (file) { if (hits.length) out.push({ kind: "filter", scope: `file:${file}:F${f.id}`, id: f.id, file, title: `${filterLabel(f)} (${file})`, hits }); }
+    else push("filter", "F" + f.id, f.id, filterLabel(f), hits);
+  });
+
+  // outputs: their port and settings; for a port, the outputs that send there
+  const outVia = new Map();      // "O3" -> its port, when that port is the token searched for
+  (doc.outputs ?? []).forEach((o) => {
+    const hits = [];
+    if (mode === "token" && tok === "O" + o.id) hits.push({ text: t("srch.self"), how: "exact" });
+    if (mode === "token" && inToks(o.port)) { hits.push({ text: `${t("srch.port")}: ${o.port}`, how: "exact" }); outVia.set("O" + o.id, o.port); }
+    if (mode === "text" && inText(o.port)) hits.push({ text: `${t("srch.port")}: ${o.port}`, how: "text" });
+    ["name", "alt", "_comment"].forEach((k) => { if (mode !== "ip" && inText(o[k])) hits.push({ text: `${t("srch.f." + k)}: ${String(o[k]).trim()}`, how: "text" }); });
+    (o.mods ?? []).forEach((m) => {
+      const v = [m.val, ...Object.values(m.attrs ?? {})].filter((x) => x != null && x !== "").join(" ");
+      if (mode === "ip" ? ipCovers(v, ip) : mode === "token" ? inToks(v) : inText(`${m.k} ${v}`)) hits.push({ text: `${m.k} ${v}`.trim(), how: mode === "ip" ? ipCovers(v, ip) : mode === "token" ? "exact" : "text" });
+    });
+    push("output", "O" + o.id, o.id, `O${o.id}${outputLabel(o) ? " — " + outputLabel(o) : ""}`, hits);
+  });
+
+  // chains: the ingress, and every row (as the rules table reads it) that names the token,
+  // sends to it (or to an output that does), tests a filter holding the address, or carries the text
+  const condText = (conds) => conds.map((g) => aclTokens(g.fids).map((x) => (x.neg ? "!" : "") + x.tok).join(g.op === "and" ? " & " : " | ")).join(` ${t("acl.and")} `);
+  const actText = (r) => (r.out === "" ? t("acl.actNone") : r.out === "0" ? t("acl.actDrop") : r.out);
+  (doc.chains ?? []).forEach((c) => {
+    const hits = [];
+    if (mode === "token" && inToks(c.ports)) hits.push({ text: `${t("srch.ingress")} ${c.ports}`, how: "exact" });
+    if (mode !== "ip" && inText(c._comment)) hits.push({ text: `${t("srch.f._comment")}: ${String(c._comment).trim()}`, how: "text" });
+    aclRowsOfTree(c.tree).forEach((r, i) => {
+      const where = `${t("srch.row").replace("{n}", String(i + 1))}: ${condText(r.conds) || t("acl.noCond")} → ${actText(r)}`;
+      const condToks = r.conds.flatMap((g) => aclTokens(g.fids));
+      let how = null, why = "";
+      if (mode === "token") {
+        if (condToks.some((x) => x.tok === tok)) how = "exact";
+        else if (r.out && r.out !== "0" && inToks(r.out)) how = "exact";
+        else {
+          const via = searchToks(r.out).find((d) => outVia.has(d));
+          if (via) { how = "exact"; why = t("srch.via").replace("{o}", via).replace("{p}", outVia.get(via)); }
+        }
+      } else if (mode === "ip") {
+        const f = condToks.find((x) => !x.neg && ipFilters.has(x.tok));
+        if (f) { how = ipFilters.get(f.tok); why = t("srch.uses").replace("{f}", f.tok); }
+      } else if (inText(r.out) || r.conds.some((g) => inText(g.alt) || inText(g.fids)) || inText(r.note)) how = "text";
+      if (how) hits.push({ text: where + (why ? ` (${why})` : ""), how });
+    });
+    push("chain", "chain:" + c.cid, c.cid, `${t("srch.ingress")} ${c.ports || "?"}${aclStr(c._comment) ? " — " + aclStr(c._comment) : ""}`, hits);
+  });
+
+  // inputs and actions: their ports and settings
+  (doc.inputs ?? []).forEach((n) => {
+    const hits = [];
+    if (mode === "token" && (tok === "I" + n.id || inToks(n.port))) hits.push({ text: tok === "I" + n.id ? t("srch.self") : `${t("srch.port")}: ${n.port}`, how: "exact" });
+    if (mode === "text") {
+      [n.type, n.port, n.name, n.alt, ...(n.filepaths ?? []), ...Object.values(n.fields ?? {})].forEach((v) => { if (inText(v)) hits.push({ text: String(v), how: "text" }); });
+    }
+    if (mode === "ip") Object.values(n.fields ?? {}).forEach((v) => { const how = ipCovers(v, ip); if (how) hits.push({ text: String(v), how }); });
+    push("input", "I" + n.id, n.id, `I${n.id} ${n.name || n.alt || n.type}`, hits);
+  });
+  (doc.actions ?? []).forEach((a) => {
+    const hits = [];
+    const ports = a.type === "linkpairs" ? `${a.portA},${a.portB}` : a.port;
+    if (mode === "token" && (tok === "A" + a.id || inToks(ports))) hits.push({ text: tok === "A" + a.id ? t("srch.self") : `${t("srch.port")}: ${ports}`, how: "exact" });
+    if (mode === "text") [a.type, a.name, ports, ...(a.mods ?? []).map((m) => `${m.k} ${m.val ?? m.mtu ?? ""}`)].forEach((v) => { if (inText(v)) hits.push({ text: String(v).trim(), how: "text" }); });
+    if (mode === "ip") (a.mods ?? []).forEach((m) => { const how = ipCovers(m.val, ip); if (how) hits.push({ text: `${m.k} ${m.val}`, how }); });
+    push("action", "A" + a.id, a.id, `A${a.id} ${a.name || a.type}`, hits);
+  });
+  const order = { chain: 0, filter: 1, output: 2, input: 3, action: 4 };
+  return out.sort((x, y) => order[x.kind] - order[y.kind]);
+}
+
 /* Same idea for a filter: "F12" alone says nothing about what it matches. */
 export const filterLabel = (f) => {
   const name = String(f?.name || f?.alt || "").trim();

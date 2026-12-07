@@ -37,7 +37,7 @@ import {
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
   extraRunFilesFrom, extraRunFileHref, freeExtraRunFileNames, extraRunFileNames, uploadRunFileTarget, runFileUploadWay, runXmlHeadProblem, formatFileSize, uploadSpaceCheck, storageLocationOf, parseAllowList, allowListCovers,
   EXTRA_RUN_FILE_EDIT_LIMIT, MAIN_RUN_FILE, isMainRunFile, runFileChoices, runFileOpenProblem, snapshotFile, snapshotsOf, nextFreeId, crossFileFilterClashes,
-  runFileFilterHomes, otherFileFilters, withFilterHomes, filterUsersElsewhere, docChainsUsing,
+  runFileFilterHomes, otherFileFilters, withFilterHomes, filterUsersElsewhere, docChainsUsing, searchDoc,
   grismStructureError, rootElementError, problemLine,
   parseXsd, validateAgainstXsd, xsdProblemLine,
   countryOptions, mgmtPortNames, PORT_PICKER_FIELDS, portOptionsForField,
@@ -740,6 +740,15 @@ export default function GrismStudio() {
      with the filter picked, and remembers where it came from for the chip that
      goes back. `back` is null on the way back itself. */
   const [returnTo, setReturnTo] = useState(null);   // {to, file, tab, filterId, chainId}
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
+  // Ctrl/Cmd+K opens the search on the pipeline's tabs (the browser's own find stays Ctrl+F)
+  useEffect(() => {
+    if (workspace !== "pipeline") return undefined;
+    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [workspace]);
   const [chainView, setChainViewState] = useState(() => { try { return JSON.parse(localStorage.getItem("grism-studio-prefs") || "{}").chainView === "rules" ? "rules" : "graph"; } catch { return "graph"; } });
   const setChainView = useCallback((v) => {
     setChainViewState(v);
@@ -1212,6 +1221,9 @@ export default function GrismStudio() {
                           from the tabs that build the persistent configuration */}
                       <span className="tab-divider" aria-hidden="true" />
                       {tabBtn("capture")}
+                      {/* search the open file (2.376.0; the user: 封包處理內新增搜尋功能) */}
+                      <button className="tab tab-search" onClick={() => setSearchOpen(true)} title={t("srch.tip")}>
+                        <span aria-hidden="true">⌕</span> {t("srch.btn")}</button>
                     </nav>
                   );
                 })()}
@@ -1481,6 +1493,15 @@ export default function GrismStudio() {
       )}
       <input ref={upInput} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
         onChange={(e) => pickUpload(e.target.files?.[0])} />
+      {searchOpen && <SearchPanel doc={doc} query={searchQ} setQuery={setSearchQ} t={t} file={docFile}
+        others={extraFilters.filter((d) => d.f).map((d) => ({ f: d.f, file: d.file }))}
+        onClose={() => setSearchOpen(false)}
+        onGo={(scope) => {
+          setSearchOpen(false);
+          // a filter of another file opens in its file (the ← chip comes back)
+          const m = /^file:([^:]+):F(\d+)$/.exec(scope);
+          if (m) openInFile(m[1], Number(m[2])); else gotoScope(scope);
+        }} />}
       <RunFileOps op={fileOp} setOp={setFileOp} files={runFiles} docFile={docFile} t={t}
         onChanged={fetchRunFiles}
         onDeletedOpen={() => doLoadRunning(MAIN_RUN_FILE)}
@@ -11508,6 +11529,69 @@ function SavedConfigs({ runXml, onLoadXml, lang, open, onClose, t, inline = fals
       )}
     </Shell>
   );
+}
+
+/* ============================================================
+   Search the open file (2.376.0)
+
+   The user: 封包處理內新增搜尋功能 例如我想知道 鏈結 有哪幾個地方有P1輸出 或是
+   篩選器哪裡有出現ip 192.168.1.19等. searchDoc() in grism-core decides how the
+   query compares (a port or an id token for token, an address with the
+   networks holding it, else text); this lists what it found by kind, each
+   item with the places in it, and a click goes there. Ctrl+K opens it on any
+   pipeline tab; ↑ ↓ and Enter pick an item.
+   ============================================================ */
+function SearchPanel({ doc, query, setQuery, t, file, others = [], onClose, onGo }) {
+  const [q, setQ] = useState(query);
+  const [sel, setSel] = useState(0);
+  const deb = useRef(null);
+  useEffect(() => { clearTimeout(deb.current); deb.current = setTimeout(() => setQuery(q), 150); return () => clearTimeout(deb.current); }, [q]);
+  const results = useMemo(() => searchDoc(doc, query, t, others), [doc, query, t, others]);
+  useEffect(() => { setSel(0); }, [query]);
+  const total = results.reduce((n, r) => n + r.hits.length, 0);
+  const KIND_LABEL = { chain: t("tab.chain"), filter: t("tab.filters"), output: t("tab.outputs"), input: t("tab.inputs"), action: t("tab.actions") };
+  const listRef = useRef(null);
+  useEffect(() => { listRef.current?.querySelector(".srch-item.sel")?.scrollIntoView({ block: "nearest" }); }, [sel]);
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setSel((i) => Math.min(results.length - 1, i + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSel((i) => Math.max(0, i - 1)); }
+    else if (e.key === "Enter" && results[sel]) { e.preventDefault(); onGo(results[sel].scope); }
+  };
+  let lastKind = null;
+  return (
+    <div className="modal-scrim srch-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="srch-panel" role="dialog" aria-label={t("srch.btn")}>
+        <div className="srch-head">
+          <span className="srch-icon" aria-hidden="true">⌕</span>
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder={t("srch.ph")} aria-label={t("srch.btn")} />
+          <button className="srch-close" onClick={onClose} aria-label={t("common.close")}>✕</button>
+        </div>
+        <div className="srch-sub">{query.trim()
+          ? (results.length ? t("srch.found").replace("{n}", String(total)).replace("{m}", String(results.length)).replace("{file}", file) : t("srch.none").replace("{file}", file))
+          : t("srch.hint").replace("{file}", file)}</div>
+        <div className="srch-list" ref={listRef}>
+          {results.map((r, i) => {
+            const head = r.kind !== lastKind ? (lastKind = r.kind, (
+              <div className="srch-kind" key={"k-" + r.kind}>{KIND_LABEL[r.kind]} <span className="srch-n">{results.filter((x) => x.kind === r.kind).length}</span></div>)) : null;
+            return (
+              <React.Fragment key={r.scope}>
+                {head}
+                <button className={"srch-item" + (i === sel ? " sel" : "")} onMouseEnter={() => setSel(i)} onClick={() => onGo(r.scope)}>
+                  <span className="srch-title">{r.title}</span>
+                  <span className="srch-hits">{r.hits.slice(0, 8).map((h, j) => (
+                    <span key={j} className="srch-hit">
+                      <span className={"srch-how " + h.how}>{t("srch.how." + h.how)}</span>
+                      <span className="srch-hit-text">{h.text}</span>
+                    </span>))}
+                    {r.hits.length > 8 && <span className="srch-more">{t("srch.more").replace("{n}", String(r.hits.length - 8))}</span>}
+                  </span>
+                </button>
+              </React.Fragment>);
+          })}
+        </div>
+      </div>
+    </div>);
 }
 
 /* ============================================================

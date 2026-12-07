@@ -220,6 +220,50 @@ group("filters of other files");
   check("the open document's own chains naming it", C.docChainsUsing(runx, 1000).length === 1 && C.docChainsUsing(runx, 3).length === 1 && C.docChainsUsing(runx, 9).length === 0);
 }
 
+/* ---------- searching the document (2.376.0) ---------- */
+group("search");
+{
+  const ip = (v) => v.split(".").reduce((a, o) => a * 256 + +o, 0);
+  check("an address covers itself", C.ipCovers("192.168.1.19", ip("192.168.1.19")) === "exact");
+  check("a /24 holds it, a /28 elsewhere does not", C.ipCovers("192.168.1.0/24", ip("192.168.1.19")) === "within" && C.ipCovers("192.168.1.32/28", ip("192.168.1.19")) === null);
+  check("a mask, a range, an octet range and a wildcard", C.ipCovers("192.168.0.0/255.255.0.0", ip("192.168.1.19")) === "within"
+    && C.ipCovers("192.168.1.10-192.168.1.20", ip("192.168.1.19")) === "within" && C.ipCovers("192.168.1.1-50", ip("192.168.1.19")) === "within"
+    && C.ipCovers("192.*.1.19", ip("192.168.1.19")) === "within" && C.ipCovers("192.168.1.190", ip("192.168.1.19")) === null);
+  check("several values in one content", C.ipCovers("10.0.0.1, 192.168.1.19", ip("192.168.1.19")) === "exact");
+  const doc = C.normalizeDoc(C.parseRunOrEmpty(`<run>
+  <filter id="1" name="lan"><or><find name="ip.src" relation="==" content="192.168.1.0/24"/></or></filter>
+  <filter id="2" name="host"><or><find name="ip.addr" relation="==" content="192.168.1.19"/><find name="ip.addr" relation="==" content="192.168.1.190"/></or></filter>
+  <filter id="3" alt="vlan"><or><find name="vlan.id" relation="==" content="100"/></or></filter>
+  <output id="1" name="to P1"><port>P1</port></output>
+  <output id="2"><port>P10</port></output>
+  <chain><in>P0</in><fid>F1</fid><next type="match"><out>P1</out></next><next type="notmatch"><fid>!F2</fid><next type="match"><out>O1</out></next><next type="notmatch"><out>P10</out></next></next></chain>
+  <chain><in>P1</in><fid>F3</fid><next type="match"><out>O2</out></next></chain>
+</run>`).doc);
+  const tr = (k) => ({ "srch.row": "row {n}", "srch.via": "via {o} to {p}", "srch.uses": "uses {f}", "srch.ingress": "ingress", "acl.and": "and", "acl.actNone": "none", "acl.actDrop": "drop", "acl.noCond": "any", "srch.self": "itself", "srch.port": "port" }[k] ?? k);
+  const p1 = C.searchDoc(doc, "P1", tr);
+  const ch0 = p1.find((r) => r.kind === "chain" && r.title.includes("P0"));
+  check("P1: the rows that send to P1, directly and through an output", ch0 && ch0.hits.length === 2 && ch0.hits.some((h) => /via O1 to P1/.test(h.text)), JSON.stringify(ch0?.hits));
+  check("…not the row that sends to P10", !ch0.hits.some((h) => /→ P10/.test(h.text)));
+  check("…the chain whose ingress is P1", p1.some((r) => r.kind === "chain" && r.hits.some((h) => h.text === "ingress P1")));
+  check("…the output on P1, not the one on P10", p1.some((r) => r.kind === "output" && r.id === 1) && !p1.some((r) => r.kind === "output" && r.id === 2));
+  const byIp = C.searchDoc(doc, "192.168.1.19", tr);
+  const f1 = byIp.find((r) => r.kind === "filter" && r.id === 1), f2 = byIp.find((r) => r.kind === "filter" && r.id === 2);
+  check("an address: the filter holding its network, within", f1 && f1.hits[0].how === "within");
+  check("…the filter naming it, exact, and not for 192.168.1.190", f2 && f2.hits.length === 1 && f2.hits[0].how === "exact");
+  check("…the chain rows testing such a filter positively", byIp.some((r) => r.kind === "chain" && r.hits.some((h) => /uses F1/.test(h.text))));
+  const f3 = C.searchDoc(doc, "F3", tr);
+  check("F3: the filter itself and the row naming it", f3.some((r) => r.kind === "filter" && r.id === 3) && f3.some((r) => r.kind === "chain" && r.hits.length === 1));
+  check("text: names and fields, case-blind", C.searchDoc(doc, "VLAN", tr).some((r) => r.kind === "filter" && r.id === 3) && C.searchDoc(doc, "", tr).length === 0);
+  check("results by kind: chains, filters, outputs", p1.map((r) => r.kind).join() === "chain,chain,output", p1.map((r) => r.kind).join());
+  // a filter of another file: found with its file, and the rows of this one that test it
+  const side = C.normalizeDoc(C.parseRunOrEmpty(`<run><filter id="9" name="list"><or><find name="ip.dst" relation="==" content="10.9.0.0/16"/></or></filter></run>`).doc).filters[0];
+  const d2 = { ...doc, chains: [...doc.chains, C.normalizeDoc({ chains: [{ ports: "P5", tree: { id: C.nid(), t: "branch", fids: "F9", fidOp: "or", match: C.mkOut("P6"), notmatch: C.mkUnset() } }] }).chains[0]] };
+  const r9 = C.searchDoc(d2, "10.9.1.1", tr, [{ f: side, file: "run1.xml" }]);
+  check("another file's filter: found, named with its file, scope opening that file", r9.some((r) => r.kind === "filter" && r.file === "run1.xml" && r.scope === "file:run1.xml:F9"));
+  check("…and this file's row testing it", r9.some((r) => r.kind === "chain" && r.hits.some((h) => /uses F9/.test(h.text))));
+  check("…a filter the document defines itself is not searched twice", C.searchDoc(doc, "192.168.1.19", tr, [{ f: doc.filters[1], file: "run1.xml" }]).filter((r) => r.kind === "filter" && r.id === 2).length === 1);
+}
+
 /* ---------- order is a change (2.375.3) ---------- */
 group("moving items is a change");
 {

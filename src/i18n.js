@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.375.3";
+export const STUDIO_VERSION = "2.376.0";
 
 export const I18N = {
   en: {
@@ -524,6 +524,12 @@ export const I18N = {
     "acl.notePh": "optional", "acl.noteTip": "Written as the alt of the row's last filter step; shown on the chain and in the Overview's rules table",
     "acl.dead": "Never reached: the rows above already decide every packet it could match; the device does not get it",
     "acl.checking": "Checking with the device…", "acl.problems": "The device would refuse this:", "acl.warnings": "Notes:", "acl.steps": "{n} chain steps",
+    "srch.btn": "Search", "srch.tip": "Search the open file: a port (P1), a filter or output (F12, O3), an address (192.168.1.19) or any text -- Ctrl+K",
+    "srch.ph": "P1, F12, 192.168.1.19, or any text", "srch.hint": "Searches {file}: a port or an id matches whole (P1 is not P10), an address finds the networks and ranges holding it too.",
+    "srch.found": "{n} places in {m} items of {file}", "srch.none": "Nothing in {file} matches.", "srch.more": "and {n} more",
+    "srch.how.exact": "exact", "srch.how.within": "in range", "srch.how.text": "text",
+    "srch.self": "this one", "srch.port": "port", "srch.ingress": "ingress", "srch.row": "row {n}", "srch.via": "via {o}, which outputs to {p}", "srch.uses": "uses {f}",
+    "srch.f.name": "name", "srch.f.alt": "description", "srch.f._comment": "comment",
     "ch.viewLabel": "How the chains are shown", "ch.viewGraph": "Picture", "ch.viewRules": "Rules table",
     "ch.rulesLead": "Each chain as a table: top to bottom, the first row that matches decides; click a row to edit it. A change is a change to the document: undo it with the bar's ↶, send it from Export.",
     "acl.derivedTable": "This chain was changed in its picture or by hand since its table was last edited here: the table is read from the chain as it is now.",
@@ -1839,6 +1845,12 @@ export const I18N = {
     "acl.notePh": "選填", "acl.noteTip": "寫成這列最後一個篩選步驟的 alt;鏈結圖與首頁規則表都會顯示",
     "acl.dead": "永遠不會到達:上面的列已經決定了它能命中的所有封包;不會寫進裝置",
     "acl.checking": "向裝置檢查中…", "acl.problems": "裝置會拒絕:", "acl.warnings": "提醒:", "acl.steps": "{n} 個鏈結步驟",
+    "srch.btn": "搜尋", "srch.tip": "在目前開啟的檔案中搜尋:埠(P1)、篩選器或輸出(F12、O3)、IP(192.168.1.19)或任何文字——Ctrl+K",
+    "srch.ph": "P1、F12、192.168.1.19,或任何文字", "srch.hint": "搜尋 {file}:埠與編號整個比對(P1 不會找到 P10),IP 也會找出涵蓋它的網段與範圍。",
+    "srch.found": "{file} 中 {m} 個項目、共 {n} 處", "srch.none": "{file} 中沒有符合的項目。", "srch.more": "以及另外 {n} 處",
+    "srch.how.exact": "相符", "srch.how.within": "在範圍內", "srch.how.text": "文字",
+    "srch.self": "就是這個", "srch.port": "埠", "srch.ingress": "入口", "srch.row": "第 {n} 列", "srch.via": "經 {o},輸出到 {p}", "srch.uses": "用到 {f}",
+    "srch.f.name": "名稱", "srch.f.alt": "說明", "srch.f._comment": "註解",
     "ch.viewLabel": "鏈結的呈現方式", "ch.viewGraph": "鏈結圖", "ch.viewRules": "規則表",
     "ch.rulesLead": "每條鏈結一張表:由上往下,第一列命中生效;點一列即可編輯。修改就是文件的修改:可用上方 ↶ 復原,到「匯出」送出。",
     "acl.derivedTable": "這條鏈結在上次用表格編輯後,在鏈結圖或檔案中被改過:表格依目前的鏈結重新列出。",
