@@ -2462,6 +2462,8 @@ function HostSettingsCards({ t, call }) {
   const [mg, setMg] = useState([]);
   const [cards, setCards] = useState([]);         // the cards' PCIe links: listed read-only, the cards depend on them
   const [nat, setNat] = useState(null);
+  const [hostIfs, setHostIfs] = useState([]);    // every interface of the host, for the inside-interface choice
+  const [natIfs, setNatIfs] = useState(null);    // the inside interfaces being chosen (null: as saved)
   const [bmc, setBmc] = useState(null);           // {lan: what it is now, mode, address, gateway}
   const [now, setNow] = useState(Date.now() / 1000);
   const [status, setStatus] = useState(null);
@@ -2474,6 +2476,7 @@ function HostSettingsCards({ t, call }) {
     fetchHost().then((r) => {
       setForm(M.hostSettingsToForm(r.settings)); setSaved(r.settings); setStatus(r.status); setYou(r.you || "");
       setMg(M.mgmtToForm(r.interfaces || [], r.settings.mgmt || {})); setCards((r.interfaces || []).filter((x) => x.card)); setNat(r.card_nat || null);
+      setHostIfs(r.interfaces || []); setNatIfs(null);
       setBmc(M.bmcToForm(r.bmc_lan, r.settings.bmc));
     }).catch((e) => setErr({ load: e.message }));
   }, [fetchHost]);
@@ -2490,7 +2493,8 @@ function HostSettingsCards({ t, call }) {
       await call("/api/v1/settings/host", { method: "PUT", body: { ...saved, ...patch } });
       await sleep(2500);
       const r = await fetchHost();
-      setSaved(r.settings); setStatus(r.status); setNat(r.card_nat || null);
+      setSaved(r.settings); setStatus(r.status); setNat(r.card_nat || null); setHostIfs(r.interfaces || []);
+      if (part === "card_nat") setNatIfs(null);
       const fresh = M.hostSettingsToForm(r.settings);
       if (part in fresh) setForm((f) => ({ ...f, [part]: fresh[part] }));
       if (part === "mgmt") { setMg(M.mgmtToForm(r.interfaces || [], r.settings.mgmt || {})); setCards((r.interfaces || []).filter((x) => x.card)); }
@@ -2567,17 +2571,46 @@ function HostSettingsCards({ t, call }) {
           onClick={() => putHost("mgmt", { mgmt: M.formToMgmt(mg), confirm: 120 }, t("host.mgmtApplied"))}>
           {busy === "mgmt" ? t("common.saving") : t("host.mgmtApply")}</button>)}
 
-        {nat && nat.cards && nat.cards.length > 0 && (
+        {/* the inside interfaces and their NAT (0.16.0; the user: NAT可以針對內部某個介面 因為卡片可能接再vm外層
+            的主機在經由bridge進來 例如本機.56的ens22介面): shown on every host, not only one with a card in it;
+            none ticked = the interfaces bound to octeon_ep, found at each apply */}
+        {nat && (() => {
+          const savedIfs = (saved && saved.card_nat && saved.card_nat.ifaces) || [];
+          const chosen = natIfs ?? savedIfs;
+          const enabled = saved && saved.card_nat ? saved.card_nat.enabled : nat.enabled;
+          const changed = JSON.stringify([...chosen].sort()) !== JSON.stringify([...savedIfs].sort());
+          const toggle = (name) => setNatIfs(chosen.includes(name) ? chosen.filter((x) => x !== name) : [...chosen, name]);
+          const nowIfs = (nat.ifaces || []).join(", ");
+          return (
           <>
             <h4 className="mgr-h4">{t("host.nat")}</h4>
-            <p className="set-hint">{t("host.natLead").replace("{cards}", nat.cards.join(", "))}</p>
-            <p className="set-hint">{t(nat.enabled ? "host.natOn" : "host.natOff")}{nat.enabled && !nat.forwarding ? " " + t("host.natNoFwd") : ""}</p>
-            {foot("card_nat", <button className={nat.enabled ? "del" : "sys-refresh"} disabled={!!busy}
-              onClick={() => putHost("card_nat", { card_nat: { enabled: !nat.enabled } }, t("host.saved"))}>
-              {t(nat.enabled ? "host.natTurnOff" : "host.natTurnOn")}</button>)}
+            <p className="set-hint">{t("host.natLead2")}</p>
+            <div className="mgr-natifs">
+              {hostIfs.map((x) => {
+                const out = !!x.gateway;
+                return (
+                  <label key={x.iface} className={"mgr-check" + (out ? " mgr-dim" : "")} title={out ? t("host.natUplink") : undefined}>
+                    <input type="checkbox" disabled={out || !!busy} checked={chosen.includes(x.iface)} onChange={() => toggle(x.iface)} />
+                    <span className="mono">{x.iface}</span>
+                    <span className="mgr-dim mono">{(x.addresses || []).join(", ") || "-"}</span>
+                    {x.card && <span className="mgr-badge">{t("host.cardLink")}</span>}
+                    {out && <span className="mgr-badge warn">{t("host.natUplinkTag")}</span>}
+                  </label>);
+              })}
+            </div>
+            {!chosen.length && <p className="set-hint dim">{nat.cards && nat.cards.length ? t("host.natAuto").replace("{cards}", nat.cards.join(", ")) : t("host.natAutoNone")}</p>}
+            <p className="set-hint">{t(nat.enabled ? "host.natOn" : "host.natOff")}{nat.enabled && !nat.forwarding ? " " + t("host.natNoFwd") : ""}
+              {nat.enabled && nowIfs ? " " + t(nat.auto ? "host.natNowAuto" : "host.natNow").replace("{ifs}", nowIfs) : ""}</p>
+            {foot("card_nat", <>
+              {changed && <button className="sys-refresh" disabled={!!busy || (!chosen.length && !(nat.cards || []).length && enabled)}
+                onClick={() => putHost("card_nat", { card_nat: { enabled, ifaces: chosen } }, t("host.saved"))}>{t("host.natApply")}</button>}
+              <button className={enabled ? "del" : "sys-refresh"} disabled={!!busy || (!enabled && !chosen.length && !(nat.cards || []).length)}
+                onClick={() => putHost("card_nat", { card_nat: { enabled: !enabled, ifaces: chosen } }, t("host.saved"))}>
+                {t(enabled ? "host.natTurnOff" : "host.natTurnOn")}</button>
+            </>)}
             <p className="set-hint dim">{t("host.natHint")}</p>
-          </>
-        )}
+          </>);
+        })()}
         {bmc && bmc.lan && (
           <>
             <h4 className="mgr-h4">{t("host.bmc")}</h4>
