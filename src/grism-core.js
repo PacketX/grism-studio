@@ -833,6 +833,27 @@ export const aclSetRowNote = (r, text) => (r.conds.length
 /* the tokens of a group: [{tok: "F7", neg: true}] */
 export const aclTokens = (fids) => aclStr(fids).split(",").map((s) => s.trim()).filter(Boolean).map((s) => ({ tok: s.replace(/^!/, "").toUpperCase(), neg: s.startsWith("!") }));
 export const aclJoin = (toks) => toks.map((x) => (x.neg ? "!" : "") + x.tok).join(",");
+/* The form as the device takes it: a group that names no filter is no condition
+   (2.370.0; the user: 有條件沒有篩選器 是可以的), so it is left out, and a row whose
+   groups are all empty matches every packet. The row's note is its last group's
+   alt: an empty last group's moves to the last group that remains, or becomes the
+   row's own note. pywww (1.50.42 / 1.48.47) does the same with what an older
+   page sends. */
+export function aclParams(form) {
+  return {
+    ...form,
+    tables: (form?.tables || []).map((t) => ({
+      ...t,
+      rules: t.rules.map((r) => {
+        if (!r.conds.some((g) => !aclTokens(g.fids).length)) return r;
+        const last = r.conds[r.conds.length - 1];
+        const carried = !aclTokens(last.fids).length ? aclStr(last.alt) : "";
+        const nr = { ...r, conds: r.conds.filter((g) => aclTokens(g.fids).length) };
+        return carried ? aclSetRowNote(nr, carried) : nr;
+      }),
+    })),
+  };
+}
 /* what still has to be filled in before the device can take the tables: [string] */
 export function aclMissing(form, tr = (k) => k) {
   const out = [];
@@ -842,14 +863,14 @@ export function aclMissing(form, tr = (k) => k) {
     const tn = aclStr(t.in) ? tr("acl.tableIn").replace("{p}", aclStr(t.in)) : tr("acl.tableNoIn");
     if (!aclStr(t.in)) noIn++;
     // one line per table and kind, the rows as ranges: fourteen new rows read
-    // "table 1 rows 1–14: ...", not fourteen times the same sentence (2.362.0)
-    const empty = [], bad = [];
+    // "table 1 rows 1–14: ...", not fourteen times the same sentence (2.362.0).
+    // A group with no filter is not missing anything: it is no condition (2.370.0,
+    // the user: 有條件沒有篩選器 是可以的), left out by aclParams().
+    const bad = [];
     t.rules.forEach((r, ri) => {
-      if (r.conds.some((s) => !aclTokens(s.fids).length)) empty.push(ri + 1);
       if (r.conds.some((s) => aclTokens(s.fids).some((x) => !/^F\d+$/.test(x.tok)))) bad.push(ri + 1);
     });
     const rows = (ns) => tr(ns.length > 1 ? "acl.rowsN" : "acl.rowN").replace("{n}", aclRanges(ns, tr("acl.txSep")));
-    if (empty.length) out.push(tn + " " + rows(empty) + ": " + tr("acl.missingFilter"));
     if (bad.length) out.push(tn + " " + rows(bad) + ": " + tr("acl.badFilter"));
   });
   if (noIn) out.unshift(noIn > 1 ? tr("acl.missingInN").replace("{n}", String(noIn)) : tr("acl.missingIn"));

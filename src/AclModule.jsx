@@ -17,7 +17,7 @@
    would refuse and which rows are never reached, a moment after each edit.
    ============================================================ */
 import React, { useState, useEffect, useRef } from "react";
-import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing, aclNameTables, deviceMsg } from "./grism-core.js";
+import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing, aclNameTables, aclParams, deviceMsg } from "./grism-core.js";
 
 const LB_TYPES = ["session", "5thash", "rr", "sip", "dip"];
 const splitList = (t) => String(t ?? "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -56,8 +56,10 @@ function Tags({ value, onChange, placeholder, listId, tr, title, disabled }) {
 function Conds({ row, onChange, ctx, tr, onEditFilter, onNewFilter }) {
   const names = Object.fromEntries((ctx.filters || []).map((f) => [f.id, f.name || ""]));
   const known = new Set((ctx.filters || []).map((f) => f.id));
-  const groups = row.conds;
-  const setGroup = (gi, g) => onChange({ ...row, conds: groups.map((x, j) => (j === gi ? g : x)) });
+  // a row with no group -- no condition, every packet (2.370.0) -- still offers the
+  // picker: its first filter makes the group, which takes the row's note as its alt
+  const groups = row.conds.length ? row.conds : [{ fids: "", op: "or", alt: row.note || "" }];
+  const setGroup = (gi, g) => onChange({ ...row, ...(row.conds.length ? {} : { note: "" }), conds: groups.map((x, j) => (j === gi ? g : x)) });
   const dropGroup = (gi) => onChange({ ...row, conds: groups.filter((_, j) => j !== gi) });
   const addTok = (gi, text) => {
     const toks = aclTokens(groups[gi].fids);
@@ -449,7 +451,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
     setLive((l) => ({ ...(l || {}), loading: true }));
     const h = setTimeout(async () => {
       try {
-        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", filename: ctx.file || "run.xml", ...(base ? { base } : {}) });
+        const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: aclParams(form), mode: "replace", filename: ctx.file || "run.xml", ...(base ? { base } : {}) });
         if (!gone) setLive({ data });
       } catch (e) { if (!gone) setLive({ err: e.message }); }
     }, 700);

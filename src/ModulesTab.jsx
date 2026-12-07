@@ -33,7 +33,7 @@
    ============================================================ */
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import AclEditor from "./AclModule.jsx";
-import { aclFormFromParams, aclMissing, deviceMsg, waitForDeviceApply } from "./grism-core.js";
+import { aclFormFromParams, aclMissing, aclParams, deviceMsg, waitForDeviceApply } from "./grism-core.js";
 
 const L = (d, lang) => (d && typeof d === "object" ? (d[lang === "zh-TW" ? "zh" : "en"] || d.en || "") : (d ?? ""));
 /* a module may word a message its own way: "mod.<type>.<key>" when the
@@ -41,7 +41,9 @@ const L = (d, lang) => (d && typeof d === "object" ? (d[lang === "zh-TW" ? "zh" 
    chains in where the MEC module replaces the configuration) */
 const trFor = (tr, type, key) => { const k = "mod." + type + "." + key; const v = tr(k); return v !== k ? v : tr("mod." + key); };
 /* the module whose form is not drawn from the schema */
-const CUSTOM = { acl: { editor: AclEditor, fromParams: aclFormFromParams, missing: aclMissing } };
+// toParams: the form as the device takes it (the ACL's empty condition groups left out, 2.370.0)
+const CUSTOM = { acl: { editor: AclEditor, fromParams: aclFormFromParams, missing: aclMissing, toParams: aclParams } };
+const paramsOf = (type, form) => (CUSTOM[type]?.toParams ? CUSTOM[type].toParams(form) : form);
 
 async function getJson(path) {
   const r = await fetch(path, { credentials: "include" });
@@ -331,7 +333,7 @@ function ModuleForm({ module, inst, fields, lang, tr, canOperate, busy, notice, 
   const doPreview = async () => {
     setPreview({ loading: true }); setPvView("xml"); setCopied(false);
     try {
-      const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: form, mode: "replace", filename: ctx?.file || "run.xml", ...(docDirty && ctx?.docXml ? { base: ctx.docXml } : {}) });
+      const data = await postJson("/grism/task/preview_module", { type: module.type, id: inst?.id, params: paramsOf(module.type, form), mode: "replace", filename: ctx?.file || "run.xml", ...(docDirty && ctx?.docXml ? { base: ctx.docXml } : {}) });
       setPreview({ data });
     } catch (e) { setPreview({ err: e.message }); }
   };
@@ -563,7 +565,7 @@ export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false,
       // carries the document's unsubmitted changes as the apply's base
       const carryDoc = !!(CUSTOM[type] && ctx?.docDirty && ctx?.docXml);
       const secs = hold ? Math.min(3600, Math.max(10, Number(holdSecs) || 60)) : 0;
-      const r = await postJson("/grism/task/apply_module", { type, id, params: form, mode: "replace", filename: file, ...(carryDoc ? { base: ctx.docXml } : {}), ...(secs ? { confirm: secs } : {}) });
+      const r = await postJson("/grism/task/apply_module", { type, id, params: paramsOf(type, form), mode: "replace", filename: file, ...(carryDoc ? { base: ctx.docXml } : {}), ...(secs ? { confirm: secs } : {}) });
       const argsChanged = r.args && (Object.keys(r.args.args || {}).length || Object.keys(r.args["in-tunnels"] || {}).length);
       // the device applies it now: the screen waits for it, as the Export tab does
       // (a settings change -- the MEC module's -- restarts the engine on ARM64, hence the patience)

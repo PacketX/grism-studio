@@ -6296,10 +6296,22 @@ group("ACL module tables");
   check("a complete form has nothing missing", C.aclMissing(f, tr).length === 0, JSON.stringify(C.aclMissing(f, tr)));
   const bad = C.aclFormFromParams({ tables: [{ in: "", rules: [{ conds: [{ fids: "", op: "or" }], out: "P1" }, { conds: [{ fids: "G7", op: "or" }], out: "" }] }] });
   const miss = C.aclMissing(bad, tr);
-  check("an empty ingress, an empty group and a non-filter token are named", miss.length === 3 && /no ingress/.test(miss[0]) && /names no filter/.test(miss[1]) && /not a filter reference/.test(miss[2]), JSON.stringify(miss));
-  const many = C.aclFormFromParams({ tables: [{ in: "P1", rules: [...Array(14)].map(() => ({ conds: [{ fids: "", op: "or" }], out: "" })).concat([{ conds: [], out: "P2" }]) }] });
+  check("an empty ingress and a non-filter token are named, an empty group is not (it is no condition)", miss.length === 2 && /no ingress/.test(miss[0]) && /not a filter reference/.test(miss[1]), JSON.stringify(miss));
+  const empties = C.aclFormFromParams({ tables: [{ in: "P1", rules: [...Array(14)].map(() => ({ conds: [{ fids: "", op: "or" }], out: "" })).concat([{ conds: [], out: "P2" }]) }] });
+  check("fourteen rows with an empty group miss nothing", C.aclMissing(empties, tr).length === 0, JSON.stringify(C.aclMissing(empties, tr)));
+  const many = C.aclFormFromParams({ tables: [{ in: "P1", rules: [...Array(14)].map(() => ({ conds: [{ fids: "G1", op: "or" }], out: "" })).concat([{ conds: [], out: "P2" }]) }] });
   const missMany = C.aclMissing(many, tr);
-  check("fourteen empty rows are one line with a range", missMany.length === 1 && /rows 1–14: /.test(missMany[0]), JSON.stringify(missMany));
+  check("fourteen bad rows are one line with a range", missMany.length === 1 && /rows 1–14: /.test(missMany[0]), JSON.stringify(missMany));
+  // what is sent: an empty group is left out, the note it carried kept (2.370.0)
+  const sent = C.aclParams({ name: "", tables: [{ in: "P1", rules: [
+    { conds: [{ fids: "", op: "or", alt: "everything" }], out: "P2", attrs: {}, note: "" },
+    { conds: [{ fids: "F1", op: "or", alt: "keep" }, { fids: "", op: "or", alt: "" }], out: "P3", attrs: {}, note: "" },
+    { conds: [{ fids: "F1", op: "or", alt: "" }, { fids: " ", op: "and", alt: "last" }], out: "P4", attrs: {}, note: "" },
+    { conds: [{ fids: "F2", op: "or", alt: "" }], out: "P5", attrs: {}, note: "" }, C.aclDefaultRow()] }] }).tables[0].rules;
+  check("aclParams: an all-empty row has no condition and keeps its note", sent[0].conds.length === 0 && sent[0].note === "everything" && C.aclRowNote(sent[0]) === "everything", JSON.stringify(sent[0]));
+  check("aclParams: an empty group beside a filter goes, the filter's alt kept", sent[1].conds.length === 1 && sent[1].conds[0].alt === "keep", JSON.stringify(sent[1]));
+  check("aclParams: an empty last group's alt moves to the group before it", sent[2].conds.length === 1 && sent[2].conds[0].alt === "last", JSON.stringify(sent[2]));
+  check("aclParams: rows without an empty group are the same objects", sent[3].conds[0].fids === "F2" && sent.length === 5);
   const twoNoIn = C.aclMissing(C.aclFormFromParams({ tables: [{ in: "", rules: [{ conds: [], out: "P1" }] }, { in: "", rules: [{ conds: [], out: "P1" }] }] }), tr);
   check("tables with no ingress are said once, with their count", twoNoIn.length === 1 && /^2 tables have no ingress/.test(twoNoIn[0]), JSON.stringify(twoNoIn));
   check("a table goes by its ingress in the missing list", /^ingress P1 rows 1–14: /.test(missMany[0]), missMany[0]);
@@ -6309,7 +6321,7 @@ group("ACL module tables");
   check("the new-row and new-table shapes", C.aclEmptyRow().conds.length === 1 && C.aclEmptyRow().conds[0].fids === "" && C.aclEmptyTable("P5").in === "P5" && C.aclEmptyTable().rules.length === 1 && C.aclEmptyTable().rules[0].conds.length === 0);
   check("the ACL strings exist in both languages", ["tab.acl", "mod.acl.enableAskBody", "mod.acl.enableAskBodyNone", "mod.acl.releaseAskBody", "mod.acl.applyAskBody", "mod.derived",
     "acl.ingress", "acl.tableAdd", "acl.rowAdd", "acl.any", "acl.all", "acl.and", "acl.neg", "acl.addFilter", "acl.addGroup", "acl.actNone", "acl.actDrop", "acl.actTo",
-    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "mod.acl.help", "mod.acl.lead", "acl.or", "acl.noCond", "acl.txTo", "acl.txDup", "acl.txLb", "acl.rowEditTip", "acl.rowDone", "acl.unnamed", "acl.dragTableTip", "acl.missingIn", "acl.missingFilter", "acl.badFilter", "acl.tableIn", "acl.tableNoIn", "acl.missingInN", "acl.rowN", "acl.rowsN", "acl.dragTip"]
+    "acl.modeDup", "acl.modeLb", "acl.rest", "acl.restTip", "acl.dead", "acl.checking", "acl.problems", "acl.warnings", "acl.empty", "mod.acl.help", "mod.acl.lead", "acl.or", "acl.noCond", "acl.txTo", "acl.txDup", "acl.txLb", "acl.rowEditTip", "acl.rowDone", "acl.unnamed", "acl.dragTableTip", "acl.missingIn", "acl.badFilter", "acl.tableIn", "acl.tableNoIn", "acl.missingInN", "acl.rowN", "acl.rowsN", "acl.dragTip"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && (I18N.en[k] !== I18N["zh-TW"][k] || ["tab.acl", "acl.addFilter"].includes(k))));
   // the Overview does not take a module's marker comment for a table's name
   const { doc: d } = C.parseRun(`<run>
