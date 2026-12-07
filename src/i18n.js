@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.372.2";
+export const STUDIO_VERSION = "2.373.2";
 
 export const I18N = {
   en: {
@@ -821,6 +821,7 @@ export const I18N = {
     "btn.login": "login", "btn.logout": "logout",
     "file.pickTip": "Switch to another of the device's configuration files (run.xml, run1.xml ...)",
     "file.loadTip": "Reads {file} from the device again (the file being edited)",
+    "file.back": "← back to {file}", "file.backTip": "Open {file} again, where you were",
     "file.menuTitle": "Configuration file",
     "file.whyShort.big": "over {max}", "file.whyShort.unknown": "size unknown",
     "file.why.big": "Over {max}: too big to open in the editor. Download it from Export → Other config files.",
@@ -1172,6 +1173,12 @@ export const I18N = {
     "flt.emptyMsg": "No filters yet. A <filter> is a named set of conditions — reference it from a chain as F1 to split traffic on it.",
     "flt.unnamed": "unnamed", "flt.namePh": "e.g. block list",
     "flt.devHead": "On the device only", "flt.devTag": "read-only", "flt.devRowSub": "{n} entries", "flt.devNoCount": "on the device",
+    "flt.fileHead": "In {file}", "flt.fileRowTip": "A filter of {file}: click to see it", "flt.roTag": "read-only", "flt.devFile": "File",
+    "flt.devBigBody": "{file} is too big to open in the editor, so its entries are not shown here; Export → Other files downloads it.",
+    "flt.inFile": "in {file}", "flt.editInFile": "Edit in {file}",
+    "flt.usedHere": "The chains of {file} from {chains} use it.", "flt.usedHereNone": "No chain of {file} uses it.",
+    "flt.roNote": "It can only be looked at here: it is submitted with {file}.",
+    "flt.usedElsewhere": "Other files use this filter too: {where}. A change reaches them once submitted.", "flt.usedElsewhereOne": "the chains of {file} from {chains}",
     "flt.devRowTip": "On the device but not in this configuration: read-only",
     "flt.devTitle": "is on the device, not in this configuration",
     "flt.devEntries": "Entries",
@@ -1293,6 +1300,7 @@ export const I18N = {
     "ch.tipMissing": "no filter with this id is defined",
     "ch.tipOnDevice": "built on the device, not in this configuration — {n} entries",
     "ch.tipOnDeviceMaybe": "built on the device, not in this configuration — sign in to read its size",
+    "ch.tipInFile": "{cond} — in {file}", "ch.tipInFileBig": "a list of {file}, {n} entries",
     "ch.tipEmpty": "no conditions — matches everything",
     "ch.tipEmptyBlock": "no conditions, blockifempty=\"yes\" — matches nothing",
     "ch.tipPlainOut": "forwards unchanged",
@@ -2120,6 +2128,7 @@ export const I18N = {
     "btn.login": "登入", "btn.logout": "登出",
     "file.pickTip": "切換到裝置上的其他設定檔(run.xml、run1.xml 等)",
     "file.loadTip": "從裝置重新讀取 {file}(目前編輯的檔案)",
+    "file.back": "← 回到 {file}", "file.backTip": "回到 {file} 剛才的位置",
     "file.menuTitle": "設定檔",
     "file.whyShort.big": "超過 {max}", "file.whyShort.unknown": "大小不明",
     "file.why.big": "超過 {max},檔案太大,無法在編輯器開啟。請到 匯出 → 其他設定檔 下載。",
@@ -2469,6 +2478,12 @@ export const I18N = {
     "flt.emptyMsg": "尚無 filter。<filter> 是一組具名條件 — 在鏈結中以 F1 引用,用來分流。",
     "flt.unnamed": "未命名", "flt.namePh": "例如 block list",
     "flt.devHead": "僅在裝置上", "flt.devTag": "唯讀", "flt.devRowSub": "{n} 筆", "flt.devNoCount": "在裝置上",
+    "flt.fileHead": "{file} 的篩選器", "flt.fileRowTip": "{file} 的篩選器:點一下檢視", "flt.roTag": "唯讀", "flt.devFile": "所在檔案",
+    "flt.devBigBody": "{file} 太大,編輯器打不開,這裡不列出內容;到「匯出 → 其他設定檔」可以下載。",
+    "flt.inFile": "定義在 {file}", "flt.editInFile": "在 {file} 編輯",
+    "flt.usedHere": "{file} 中入口 {chains} 的鏈結使用它。", "flt.usedHereNone": "{file} 的鏈結都沒有用到它。",
+    "flt.roNote": "這裡只能檢視:它要跟著 {file} 一起送出。",
+    "flt.usedElsewhere": "其他檔案也用到這個篩選器:{where}。送出後的修改也會影響它們。", "flt.usedElsewhereOne": "{file} 中入口 {chains} 的鏈結",
     "flt.devRowTip": "在裝置上、不在這份設定裡:唯讀",
     "flt.devTitle": "在裝置上，不在這份設定裡",
     "flt.devEntries": "筆數",
@@ -2590,6 +2605,7 @@ export const I18N = {
     "ch.tipMissing": "沒有這個 id 的篩選器",
     "ch.tipOnDevice": "由裝置建立,不在這份設定裡 — {n} 筆",
     "ch.tipOnDeviceMaybe": "由裝置建立,不在這份設定裡 — 登入後可讀取筆數",
+    "ch.tipInFile": "{cond}(定義在 {file})", "ch.tipInFileBig": "{file} 的清單,{n} 筆",
     "ch.tipEmpty": "沒有任何條件 — 會比對到全部",
     "ch.tipEmptyBlock": "沒有任何條件,blockifempty=\"yes\" — 不會比對到任何封包",
     "ch.tipPlainOut": "原樣轉送,不做任何改寫",

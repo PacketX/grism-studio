@@ -182,6 +182,44 @@ group("device-only filters");
   check("a filter added here leaves the list", C.deviceOnlyFilters(dev, [{ id: 1 }, { id: 7214 }], [3]).map((d) => d.id).join() === "7211");
 }
 
+/* ---------- the filters of the device's other files (2.373.0) ---------- */
+group("filters of other files");
+{
+  const homes = C.runFileFilterHomes({ files: [
+    { name: "run.xml", size: 21839, filters: [3, 104] }, { name: "run1.xml", size: 8040, filters: [1000, 10001, 2001] },
+    { name: "run2.xml", size: 180000000, filters: [30001] }, { name: "common.js", size: 9, filters: [5] }, { name: "run1.xml", filters: [77] }] });
+  check("the list says which file each id is in", homes.get(10001) === "run1.xml" && homes.get(30001) === "run2.xml" && homes.get(3) === "run.xml");
+  check("not a run file, not a second listing", !homes.has(5) && !homes.has(77));
+  check("an older pywww says nothing", C.runFileFilterHomes({ files: [{ name: "run1.xml", size: 9 }] }).size === 0 && C.runFileFilterHomes(null).size === 0);
+  const run1 = C.normalizeDoc(C.parseRunOrEmpty('<run><filter id="1000" alt="bypass_iplist"><or><find name="ip.addr">10.0.0.1</find></or></filter>'
+    + '<filter id="10001" name="block list"><or><find name="ip.addr">10.0.0.2</find></or></filter></run>').doc);
+  const runx = C.normalizeDoc(C.parseRunOrEmpty('<run><filter id="3" alt="lacp"><or><find name="eth.type">0x8809</find></or></filter>'
+    + '<chain><in>P0</in><fid>F1000</fid><next type="match"><out>P1</out></next><next type="notmatch"><fid>!F3</fid><next type="match"><out>0</out></next></next></chain></run>').doc);
+  const side = { "run.xml": { filters: runx.filters, chains: runx.chains }, "run1.xml": { filters: run1.filters, chains: run1.chains } };
+  // open on run.xml: run1.xml's filters, the read one with itself, the big list's by file only
+  const o = C.otherFileFilters(side, homes, "run.xml", runx.filters);
+  check("from run.xml: run1.xml's filters with themselves", o.get(1000)?.file === "run1.xml" && o.get(1000)?.f?.alt === "bypass_iplist");
+  check("…a list too big to read by its file alone", o.get(30001)?.file === "run2.xml" && o.get(30001)?.f === null);
+  check("…the listed id run1.xml no longer has still named", o.get(2001)?.file === "run1.xml" && o.get(2001)?.f === null);
+  check("…never the open file's own", !o.has(3) && !o.has(104));
+  // open on run1.xml: run.xml's filters are the others
+  const o1 = C.otherFileFilters(side, homes, "run1.xml", run1.filters);
+  check("from run1.xml: run.xml's filters", o1.get(3)?.file === "run.xml" && !o1.has(1000));
+  check("an id the document defines itself is its own", !C.otherFileFilters(side, homes, "run.xml", [...runx.filters, { id: 1000 }]).has(1000));
+  const named = C.withFilterHomes([{ id: 1000, refs: 1 }, { id: 7001, refs: 4 }], o);
+  check("the engine's list with the files'", named.find((d) => d.id === 1000).file === "run1.xml" && named.find((d) => d.id === 7001).file === undefined);
+  check("…and what the engine does not report", named.some((d) => Number(d.id) === 10001 && d.refs === null && d.f));
+  check("…in id order", named.map((d) => Number(d.id)).join() === [...named.map((d) => Number(d.id))].sort((a, b) => a - b).join());
+  const bc = C.branchConditions("F1000,!F30001", runx.filters, (k) => k, [], named);
+  check("a chain names the other file's filter with its own name and conditions",
+    bc[0].name === "bypass_iplist" && bc[0].file === "run1.xml" && bc[0].cond === "ch.tipInFile" && bc[0].device && !bc[0].missing);
+  check("…a big list by its file", bc[1].file === "run2.xml" && bc[1].cond === "ch.tipInFileBig");
+  const users = C.filterUsersElsewhere(side, "run1.xml", 1000);
+  check("who uses run1.xml's filter: run.xml's chain, by its ingress", users.length === 1 && users[0].file === "run.xml" && users[0].cids.length === 1 && users[0].ins.join() === "P0");
+  check("…nobody else", C.filterUsersElsewhere(side, "run1.xml", 10001).length === 0);
+  check("the open document's own chains naming it", C.docChainsUsing(runx, 1000).length === 1 && C.docChainsUsing(runx, 3).length === 1 && C.docChainsUsing(runx, 9).length === 0);
+}
+
 /* ---------- whole-document round trip ---------- */
 group("run round trip");
 {

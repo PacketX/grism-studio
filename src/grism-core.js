@@ -595,24 +595,30 @@ export function branchConditions(fids, filters, t, hbTargets, deviceFilters) {
     const id = tok.replace(/^!/, "");
     const f = by.get(id);
     const dev = !f ? onDev.get(id) : null;
+    // a filter of another of the device's files, read beside the document (withFilterHomes): its own name
+    // and conditions, and the file it is in
+    const df = dev?.f ?? null;
     return {
       id, neg,
-      name: f ? (f.name || f.alt || "") : "",
-      cond: f ? filterCondText(f, t, hbTargets) : "",
+      name: f ? (f.name || f.alt || "") : df ? (df.name || df.alt || "") : "",
+      cond: f ? filterCondText(f, t, hbTargets) : df ? filterCondText(df, t, hbTargets) : "",
       missing: !f && !dev && !isDeviceFilterId(id),
       device: !!dev || (!f && isDeviceFilterId(id)),
       deviceRefs: dev ? dev.refs : null,
+      file: dev?.file ?? "",
       /* An empty <or> matches everything -- legal, and the one case where a
          filter with no conditions is not a mistake but is worth saying. Which
          way round it goes is the filter's own blockifempty: with "yes" the
          same empty group matches nothing instead, and saying "matches
          everything" there is exactly backwards. */
-      empty: !!f && !hasAnyFind(f.root),
-      blockIfEmpty: !!f && f.blockifempty === "yes",
+      empty: !!(f || df) && !hasAnyFind((f || df).root),
+      blockIfEmpty: !!(f || df) && (f || df).blockifempty === "yes",
     };
   }).map((x) => ({ ...x, cond:
     x.missing ? tr("ch.tipMissing")
-    : x.device ? (x.deviceRefs === null ? tr("ch.tipOnDeviceMaybe")
+    : x.device && x.cond ? tr("ch.tipInFile").replace("{cond}", x.cond).replace("{file}", x.file)
+    : x.device ? (x.file ? tr("ch.tipInFileBig").replace("{file}", x.file).replace("{n}", x.deviceRefs === null ? "?" : String(x.deviceRefs))
+                  : x.deviceRefs === null ? tr("ch.tipOnDeviceMaybe")
                   : tr("ch.tipOnDevice").replace("{n}", String(x.deviceRefs)))
     : x.cond }));
 }
@@ -3517,6 +3523,85 @@ export function deviceOnlyFilters(deviceFilters, docFilters, runXmlIds) {
     return true;
   }).sort((a, b) => Number(a.id) - Number(b.id));
 }
+
+/* The filters of the device's other configuration files (2.373.0; the user, on
+   .160, where run.xml's chains name eleven filters of run1.xml: 如果看到另一個
+   xml檔案的filter 還是沒辦法觀看跟編輯). Two sources: the files small enough to
+   open, read whole beside the document (sideDocs: {file: {filters, chains}}),
+   which give each filter itself; and the file list, where pywww 1.50.43 /
+   1.48.49 names every run*.xml's filter ids (runFileFilterHomes), which gives
+   at least the file of a list too big to open. */
+export function runFileFilterHomes(payload) {
+  const m = new Map(), seen = new Set();
+  for (const f of Array.isArray(payload?.files) ? payload.files : []) {
+    const name = String(f?.name ?? "").trim();
+    if ((!isMainRunFile(name) && !isExtraRunFile(name)) || seen.has(name)) continue;
+    seen.add(name);
+    for (const raw of Array.isArray(f?.filters) ? f.filters : []) {
+      const id = Number(raw);
+      if (Number.isInteger(id) && !m.has(id)) m.set(id, name);
+    }
+  }
+  return m;
+}
+
+/* id -> {file, f} for a document open on `openFile`: the other files' filters
+   (f null where only the file is known). The open file's own device copy is
+   not among them -- what the document dropped from it is on its way out, as
+   deviceOnlyFilters says -- nor is an id the document defines itself. */
+export function otherFileFilters(sideDocs, homes, openFile, docFilters) {
+  const own = new Set((docFilters ?? []).map((f) => Number(f.id)));
+  const out = new Map();
+  const files = Object.keys(sideDocs ?? {}).sort((a, b) => runFileOrder(a) - runFileOrder(b));
+  for (const file of files) {
+    if (file === openFile) continue;
+    for (const f of sideDocs[file]?.filters ?? []) {
+      const id = Number(f.id);
+      if (!own.has(id) && !out.has(id)) out.set(id, { file, f });
+    }
+  }
+  for (const [id, file] of homes ?? []) {
+    if (file === openFile || own.has(id) || out.has(id)) continue;
+    out.set(id, { file, f: null });
+  }
+  return out;
+}
+const runFileOrder = (name) => (isMainRunFile(name) ? 0 : (Number(/^run(\d+)\.xml$/.exec(name)?.[1]) || 99));
+
+/* The engine's own list of filters (deviceFilterList: id and size) with what
+   the files say about each -- `file`, and the filter `f` where it was read --
+   and the other files' filters the engine does not report (refs null), so the
+   chain pictures, the rules table and the filters page name them. */
+export function withFilterHomes(deviceFilters, others) {
+  const seen = new Set();
+  const out = (deviceFilters ?? []).map((d) => {
+    const id = Number(d.id);
+    seen.add(id);
+    const o = others?.get(id);
+    return o ? { ...d, file: o.file, f: o.f } : d;
+  });
+  for (const [id, o] of others ?? []) if (!seen.has(id)) out.push({ id, refs: null, file: o.file, f: o.f });
+  return out.sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+/* The chains of other files that name filter `id`: [{file, cids}] -- what a
+   change to that filter reaches beyond the open document. */
+export function filterUsersElsewhere(sideDocs, openFile, id) {
+  const tok = "F" + id;
+  const out = [];
+  for (const file of Object.keys(sideDocs ?? {}).sort((a, b) => runFileOrder(a) - runFileOrder(b))) {
+    if (file === openFile) continue;
+    const chains = (sideDocs[file]?.chains ?? []).filter((c) => chainFilterRefs(c.tree, new Set()).has(tok));
+    if (chains.length) out.push({ file, cids: chains.map((c) => c.cid), ins: chainIngresses(chains) });
+  }
+  return out;
+}
+
+/* The open document's own chains that name filter `id`, by their ingress ports
+   (what the chain list calls them; a chain's cid is the editor's own). */
+export const docChainsUsing = (doc, id) =>
+  chainIngresses((doc?.chains ?? []).filter((c) => chainFilterRefs(c.tree, new Set()).has("F" + id)));
+const chainIngresses = (chains) => [...new Set(chains.map((c) => compactPorts(c.ports || "") || "?"))];
 
 /* Flatten flow_service into service rows with their busiest hosts.
    Each host entry is [ip, sessions, bytes]. */

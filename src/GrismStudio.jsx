@@ -36,6 +36,7 @@ import {
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
   extraRunFilesFrom, extraRunFileHref, freeExtraRunFileNames, extraRunFileNames, uploadRunFileTarget, runFileUploadWay, runXmlHeadProblem, formatFileSize, uploadSpaceCheck, storageLocationOf, parseAllowList, allowListCovers,
   isExtraRunFileEditable, EXTRA_RUN_FILE_EDIT_LIMIT, MAIN_RUN_FILE, isMainRunFile, runFileChoices, runFileOpenProblem, snapshotFile, snapshotsOf, nextFreeId, crossFileFilterClashes,
+  runFileFilterHomes, otherFileFilters, withFilterHomes, filterUsersElsewhere, docChainsUsing,
   newExtraRunFileProblem, grismStructureError, rootElementError, problemLine,
   parseXsd, validateAgainstXsd, xsdProblemLine,
   countryOptions, mgmtPortNames, PORT_PICKER_FIELDS, portOptionsForField,
@@ -524,13 +525,16 @@ export default function GrismStudio() {
   const [docSource, setDocSource] = useState("template"); // "template" | "running" | "new" — drives which top-bar button is highlighted
   const onMainFile = isMainRunFile(docFile);
   const [runFiles, setRunFiles] = useState(null);   // the picker's choices (runFileChoices), null until read
+  const [runFileHomes, setRunFileHomes] = useState(() => new Map());   // filter id -> the run*.xml defining it (pywww 1.50.43 / 1.48.49)
   const [fileMenu, setFileMenu] = useState(false);
   const fetchRunFiles = useCallback(async () => {
     try {
       const res = await fetch("/grism/task/get_running_filelist", { credentials: "include" });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      const c = runFileChoices(await res.json());
+      const j = await res.json();
+      const c = runFileChoices(j);
       setRunFiles(c);
+      setRunFileHomes(runFileFilterHomes(j));
       return c;
     } catch { return null; }
   }, []);
@@ -561,8 +565,35 @@ export default function GrismStudio() {
      lists loaded live beside run.xml above all: the chain picker offers them and
      the filters page lists them, read-only. Signed out there is nothing to
      compare with. */
-  const extraFilters = useMemo(() => (login.who ? deviceOnlyFilters(deviceFilters, doc.filters, runXmlFilterIds(baseline)) : []),
-    [login.who, deviceFilters, doc.filters, baseline]);
+  /* The device's other configuration files, read whole beside the document
+     when they are small enough to open (2.373.0): a filter of run1.xml that a
+     chain of run.xml names -- or the other way round -- shows with its own
+     conditions, read-only, and opens in its file to be edited. Read again with
+     the file list (every load) and each time the filters, a chain or the
+     overview are opened. */
+  const [sideDocs, setSideDocs] = useState({});
+  const sideKey = (runFiles ?? []).map((c) => `${c.name}:${c.size}:${c.why}`).join("|");
+  const sideTab = tab === "filters" || tab === "chain" || tab === "overview" ? tab : "";
+  useEffect(() => {
+    if (!login.who || !runFiles) { setSideDocs({}); return undefined; }
+    let gone = false;
+    const want = runFiles.filter((c) => c.name !== docFile && !c.why && (isMainRunFile(c.name) ? c.size !== 0 : true));
+    Promise.all(want.map(async (c) => {
+      try {
+        const res = await fetch("/grism/task/get_running_file?filename=" + encodeURIComponent(c.name), { credentials: "include" });
+        if (!res.ok) return null;
+        const { doc: parsed } = parseRunOrEmpty(await res.text());
+        const nd = normalizeDoc(parsed);
+        return [c.name, { filters: nd.filters, chains: nd.chains, size: c.size }];
+      } catch { return null; }
+    })).then((rows) => { if (!gone) setSideDocs(Object.fromEntries(rows.filter(Boolean))); });
+    return () => { gone = true; };
+  }, [login.who, docFile, sideKey, sideTab]);
+  const otherFilters = useMemo(() => (login.who ? otherFileFilters(sideDocs, runFileHomes, docFile, doc.filters) : new Map()),
+    [login.who, sideDocs, runFileHomes, docFile, doc.filters]);
+  const deviceFiltersX = useMemo(() => withFilterHomes(deviceFilters, otherFilters), [deviceFilters, otherFilters]);
+  const extraFilters = useMemo(() => (login.who ? deviceOnlyFilters(deviceFiltersX, doc.filters, runXmlFilterIds(baseline)) : []),
+    [login.who, deviceFiltersX, doc.filters, baseline]);
   const deviceIds = useMemo(() => new Set(extraFilters.map((d) => "F" + d.id)), [extraFilters]);
   /* Those lists come and go while the Studio stays open, so the counters are read
      again each time the filters or a chain are opened. */
@@ -701,6 +732,35 @@ export default function GrismStudio() {
     // the module tabs (ACL, MEC) read their instances again and start their forms afresh
     requestLoad({ kind: "running", file, run: async () => { await doLoadRunning(file); loadModules(); setModReloadSeq((n) => n + 1); } });
   }, [doLoadRunning, requestLoad, loadModules]);
+
+  /* A filter of another file is edited in that file (2.373.0): the document
+     switches to it -- through the same unsaved-changes question as any load --
+     with the filter picked, and remembers where it came from for the chip that
+     goes back. `back` is null on the way back itself. */
+  const [returnTo, setReturnTo] = useState(null);   // {to, file, tab, filterId, chainId}
+  const openInFile = useCallback((file, filterId, back = { file: docFileRef.current, tab, filterId: activeFilter, chainId: activeChain }) => {
+    requestLoad({ kind: "running", file, run: async () => {
+      await doLoadRunning(file);
+      loadModules(); setModReloadSeq((n) => n + 1);
+      if (docFileRef.current !== file) return;          // it could not open (grown past the limit, gone): run.xml instead, with a banner
+      if (back) setReturnTo({ to: file, ...back }); else setReturnTo(null);
+      if (filterId != null) setActiveFilter(filterId);
+      if (back) setTab("filters");
+    } });
+  }, [doLoadRunning, requestLoad, loadModules, tab, activeFilter, activeChain]);
+  const goBack = useCallback(() => {
+    const r = returnTo;
+    if (!r) return;
+    requestLoad({ kind: "running", file: r.file, run: async () => {
+      await doLoadRunning(r.file);
+      loadModules(); setModReloadSeq((n) => n + 1);
+      setReturnTo(null);
+      if (docFileRef.current !== r.file) return;
+      if (r.filterId != null) setActiveFilter(r.filterId);
+      if (r.chainId != null) setActiveChain(r.chainId);
+      if (r.tab) setTab(r.tab);
+    } });
+  }, [returnTo, doLoadRunning, requestLoad, loadModules]);
 
   /* Ask the device who is signed in, and what that account may do. Any failure
      (missing endpoint, error status, unexpected body) resolves to no name and
@@ -1126,6 +1186,11 @@ export default function GrismStudio() {
               only while there is something to switch to or back from. Every
               load reads the list, and so does the Export tab's other-files
               strip when it adds, uploads or deletes one. */}
+          {login.who && returnTo && returnTo.to === docFile && returnTo.file !== docFile && (
+            <button className="return-chip" onClick={goBack} disabled={load.state === "loading"}
+              title={t("file.backTip").replace("{file}", returnTo.file)}>
+              {t("file.back").replace("{file}", returnTo.file)}</button>
+          )}
           {login.who && (
             <RunFilePicker file={docFile} choices={runFiles} open={fileMenu} t={t}
               split={!onMainFile || (runFiles?.length ?? 0) > 1}
@@ -1390,7 +1455,7 @@ export default function GrismStudio() {
           <div className="load-banner file-note">{t("file.ovNote").replace("{file}", docFile)}</div>
         )}
         {tab === "overview" && (
-          <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFilters} portDescs={portDescs}
+          <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFiltersX} portDescs={portDescs}
             onOpenTemplates={() => setShowTemplates(true)}
             onGoto={goTab} />
         )}
@@ -1486,8 +1551,9 @@ export default function GrismStudio() {
           <FiltersTab
             doc={doc} setDoc={setDoc}
             activeFilter={activeFilter} setActiveFilter={setActiveFilter}
-            setFilterRoot={setFilterRoot} hbTargets={hbTargets} deviceFilters={deviceFilters} extraFilters={extraFilters} t={t} touched={changes?.filters?.touched}
+            setFilterRoot={setFilterRoot} hbTargets={hbTargets} deviceFilters={deviceFiltersX} extraFilters={extraFilters} t={t} touched={changes?.filters?.touched}
             portOptions={devicePorts ?? DEFAULT_PORTS} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang}
+            sideDocs={sideDocs} docFile={docFile} onOpenInFile={openInFile}
           />
         )}
         {tab === "inputs" && (
@@ -1507,13 +1573,13 @@ export default function GrismStudio() {
             outputPortOptions={[...(devicePorts ?? DEFAULT_PORTS), ...deviceStorages]}
             t={t}
             portOptions={devicePorts ?? DEFAULT_PORTS} portsFromDevice={devicePorts !== null}
-            portDescs={portDescs} hbTargets={hbTargets} deviceFilters={deviceFilters}
+            portDescs={portDescs} hbTargets={hbTargets} deviceFilters={deviceFiltersX}
             extraFilters={extraFilters} deviceIds={deviceIds} />
         )}
         {tab === "simulate" && (
           <SimulateTab doc={doc} definedIds={definedIds} portOptions={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs} loopPorts={loopPorts} t={t} loggedIn={!!login.who}
             simState={simState} simInPort={simInPort} simInlines={simInlines} simInlineDraft={simInlineDraft} simFlipped={simFlipped}
-            hbTargets={hbTargets} deviceFilters={deviceFilters}
+            hbTargets={hbTargets} deviceFilters={deviceFiltersX}
             deviceDoc={baselineDoc} dirty={dirty} mgmtPorts={mgmtPorts} disabledPorts={disabledPorts} panelPorts={allDataPorts} />
         )}
         {tab === "export" && (
@@ -9086,7 +9152,7 @@ function SortableList({ items, activeKey, getKey, renderLabel, onSelect, onReord
    component so that both show and edit exactly the same thing -- the document's
    filter `f`, through setDoc / setFilterRoot. onDelete is optional: the chain's
    pop-up leaves the filter in place, since the chain is pointing at it. */
-function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOptions, mgmtPorts, portDescs = {}, lang, t, onIdChange, onDelete }) {
+function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOptions, mgmtPorts, portDescs = {}, lang, t, onIdChange, onDelete, usedElsewhere = [] }) {
   const tr = t || ((k) => k);
   /* the advanced attributes panel opens by itself on a filter that sets one
      (2.355.0; the user: 篩選器 編輯 如果進階有設定 就直接展開), and still folds */
@@ -9121,6 +9187,10 @@ function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOption
 
   return (
       <div className="filter-editor">
+        {usedElsewhere.length > 0 && (
+          <div className="used-elsewhere" role="note">
+            {tr("flt.usedElsewhere").replace("{where}", usedElsewhere.map((u) => tr("flt.usedElsewhereOne").replace("{file}", u.file).replace("{chains}", u.ins.join("、"))).join(";"))}
+          </div>)}
         <div className="filter-meta">
           <IdField prefix="F" id={f.id} siblingIds={doc.filters.map((x) => x.id)}
             onCommit={(newId) => { setDoc((d) => ({ ...d, filters: d.filters.map((x) => x.id === f.id ? { ...x, id: newId } : x) })); onIdChange?.(newId); }} />
@@ -9226,7 +9296,8 @@ function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOption
   );
 }
 
-function FiltersTab({ doc, setDoc, activeFilter, setActiveFilter, setFilterRoot, hbTargets, portOptions, mgmtPorts, portDescs = {}, lang, t, touched, extraFilters = [] }) {
+function FiltersTab({ doc, setDoc, activeFilter, setActiveFilter, setFilterRoot, hbTargets, portOptions, mgmtPorts, portDescs = {}, lang, t, touched, extraFilters = [],
+  sideDocs = {}, docFile = MAIN_RUN_FILE, onOpenInFile }) {
   const tr = t || ((k) => k);
   // one of the device's own filters, shown instead of an editor while chosen
   const [devSel, setDevSel] = useState(null);
@@ -9264,29 +9335,39 @@ function FiltersTab({ doc, setDoc, activeFilter, setActiveFilter, setFilterRoot,
         renderLabel={(x) => <><b>F{x.id}</b><span>{x.name || <em>{tr("flt.unnamed")}</em>}</span>{touched?.has(x.id) && <span className="row-changed" title={tr("chg.rowTip")} />}</>}
         onSelect={(x) => { setActiveFilter(x.id); setDevSel(null); }}
         after={extraFilters.length > 0 && (
-          <div className="dev-filters" role="group" aria-label={tr("flt.devHead")}>
-            <div className="chain-list-head">{tr("flt.devHead")}</div>
-            {extraFilters.map((d) => {
+          /* grouped by the file each is in (2.373.0): run.xml or a list beside it, read
+             whole when small enough, else named by the device's file list; what no file
+             holds (an instant config, a list the device made) last */
+          devGroups(extraFilters).map(([file, rows]) => (
+          <div key={file || "-"} className="dev-filters" role="group" aria-label={file || tr("flt.devHead")}>
+            <div className={"chain-list-head" + (file ? " file" : "")}>{file ? tr("flt.fileHead").replace("{file}", file) : tr("flt.devHead")}</div>
+            {rows.map((d) => {
               const on = devF && Number(devF.id) === Number(d.id);
+              const label = d.f ? (d.f.name || d.f.alt || "") : "";
               return (
-                <div key={d.id} className={"filter-item device" + (on ? " on" : "")} title={tr("flt.devRowTip")}
+                <div key={d.id} className={"filter-item device" + (d.f ? " in-file" : "") + (on ? " on" : "")}
+                  title={d.f ? tr("flt.fileRowTip").replace("{file}", d.file) : tr("flt.devRowTip")}
                   tabIndex={0} role="option" aria-selected={!!on}
                   onClick={() => setDevSel(Number(d.id))}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDevSel(Number(d.id)); } }}>
                   <span className="dev-mark" aria-hidden="true" />
                   <b>F{d.id}</b>
-                  <span>{d.refs ? tr("flt.devRowSub").replace("{n}", d.refs.toLocaleString()) : tr("flt.devNoCount")}</span>
-                  <span className="dev-tag">{tr("flt.devTag")}</span>
+                  <span>{d.f ? (label || <em>{tr("flt.unnamed")}</em>)
+                    : d.refs ? tr("flt.devRowSub").replace("{n}", d.refs.toLocaleString()) : tr("flt.devNoCount")}</span>
+                  <span className="dev-tag">{d.f ? tr("flt.roTag") : tr("flt.devTag")}</span>
                 </div>
               );
             })}
-          </div>
+          </div>))
         )}
         onReorder={(next) => setDoc((d) => ({ ...d, filters: next }))}
         onDuplicate={(x) => { const nextId = nextFreeId(doc.filters.map((y) => y.id), extraFilters.map((d) => d.id)); const copy = { ...cloneForDup(x), id: nextId }; setDoc((d) => ({ ...d, filters: [...d.filters, copy] })); setActiveFilter(nextId); }}
         addLabel={tr("common.addFilter")} dupLabel={tr("flt.dupFilter")} onAdd={addFilter} />
 
-      {devF ? <DeviceFilterPane d={devF} t={tr} /> : !f ? (
+      {devF ? (devF.f
+        ? <SideFilterPane d={devF} doc={doc} sideDoc={sideDocs[devF.file]} docFile={docFile} hbTargets={hbTargets} portOptions={portOptions}
+            mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={tr} onOpenInFile={onOpenInFile} />
+        : <DeviceFilterPane d={devF} t={tr} />) : !f ? (
         <div className="filter-editor">
           <div className="empty-pane">
             <div className="empty-cta">
@@ -9297,6 +9378,7 @@ function FiltersTab({ doc, setDoc, activeFilter, setActiveFilter, setFilterRoot,
         </div>
       ) : (
       <FilterEditorCard doc={doc} setDoc={setDoc} f={f} setFilterRoot={setFilterRoot} hbTargets={hbTargets}
+        usedElsewhere={filterUsersElsewhere(sideDocs, docFile, f.id)}
         portOptions={portOptions} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={tr}
         onIdChange={setActiveFilter} onDelete={delFilter} />
       )}
@@ -9318,10 +9400,51 @@ function DeviceFilterPane({ d, t }) {
       </div>
       <div className="dev-body">
         <dl className="dev-stats">
+          {d.file && <div><dt>{tr("flt.devFile")}</dt><dd className="mono">{d.file}</dd></div>}
           <div><dt>{tr("flt.devEntries")}</dt><dd>{d.refs ? d.refs.toLocaleString() : "—"}</dd></div>
         </dl>
-        <p className="insp-note">{tr("flt.devBody")}</p>
+        <p className="insp-note">{d.file ? tr("flt.devBigBody").replace("{file}", d.file) : tr("flt.devBody")}</p>
       </div>
+    </div>
+  );
+}
+
+/* The filters page's list of the device's other filters, by file: run.xml,
+   run1..run15.xml, then what no file holds. */
+function devGroups(rows) {
+  const by = new Map();
+  for (const d of rows) { const k = d.file || ""; if (!by.has(k)) by.set(k, []); by.get(k).push(d); }
+  const rank = (k) => (!k ? 1000 : isMainRunFile(k) ? 0 : Number(/^run(\d+)\.xml$/.exec(k)?.[1]) || 999);
+  return [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+}
+
+/* A filter of another of the device's files, read beside the document
+   (2.373.0; the user, on .160: 如果看到另一個xml檔案的filter 還是沒辦法觀看跟編輯):
+   the same card the editor uses, inside a disabled fieldset so nothing in it
+   takes an edit, with the chains of this document that name it, and a button
+   that opens its file in the editor with it picked. */
+function SideFilterPane({ d, doc, sideDoc, docFile, hbTargets, portOptions, mgmtPorts, portDescs, lang, t, onOpenInFile }) {
+  const tr = t || ((k) => k);
+  const users = docChainsUsing(doc, d.id);
+  const noop = () => {};
+  return (
+    <div className="side-filter-pane">
+      <div className="side-filter-bar">
+        <span className="side-filter-where">
+          <b>F{d.id}</b> {tr("flt.inFile").replace("{file}", d.file)}
+          <span className="dev-tag">{tr("flt.roTag")}</span>
+        </span>
+        {onOpenInFile && <button className="primary" onClick={() => onOpenInFile(d.file, Number(d.id))}>
+          {tr("flt.editInFile").replace("{file}", d.file)}</button>}
+      </div>
+      <p className="insp-note side-filter-note">
+        {users.length ? tr("flt.usedHere").replace("{file}", docFile).replace("{chains}", users.join("、")) : tr("flt.usedHereNone").replace("{file}", docFile)}
+        {" "}{tr("flt.roNote").replace("{file}", d.file)}
+      </p>
+      <fieldset disabled className="ro-card">
+        <FilterEditorCard doc={sideDoc ?? { filters: [d.f] }} setDoc={noop} f={d.f} setFilterRoot={noop} hbTargets={hbTargets}
+          portOptions={portOptions} mgmtPorts={mgmtPorts} portDescs={portDescs} lang={lang} t={tr} />
+      </fieldset>
     </div>
   );
 }
