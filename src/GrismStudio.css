@@ -134,7 +134,10 @@
 .health.warn{color:var(--warn);} .health.warn .dot{background:var(--warn); box-shadow:0 0 8px var(--warn);}
 
 .body{flex:1; min-height:0; display:flex; flex-direction:column;}
-.body > *:not(.adv-note):not(.to-export){flex:1; min-height:0;}
+/* a banner inside the body (the overview's 'this is run1.xml' note, 2.368.0) keeps its own height: under
+   flex:1 it took half the page (2.374.1; the user: 切換到run1.xml 首頁上面會有一大段空白) */
+.body > *:not(.adv-note):not(.to-export):not(.load-banner){flex:1; min-height:0;}
+.load-banner.file-note{background:rgba(var(--accent-rgb),.07); color:var(--txt-dim); border-bottom:1px solid var(--line);}
 .adv-note{flex:0 0 auto; display:flex; align-items:center; gap:10px; margin:20px 24px 0; padding:11px 16px; background:var(--warn-bg, rgba(224,178,74,.09)); border:1px solid var(--line); border-radius:10px; font-size:12.5px; color:var(--txt-dim); line-height:1.5;}
 .adv-note-badge{flex:0 0 auto; font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--warn); border:1px solid var(--warn); border-radius:99px; padding:2px 9px;}
 
