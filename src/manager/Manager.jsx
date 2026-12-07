@@ -78,7 +78,7 @@ export default function Manager() {
   const [pxOpen, setPxOpen] = useState(() => readPrefs().pluginsOpen ?? true);
   useEffect(() => { writePrefs({ pluginsOpen: pxOpen }); }, [pxOpen]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
-  const TABS_AFTER = [["host", 1], ["events", 1], ["audit", 15], ["settings", 1]];
+  const TABS_AFTER = [["host", 1], ["files", 1], ["events", 1], ["audit", 15], ["settings", 1]];
   const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["plugins", 15], ["firmware", 15], ["backups", 15], ["accounts", 15]];
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
   const navBtn = ([id, , label]) => (
@@ -110,8 +110,8 @@ export default function Manager() {
                 {pluginTabs.length > 0 && (
                   <div className={"mgr-navgroup" + (pxOpen ? "" : " folded") + (pxOn ? " has-on" : "")} role="group" aria-label={t("tab.plugins")}>
                     <button type="button" className="mgr-navgroup-h" aria-expanded={pxOpen} onClick={() => setPxOpen((x) => !x)}
-                      title={t(pxOpen ? "nav.foldPlugins" : "nav.openPlugins")}>
-                      <span className="mgr-navgroup-caret">{pxOpen ? "▾" : "▸"}</span>{t("tab.plugins")}</button>
+                      aria-label={t("tab.plugins")} title={t("tab.plugins") + " · " + t(pxOpen ? "nav.foldPlugins" : "nav.openPlugins")}>
+                      <span className="mgr-navgroup-caret">{pxOpen ? "▾" : "▸"}</span><PluginIcon /></button>
                     {pxOpen && pluginTabs.map(navBtn)}
                   </div>
                 )}
@@ -134,6 +134,7 @@ export default function Manager() {
               {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
+              {tab === "files" && <FilesView t={t} call={call} me={me} />}
               {tab === "events" && <EventsView t={t} call={call} />}
               {tab === "firmware" && admin && <FirmwareView t={t} call={call} />}
               {tab === "backups" && admin && <BackupsView t={t} call={call} />}
@@ -144,6 +145,16 @@ export default function Manager() {
           </>
         )}
     </div>
+  );
+}
+
+/* the plugins' group in the bar is marked by this, not by a word (the user, 2026-12-07: 上面列表的外掛文字改成圖示) */
+function PluginIcon() {
+  return (
+    <svg className="mgr-navgroup-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M4 8h4V6.5a2.5 2.5 0 0 1 5 0V8h4v4h1.5a2.5 2.5 0 0 1 0 5H17v4H4v-4h1.5a2.5 2.5 0 0 0 0-5H4z" />
+    </svg>
   );
 }
 
@@ -1481,7 +1492,7 @@ function AccountsView({ t, call, me }) {
 /* Searched on the manager like the events (0.14.0), a page of 200 at a time, and kept for as many days as the
    card under the toolbar says (365 by default, 0 = every row; the rows past it go at once and then every ten
    minutes). */
-const AUDIT_ACTIONS = ["", "login", "node.", "plugin.", "settings", "account", "backup", "host.", "cli", "audit."];
+const AUDIT_ACTIONS = ["", "login", "node.", "plugin.", "settings", "account", "backup", "host.", "capture.", "cli", "audit."];
 
 function AuditView({ t, call }) {
   const [rows, setRows] = useState(null);         // newest first
@@ -2065,6 +2076,215 @@ function HostView({ t, call, me }) {
 
 /* Rebooting or powering the host off: a typed word, then the cards inside are halted first (poweroff),
    then root does it. What the page can say afterwards is only what happened before the host went. */
+/* The directory this host lends its cards (their storage H2: /srv/grism-capture on the lab hosts),
+   browsed, downloaded from and deleted in (the user, 2026-12-07: 151新增檔案管理 (目的是針對
+   /srv/grism-capture這個目錄做 檢視 下載 刪除)). Listing is the view level's, downloading and
+   deleting the operator's, as on a node's own storage pages. */
+const FILES_REFRESH_MS = 15000;
+function FilesView({ t, call, me }) {
+  const [path, setPath] = useState(() => readPrefs().filesPath || "");
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [sort, setSort] = useState({ key: "name", desc: false });
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(() => new Set());
+  const [ask, setAsk] = useState(null);           // the entries a delete would take, waiting for the confirm
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [info, setInfo] = useState(null);         // a capture's summary, in a modal
+  const op = (me?.priv || 0) >= 5;
+  const load = useCallback(async (p, background) => {
+    try {
+      const r = await call("/api/v1/capture?path=" + encodeURIComponent(p), { background });
+      setD(r); setErr("");
+      return r;
+    } catch (e) {
+      if (e.status === 401) return null;
+      if (!background && p && (e.status === 400 || e.status === 404)) { setPath(""); return null; }   // a remembered folder that is gone
+      setErr(e.message || String(e));
+      return null;
+    }
+  }, [call]);
+  useEffect(() => {
+    setSel(new Set()); setQ(""); setNote("");
+    load(path, false);
+    writePrefs({ filesPath: path });
+    const id = setInterval(() => load(path, true), FILES_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [path, load]);
+  const join = (name) => (path ? path + "/" + name : name);
+  const rows = useMemo(() => {
+    const ents = (d?.entries || []).filter((e) => !q || e.name.toLowerCase().includes(q.toLowerCase()));
+    const k = sort.key, dir = sort.desc ? -1 : 1;
+    return [...ents].sort((a, b) => {
+      if ((a.kind === "dir") !== (b.kind === "dir")) return a.kind === "dir" ? -1 : 1;
+      const v = k === "size" ? (a.kind === "dir" ? (a.items ?? 0) - (b.items ?? 0) : a.size - b.size)
+        : k === "mtime" ? a.mtime - b.mtime : a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+      return v * dir || a.name.localeCompare(b.name);
+    });
+  }, [d, q, sort]);
+  // what is still on the page: a selection of an entry that went (deleted elsewhere) drops out
+  const live = useMemo(() => new Set((d?.entries || []).filter((e) => !e.protected).map((e) => e.name)), [d]);
+  const chosen = [...sel].filter((n) => live.has(n));
+  const pickable = rows.filter((e) => !e.protected);
+  const allOn = pickable.length > 0 && pickable.every((e) => sel.has(e.name));
+  const toggle = (name) => setSel((s) => { const x = new Set(s); if (x.has(name)) x.delete(name); else x.add(name); return x; });
+  const sortBy = (key) => setSort((s) => ({ key, desc: s.key === key ? !s.desc : key !== "name" }));
+  const th = (key, label) => (
+    <th className={"mgr-sort" + (sort.key === key ? " on" : "")} onClick={() => sortBy(key)}>
+      {label}{sort.key === key ? (sort.desc ? " ▾" : " ▴") : ""}</th>
+  );
+  const askDelete = (names) => {
+    const byName = Object.fromEntries((d?.entries || []).map((e) => [e.name, e]));
+    setAsk(names.map((n) => byName[n]).filter(Boolean));
+  };
+  const doDelete = async () => {
+    const items = ask; setAsk(null); setBusy(true); setNote(""); setErr("");
+    try {
+      const r = await call("/api/v1/capture/delete", { method: "POST", body: { paths: items.map((e) => join(e.name)) } });
+      const ok = r.results.filter((x) => x.ok), bad = r.results.filter((x) => !x.ok);
+      setNote(t("fm.deleted").replace("{n}", ok.length).replace("{size}", fmtBytes(r.freed || 0))
+        + (bad.length ? " " + t("fm.notDeleted") + " " + bad.map((x) => `${x.path.split("/").pop()}: ${x.error}`).join("; ") : ""));
+      setSel(new Set());
+    } catch (e) { setErr(e.message || String(e)); }
+    finally { setBusy(false); load(path, false); }
+  };
+  const showInfo = async (e) => {
+    setInfo({ name: e.name, loading: true });
+    try { setInfo({ name: e.name, ...(await call("/api/v1/capture/info?path=" + encodeURIComponent(join(e.name)))) }); }
+    catch (x) { setInfo({ name: e.name, error: x.message || String(x) }); }
+  };
+  const crumbs = path ? path.split("/") : [];
+  const fs = d?.fs;
+  const usedPct = fs && fs.total ? Math.round(100 * (fs.total - fs.free) / fs.total) : 0;
+  const askBytes = (ask || []).reduce((s, e) => s + (e.kind === "file" ? e.size : 0), 0);
+  const askDirs = (ask || []).filter((e) => e.kind === "dir");
+  const askRecent = (ask || []).filter((e) => e.recent);
+
+  if (d && d.root === null) {
+    return (
+      <section className="mgr-pane"><div className="sys-card">
+        <h3 className="sys-card-title">{t("fm.title")}</h3>
+        <p className="set-hint">{t("fm.noExport")}</p>
+      </div></section>
+    );
+  }
+  return (
+    <section className="mgr-pane mgr-files">
+      <div className="sys-card">
+        <h3 className="sys-card-title">{t("fm.title")}</h3>
+        <p className="set-hint">{t("fm.lead")}</p>
+        {d && (
+          <div className="mgr-files-head">
+            <span className="mono">{d.root}</span>
+            {fs && <span className="mgr-files-fs" title={`${fmtBytes(fs.total - fs.free)} / ${fmtBytes(fs.total)}`}>
+              <Meter pct={usedPct} />
+              <span className="mgr-dim">{t("fm.free").replace("{free}", fmtBytes(fs.free)).replace("{total}", fmtBytes(fs.total))}</span>
+            </span>}
+          </div>)}
+        <nav className="mgr-files-crumbs" aria-label={t("fm.where")}>
+          <button type="button" className={"mgr-link" + (crumbs.length ? "" : " on")} onClick={() => setPath("")}>{t("fm.top")}</button>
+          {crumbs.map((c, i) => (
+            <Fragment key={i}><span className="mgr-dim">/</span>
+              <button type="button" className={"mgr-link" + (i === crumbs.length - 1 ? " on" : "")}
+                onClick={() => setPath(crumbs.slice(0, i + 1).join("/"))}>{c}</button></Fragment>))}
+        </nav>
+        <div className="mgr-toolbar">
+          <input className="mgr-files-q" type="search" value={q} placeholder={t("fm.search")} onChange={(e) => setQ(e.target.value)} />
+          <button className="ws-btn" onClick={() => load(path, false)}>{t("common.refresh")}</button>
+          {op && <button className="ws-btn mgr-danger" disabled={!chosen.length || busy || !d?.can_delete}
+            onClick={() => askDelete(chosen)}>{t("fm.deleteSel").replace("{n}", chosen.length)}</button>}
+          {busy && <span className="mgr-dim">{t("common.working")}</span>}
+          {d && <span className="mgr-dim mgr-files-count">{t("fm.count").replace("{n}", (d.entries || []).length)
+            .replace("{size}", fmtBytes((d.entries || []).reduce((s, e) => s + (e.kind === "file" ? e.size : 0), 0)))}</span>}
+        </div>
+        {op && d && !d.can_delete && <p className="set-hint err">{t("fm.noHelper")}</p>}
+        {err && <p className="set-hint err">{err}</p>}
+        {note && <p className="mgr-dim">{note}</p>}
+        {d?.truncated && <p className="set-hint">{t("fm.truncated").replace("{n}", (d.entries || []).length)}</p>}
+        {!d && !err && <p className="mgr-dim">{t("app.loading")}</p>}
+        {d && (
+          <div className="mgr-table-wrap"><table className="acct-table mgr-table mgr-files-table">
+            <thead><tr>
+              {op && <th className="mgr-files-pick"><input type="checkbox" aria-label={t("fm.pickAll")} checked={allOn} disabled={!pickable.length}
+                onChange={() => setSel(allOn ? new Set() : new Set(pickable.map((e) => e.name)))} /></th>}
+              {th("name", t("fm.name"))}{th("size", t("fm.size"))}{th("mtime", t("fm.mtime"))}<th></th>
+            </tr></thead>
+            <tbody>
+              {path && (
+                <tr className="mgr-files-up"><td colSpan={op ? 5 : 4}>
+                  <button type="button" className="mgr-link" onClick={() => setPath(crumbs.slice(0, -1).join("/"))}>{t("fm.up")}</button></td></tr>)}
+              {rows.length === 0 && <tr><td colSpan={op ? 5 : 4} className="mgr-dim">{q ? t("fm.noMatch") : t("fm.empty")}</td></tr>}
+              {rows.map((e) => (
+                <tr key={e.name} className={sel.has(e.name) ? "on" : ""}>
+                  {op && <td className="mgr-files-pick">{!e.protected &&
+                    <input type="checkbox" aria-label={e.name} checked={sel.has(e.name)} onChange={() => toggle(e.name)} />}</td>}
+                  <td className="mgr-files-name">
+                    {e.kind === "dir"
+                      ? <button type="button" className="mgr-link mgr-files-dir" onClick={() => setPath(join(e.name))}>
+                          <span className="mgr-files-ico" aria-hidden="true">📁</span>{e.name}</button>
+                      : <span className="mono"><span className="mgr-files-ico" aria-hidden="true">{e.kind === "link" ? "↪" : "📄"}</span>{e.name}</span>}
+                    {e.protected && <span className="mgr-tag" title={t("fm.protectedHint")}>{t("fm.protected")}</span>}
+                    {e.recent && <span className="mgr-tag warn" title={t("fm.recentHint")}>{t("fm.recent")}</span>}
+                    {e.kind === "link" && <span className="mgr-tag">{t("fm.link")}</span>}
+                    {e.unreadable && <span className="mgr-tag">{t("fm.unreadable")}</span>}
+                  </td>
+                  <td className="mono mgr-files-size">{e.kind === "dir" ? (e.items == null ? "–" : t("fm.items").replace("{n}", e.items))
+                    : e.kind === "file" ? fmtBytes(e.size) : ""}</td>
+                  <td className="mono mgr-files-time">{M.fmtTime(e.mtime)}</td>
+                  <td className="mgr-files-act">
+                    {e.kind === "file" && !e.unreadable && <button className="copy-btn" onClick={() => showInfo(e)}>{t("fm.info")}</button>}
+                    {e.kind === "file" && !e.unreadable && op &&
+                      <a className="copy-btn" href={"/api/v1/capture/download?path=" + encodeURIComponent(join(e.name))} download={e.name}>{t("fm.download")}</a>}
+                    {op && !e.protected && d.can_delete &&
+                      <button className="copy-btn mgr-danger" disabled={busy} onClick={() => askDelete([e.name])}>{t("common.delete")}</button>}
+                  </td>
+                </tr>))}
+            </tbody>
+          </table></div>)}
+      </div>
+      {ask && (
+        <Modal title={t("fm.askTitle").replace("{n}", ask.length)} onClose={() => setAsk(null)} warn>
+          <p>{t("fm.askBody").replace("{where}", d.root + (path ? "/" + path : ""))}</p>
+          <ul className="mgr-files-asklist">
+            {ask.slice(0, 12).map((e) => <li key={e.name} className="mono">{e.kind === "dir" ? "📁 " : ""}{e.name}
+              <span className="mgr-dim"> {e.kind === "dir" ? t("fm.askDir").replace("{n}", e.items ?? "?") : e.kind === "file" ? fmtBytes(e.size) : ""}</span></li>)}
+            {ask.length > 12 && <li className="mgr-dim">{t("fm.askMore").replace("{n}", ask.length - 12)}</li>}
+          </ul>
+          {askBytes > 0 && <p className="mgr-dim">{t("fm.askBytes").replace("{size}", fmtBytes(askBytes))}{askDirs.length ? " " + t("fm.askBytesDirs") : ""}</p>}
+          {askRecent.length > 0 && <p className="set-hint err">{t("fm.askRecent")}</p>}
+          <p className="set-hint">{t("fm.askFinal")}</p>
+          <div className="mgr-plugin-actions mgr-plugin-confirm">
+            <button className="ws-btn" onClick={() => setAsk(null)}>{t("common.cancel")}</button>
+            <button className="ws-btn mgr-danger" onClick={doDelete}>{t("common.delete")}</button>
+          </div>
+        </Modal>)}
+      {info && (
+        <Modal title={info.name} onClose={() => setInfo(null)}>
+          {info.loading ? <p className="mgr-dim">{t("app.loading")}</p> : info.error ? <p className="set-hint err">{info.error}</p> : (
+            <dl className="mgr-kv">
+              <dt>{t("fm.size")}</dt><dd className="mono">{fmtBytes(info.size)} <span className="mgr-dim">({info.size.toLocaleString()} B)</span></dd>
+              <dt>{t("fm.mtime")}</dt><dd className="mono">{M.fmtTime(info.mtime)}</dd>
+              {info.format ? (<>
+                <dt>{t("fm.format")}</dt><dd>{info.format}{info.link ? ` · ${info.link}` : ""}</dd>
+                <dt>{t("fm.packets")}</dt><dd className="mono">{(info.complete ? "" : "≥ ") + (info.packets || 0).toLocaleString()}</dd>
+                {info.first != null && <><dt>{t("fm.first")}</dt><dd className="mono">{M.fmtTime(info.first)}</dd>
+                  <dt>{t("fm.last")}</dt><dd className="mono">{M.fmtTime(info.last)}</dd>
+                  <dt>{t("fm.span")}</dt><dd className="mono">{fmtUptime(Math.max(0, Math.round(info.last - info.first)))}</dd></>}
+              </>) : <><dt>{t("fm.format")}</dt><dd className="mgr-dim">{t("fm.notCapture")}</dd></>}
+            </dl>)}
+          {!info.loading && info.format && !info.complete && <p className="set-hint">{t("fm.partial")}</p>}
+          {!info.loading && info.short && <p className="set-hint">{t("fm.short")}</p>}
+          <div className="mgr-plugin-actions mgr-plugin-confirm">
+            {op && !info.loading && !info.error && <a className="ws-btn" href={"/api/v1/capture/download?path=" + encodeURIComponent(join(info.name))}
+              download={info.name}>{t("fm.download")}</a>}
+            <button className="ws-btn" onClick={() => setInfo(null)}>{t("common.close")}</button>
+          </div>
+        </Modal>)}
+    </section>
+  );
+}
+
 function PowerCard({ t, call, bmc }) {
   const [ask, setAsk] = useState(null);           // {action, word, typed, cards, err}
   const [run, setRun] = useState(null);           // the server's sequence state

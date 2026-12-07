@@ -12,6 +12,7 @@
 .mgr-navgroup-h:hover{color:var(--txt);}
 .mgr-navgroup.folded.has-on .mgr-navgroup-h{color:var(--accent);}
 .mgr-navgroup-caret{font-size:10px; width:9px; display:inline-block;}
+.mgr-navgroup-icon{display:block; flex:none;}
 /* 設定's own pages: general, plugins, firmware, backups, accounts */
 .mgr-subnav{display:flex; gap:4px; flex-wrap:wrap; margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line);}
 .mgr-subnav button{background:transparent; border:1px solid var(--line); color:var(--txt-dim); font-family:inherit; font-size:12.5px;
@@ -268,3 +269,22 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-plugin-actions .ws-btn,.mgr-plugin-avail .ws-btn,.mgr-plugin-upload .ws-btn{height:26px; padding:0 10px; font-weight:500; border:1px solid var(--line-2); background:var(--panel);}
 .mgr-plugin-actions .ws-btn:hover,.mgr-plugin-avail .ws-btn:hover,.mgr-plugin-upload .ws-btn:hover{background:var(--hover);}
 .mgr-bk-note{font-size:11px;white-space:normal;max-width:260px;}
+
+/* 檔案管理: the directory lent to the cards */
+.mgr-files-head{display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin:4px 0 10px;}
+.mgr-files-fs{display:inline-flex; align-items:center; gap:10px;}
+.mgr-files-crumbs{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; font-size:13px;}
+.mgr-files-crumbs .mgr-link.on{color:var(--txt); font-weight:600; text-decoration:none; cursor:default;}
+.mgr-files-q{min-width:200px;}
+.mgr-files-count{margin-left:auto;}
+.mgr-files-table td{vertical-align:middle;}
+.mgr-files-pick{width:28px;}
+.mgr-files-name{word-break:break-all;}
+.mgr-files-dir{font-weight:600; text-align:left;}
+.mgr-files-ico{display:inline-block; width:22px;}
+.mgr-files-size, .mgr-files-time{white-space:nowrap;}
+.mgr-files-act{white-space:nowrap; text-align:right;}
+.mgr-files-act > * + *{margin-left:6px;}
+.mgr-files-up td{padding-top:6px; padding-bottom:6px;}
+.mgr-tag.warn{border-color:var(--warn, #c98a1b); color:var(--warn, #c98a1b);}
+.mgr-files-asklist{margin:6px 0 10px 18px; max-height:260px; overflow:auto; font-size:13px;}
