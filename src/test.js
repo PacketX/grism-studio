@@ -220,6 +220,26 @@ group("filters of other files");
   check("the open document's own chains naming it", C.docChainsUsing(runx, 1000).length === 1 && C.docChainsUsing(runx, 3).length === 1 && C.docChainsUsing(runx, 9).length === 0);
 }
 
+/* ---------- order is a change (2.375.3) ---------- */
+group("moving items is a change");
+{
+  const mk = (ports, fid) => ({ cid: C.nid(), ports, tree: { id: C.nid(), t: "branch", fids: fid, fidOp: "or", match: C.mkOut("P1"), notmatch: C.mkUnset() } });
+  const base = C.normalizeDoc({ filters: [{ id: 1, name: "a", root: C.mkGroup("or") }, { id: 2, name: "b", root: C.mkGroup("or") }], inputs: [], outputs: [], actions: [],
+    chains: [mk("V1", "F1"), mk("V2", "F2"), mk("V3", "F1")] });
+  const swapped = { ...base, chains: [base.chains[1], base.chains[0], base.chains[2]] };
+  const d = C.diffDoc(base, swapped);
+  check("two chains swapped: two moved, counted", d.chains.moved.length === 2 && d.chains.count === 2 && d.total === 2, JSON.stringify(d.chains));
+  check("…the third in its place is not", !d.chains.touched.has(base.chains[2].cid));
+  check("nothing moved, nothing counted", C.diffDoc(base, base).total === 0);
+  const fswap = { ...base, filters: [base.filters[1], base.filters[0]] };
+  check("filters swapped: moved too", C.diffDoc(base, fswap).filters.moved.length === 2);
+  const added = { ...base, chains: [mk("V9", "F2"), ...base.chains] };
+  const da = C.diffDoc(base, added);
+  check("a chain added in front moves nothing else", da.chains.added.length === 1 && da.chains.moved.length === 0, JSON.stringify(da.chains));
+  const gone = { ...base, chains: [base.chains[0], base.chains[2]] };
+  check("a chain removed moves nothing else", C.diffDoc(base, gone).chains.moved.length === 0 && C.diffDoc(base, gone).chains.removed.length === 1);
+}
+
 /* ---------- a chain as a rule table (2.375.0) ---------- */
 group("chains as rule tables");
 {

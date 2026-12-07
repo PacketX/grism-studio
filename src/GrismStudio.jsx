@@ -1323,6 +1323,7 @@ export default function GrismStudio() {
                           if (c.added.length) parts.push(`+${c.added.length} ${t("chg.added")}`);
                           if (c.changed.length) parts.push(`${c.changed.length} ${t("chg.edited")}`);
                           if (c.removed.length) parts.push(`−${c.removed.length} ${t("chg.removed")}`);
+                          if (c.moved?.length) parts.push(`${c.moved.length} ${t("chg.moved")}`);
                           const ids = [...c.added, ...c.changed].map((id) => prefix + id).join(", ");
                           return (
                             <li key={sec} onClick={() => { gotoScope(sec === "chains" ? "chain" : prefix + ([...c.touched][0] ?? "")); setHealthOpen(false); }}>

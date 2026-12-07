@@ -3277,11 +3277,28 @@ export function diffDoc(baseDoc, curDoc) {
       baseById.forEach((_, id) => { if (!curById.has(id)) removed.push(id); });
     }
 
-    const n = added.length + removed.length + changed.length;
+    /* Order is part of the file: a chain dragged to another place (in the chain
+       list, or a table in the rules view -- 2.375.3, the user: 規則表移動入口位置
+       不會跳出 尚未提交的通知), or a filter, changes what is submitted, and the sync
+       pill said so while this count did not. Among the items both have, one whose
+       place differs from the baseline's is `moved`. */
+    const moved = [];
+    {
+      const tag = (x) => (key === "cid" ? canonicalItem(x, section) : String(x[key]));
+      const addedSet = new Set(added), gone = new Map();
+      if (key === "cid") removed.forEach((c) => gone.set(c, (gone.get(c) ?? 0) + 1));
+      else removed.forEach((id) => gone.set(String(id), 1));
+      const baseKept = [];
+      base.forEach((x) => { const tg = tag(x); if (gone.get(tg) > 0) gone.set(tg, gone.get(tg) - 1); else baseKept.push(tg); });
+      const curKept = cur.filter((x) => !addedSet.has(x[key]));
+      curKept.forEach((x, i) => { if (baseKept[i] !== tag(x) && !changed.includes(x[key])) moved.push(x[key]); });
+    }
+
+    const n = added.length + removed.length + changed.length + moved.length;
     total += n;
-    out[section] = { added, removed, changed, count: n,
+    out[section] = { added, removed, changed, moved, count: n,
       // ids still present in the document, for badging list rows
-      touched: new Set([...added, ...changed]) };
+      touched: new Set([...added, ...changed, ...moved]) };
   }
   out.total = total;
   return out;

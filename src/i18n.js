@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.375.2";
+export const STUDIO_VERSION = "2.375.3";
 
 export const I18N = {
   en: {
@@ -857,7 +857,7 @@ export const I18N = {
     "health.detailsTitle": "Issues and warnings", "health.jump": "go to", "health.close": "close",
     "health.noneTitle": "Everything validates", "health.noneBody": "No issues or warnings in the current configuration.",
     "health.tip": "Click for details",
-    "chg.title": "Changed since load", "chg.added": "added", "chg.edited": "edited", "chg.removed": "removed",
+    "chg.title": "Changed since load", "chg.added": "added", "chg.edited": "edited", "chg.removed": "removed", "chg.moved": "moved",
     "chg.tabTip": "This section has unapplied changes", "chg.rowTip": "Changed since the config was loaded",
     "undo.tip": "Undo / redo edits on this tab", "undo.undo": "Undo (Ctrl/Cmd+Z)", "undo.redo": "Redo (Ctrl/Cmd+Shift+Z)",
     "user.signedIn": "Signed in as",
@@ -2172,7 +2172,7 @@ export const I18N = {
     "health.detailsTitle": "問題與警告", "health.jump": "前往", "health.close": "關閉",
     "health.noneTitle": "全部通過驗證", "health.noneBody": "目前的設定沒有任何問題或警告。",
     "health.tip": "點選查看細節",
-    "chg.title": "載入後的變更", "chg.added": "新增", "chg.edited": "修改", "chg.removed": "刪除",
+    "chg.title": "載入後的變更", "chg.added": "新增", "chg.edited": "修改", "chg.removed": "刪除", "chg.moved": "移動位置",
     "chg.tabTip": "此區有尚未套用的變更", "chg.rowTip": "自載入設定後已變更",
     "undo.tip": "復原 / 重做此分頁的編輯", "undo.undo": "復原 (Ctrl/Cmd+Z)", "undo.redo": "重做 (Ctrl/Cmd+Shift+Z)",
     "user.signedIn": "登入身分",
