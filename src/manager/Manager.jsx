@@ -2354,9 +2354,14 @@ function NodeStorageCard({ t, call }) {
     const before = d.status?.applied || 0;
     const dir = d.state.card_export?.dir || "";
     try {
-      await call("/api/v1/node-storage/card-export", { method: "POST", body: { off: true } });
+      // the manager waits for the host, then mounts each card's own folder afresh (its handles were the shared export's)
+      const r = await call("/api/v1/node-storage/card-export", { method: "POST", body: { off: true } });
       const errs = await waitApplied(before);
-      if (errs.length) setErr(errs.join("; ")); else setMsg(t("ns.sharedOffDone").replace("{dir}", dir));
+      const left = (r.left || []).map((x) => t("ns.remountLeft").replace("{node}", x.name).replace("{why}", x.why));
+      if (errs.length || left.length) setErr([...errs, ...left].join("; "));
+      setMsg(t("ns.sharedOffDone").replace("{dir}", dir)
+        + ((r.remounted || []).length ? " " + t("ns.remounted").replace("{nodes}", r.remounted.join(", ")) : ""));
+      listedIds.split(",").filter(Boolean).forEach((id) => readH2(id));
     } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
   };
   const test = async (row) => {
