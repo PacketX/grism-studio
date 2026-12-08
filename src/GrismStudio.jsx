@@ -2970,6 +2970,7 @@ function StorageCard({ tr, lang, fwVersion, ifaces, getConfig, onSaveReboot }) {
   const status = (x) => {
     if (x.sub) return <span className="stg-st on">{tr("stg.stMounted")}</span>;
     if (!x.enable) return <span className="stg-st off">{tr("stg.stOff")}</span>;
+    if (x.silent) return <span className="stg-st warn" title={tr("stg.stSilentHint")}>{tr("stg.stSilent")}</span>;
     if (x.mounted === true) return <span className="stg-st on">{tr("stg.stMounted")}</span>;
     if (x.mounted === null) return <span className="stg-st">—</span>;
     if (/^unmounted-/.test(x.source)) return <span className="stg-st warn" title={tr("stg.stPlaceholderHint")}>{tr("stg.stPlaceholder")}</span>;
@@ -8281,7 +8282,7 @@ function StoragePickers({ br, tr }) {
     <label className="ml"><span>{tr("cap.storage")}</span>
       <select value={br.storage} onChange={(e) => br.setStorage(e.target.value)}>
         {br.storages.length === 0 && <option value="">{tr("cap.noStorage")}</option>}
-        {br.storages.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+        {br.storages.map((x) => <option key={x.name} value={x.name}>{x.name}{x.silent ? " — " + tr("stg.stSilent") : ""}</option>)}
       </select></label>
   );
 }

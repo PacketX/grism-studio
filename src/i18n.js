@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.380.0";
+export const STUDIO_VERSION = "2.381.0";
 
 export const I18N = {
   en: {
@@ -1166,6 +1166,7 @@ export const I18N = {
     "stg.title": "Storage", "stg.note": "The volumes captures and replays use. H1 is this device's memory; H2 can be a local disk or a network share over NFS -- the disk of a GRISM Manager host, say.",
     "stg.none": "This device's configuration has no storage.", "stg.name": "Name", "stg.state": "State", "stg.dev": "Device", "stg.type": "Type", "stg.options": "Options", "stg.space": "Used / size",
     "stg.edit": "Edit", "stg.sub": "disk in H1", "stg.subHint": "A disk mounted inside H1, listed as a volume of its own. Not set here.", "stg.h1": "memory", "stg.h1Hint": "H1 is this device's own memory (tmpfs) and is not changed here.",
+    "stg.stSilent": "server does not answer", "stg.stSilentHint": "It is mounted, but its server does not answer: what is written there waits until it does, and its files cannot be listed. The other storages are not affected.",
     "stg.stMounted": "mounted", "stg.stOff": "off", "stg.stNot": "not mounted", "stg.stNotHint": "Nothing is mounted on its folder: what is written there lands in this device's memory. The settings take effect when it is mounted (Apply) or at the next start.",
     "stg.stOther": "something else mounted", "stg.stOtherHint": "Mounted there now: {src} -- not the device of its settings, which take effect when it is mounted again.",
     "stg.stPlaceholder": "server did not answer", "stg.stPlaceholderHint": "At start the network storage did not answer for two minutes, so an empty read-only folder stands in for it: captures to it fail instead of filling memory. Apply mounts it now.",
@@ -2518,6 +2519,7 @@ export const I18N = {
     "stg.title": "儲存空間", "stg.note": "封包側錄與重播用的空間。H1 是這台的記憶體;H2 可以是本機磁碟,或網路上的 NFS 共享資料夾,例如 GRISM Manager 主機借出的空間。",
     "stg.none": "這台的設定沒有儲存空間。", "stg.name": "名稱", "stg.state": "狀態", "stg.dev": "裝置", "stg.type": "類型", "stg.options": "掛載選項", "stg.space": "已用 / 大小",
     "stg.edit": "編輯", "stg.sub": "H1 內的磁碟", "stg.subHint": "掛在 H1 裡面的磁碟,另列為一個空間,不在這裡設定。", "stg.h1": "記憶體", "stg.h1Hint": "H1 是這台自己的記憶體(tmpfs),不在這裡修改。",
+    "stg.stSilent": "伺服器沒有回應", "stg.stSilentHint": "已掛載,但它的伺服器沒有回應:寫進去的資料會等到伺服器回來,檔案也暫時列不出來。其他儲存空間不受影響。",
     "stg.stMounted": "已掛載", "stg.stOff": "停用", "stg.stNot": "未掛載", "stg.stNotHint": "資料夾上沒有掛任何東西:寫進去的檔案會佔用這台的記憶體。設定在掛上(套用)或下次開機時生效。",
     "stg.stOther": "掛的是別的", "stg.stOtherHint": "目前掛在這裡的是 {src},不是設定裡的裝置;設定在重新掛載時生效。",
     "stg.stPlaceholder": "伺服器沒回應", "stg.stPlaceholderHint": "開機時網路儲存空間兩分鐘都沒回應,改放一個空的唯讀資料夾:側錄會失敗,而不會寫進記憶體。按套用可以現在掛上。",

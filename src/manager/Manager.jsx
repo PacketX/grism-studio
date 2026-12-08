@@ -2304,6 +2304,8 @@ function NodeStorageCard({ t, call }) {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [ask, setAsk] = useState(null);           // {row, act: attach|detach, replace, reboot}
+  // nodes that would lose their folder while their H2 is still on it: {need: [...], pick: {id: detach|keep|force}}
+  const [leave, setLeave] = useState(null);
   const load = useCallback(async () => {
     try {
       const r = await call("/api/v1/node-storage");
@@ -2339,13 +2341,32 @@ function NodeStorageCard({ t, call }) {
     setD(r); setForm({ enabled: r.settings.enabled, dir: r.settings.dir, picked: r.settings.nodes.map((n) => n.id) });
     return (r.status?.errors || []).filter((x) => /node storage|nfs/i.test(x));
   };
-  const save = async () => {
+  // A node that loses its folder while its H2 is still on it would wait on a mount that is gone, for
+  // good (its whole storage list with it): the manager answers needs_detach and saves nothing until
+  // each such node is switched off first (pick "detach"), kept, or given up on purpose.
+  const save = async (pick) => {
     setBusy("save"); setErr(""); setMsg("");
     const before = d.status?.applied || 0;
+    const ids = Object.keys(pick || {}).map(Number);
+    const keep = ids.filter((id) => pick[id] === "keep");
     try {
-      await call("/api/v1/node-storage", { method: "PUT", body: { enabled: form.enabled, dir: form.dir.trim(), nodes: form.picked } });
+      const r = await call("/api/v1/node-storage", { method: "PUT", body: {
+        enabled: form.enabled, dir: form.dir.trim(), nodes: [...new Set([...form.picked, ...keep])],
+        detach: ids.filter((id) => pick[id] === "detach"), force: ids.filter((id) => pick[id] === "force") } });
+      if (r.ok === false && r.needs_detach) {
+        setLeave({ need: r.needs_detach, pick: Object.fromEntries(r.needs_detach.map((x) =>
+          [x.id, (pick || {})[x.id] === "force" ? "force" : x.state === "on" && !x.reboot ? "detach" : "keep"])) });
+        return;
+      }
+      setLeave(null);
       const errs = await waitApplied(before);
-      if (errs.length) setErr(errs.join("; ")); else setMsg(t("ns.saved"));
+      const said = [];
+      if ((r.detached || []).length) said.push(t("ns.detachedMsg").replace("{names}", r.detached.join(", ")));
+      if ((r.rebooting || []).length) said.push(t("ns.rebootingMsg").replace("{names}", r.rebooting.join(", ")));
+      if (r.deferred) said.push(t("ns.deferredMsg"));
+      const bad = (r.failed || []).map((x) => t("ns.failedMsg").replace("{node}", x.name).replace("{why}", x.why));
+      if (errs.length || bad.length) setErr([...bad, ...errs].join("; "));
+      setMsg(said.join(" ") || (errs.length || bad.length ? "" : t("ns.saved")));
     } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
   };
   const test = async (row) => {
@@ -2387,6 +2408,7 @@ function NodeStorageCard({ t, call }) {
     const v = x.h2;
     if (!v) return t("ns.h2None");
     if (!v.enable) return t("ns.h2Off");
+    if (v.ours && v.silent) return t("ns.h2Silent");
     if (v.ours) return t(v.mounted ? "ns.h2Here" : "ns.h2HereNotMounted");
     return t("ns.h2Other").replace("{what}", `${v.type} ${v.dev}`);
   };
@@ -2440,13 +2462,40 @@ function NodeStorageCard({ t, call }) {
         </tbody>
       </table></div>
       <div className="mgr-buttons left">
-        <button className="sys-refresh" disabled={!!busy || !changed} onClick={save}>{busy === "save" ? t("common.saving") : t("common.save")}</button>
+        <button className="sys-refresh" disabled={!!busy || !changed} onClick={() => save()}>{busy === "save" ? t("common.saving") : t("common.save")}</button>
         <button className="ws-btn" disabled={!!busy} onClick={() => { load(); listedIds.split(",").filter(Boolean).forEach((id) => readH2(id)); }}>{t("common.refresh")}</button>
         {msg && <span className="mgr-ok">{msg}</span>}
       </div>
       {err && <p className="set-hint err">{err}</p>}
       {changed && saved.enabled && form.dir.trim() && form.dir.trim() !== saved.dir && <p className="set-hint">{t("ns.dirChanged")}</p>}
+      {(st.kept || []).map((k) => <p key={k.address + k.dir} className="set-hint err">{t("ns.keptExport").replace("{addr}", k.address).replace("{dir}", k.dir)}</p>)}
       <p className="set-hint dim">{t("ns.hint")}</p>
+      {leave && (() => {
+        const off = !form.enabled || form.dir.trim() !== saved.dir;      // the switch or the directory changes: nobody can stay
+        const blocked = off && leave.need.some((x) => leave.pick[x.id] === "keep");
+        const set = (id, v) => setLeave((l) => ({ ...l, pick: { ...l.pick, [id]: v } }));
+        return (
+          <Modal title={t("ns.leaveTitle")} onClose={() => setLeave(null)} warn>
+            <p>{t("ns.leaveLead")}</p>
+            {leave.need.map((x) => (
+              <div key={x.id} className="mgr-leave-row">
+                <p><b>{x.name}</b> <span className="mono mgr-dim">{x.folder}</span></p>
+                <p className={"set-hint" + (x.state === "on" && !x.reboot ? "" : " err")}>
+                  {x.state === "unknown" ? t("ns.leaveUnknown").replace("{why}", x.why || "?") : t(x.reboot ? "ns.leaveMips" : "ns.leaveArm")}</p>
+                {x.state === "on" && <label className="mgr-check"><input type="radio" name={"lv" + x.id} checked={leave.pick[x.id] === "detach"} onChange={() => set(x.id, "detach")} />
+                  <span>{t(x.reboot ? "ns.optDetachReboot" : "ns.optDetach")}</span></label>}
+                <label className="mgr-check"><input type="radio" name={"lv" + x.id} checked={leave.pick[x.id] === "keep"} onChange={() => set(x.id, "keep")} />
+                  <span>{t("ns.optKeep")}</span></label>
+                {x.state === "unknown" && <label className="mgr-check"><input type="radio" name={"lv" + x.id} checked={leave.pick[x.id] === "force"} onChange={() => set(x.id, "force")} />
+                  <span>{t("ns.optForce")}</span></label>}
+              </div>))}
+            {blocked && <p className="set-hint err">{t("ns.leaveKeepBlocked")}</p>}
+            <div className="mgr-buttons">
+              <button className="copy-btn" onClick={() => setLeave(null)}>{t("common.cancel")}</button>
+              <button className="del" disabled={!!busy || blocked} onClick={() => save(leave.pick)}>{busy === "save" ? t("common.saving") : t("ns.leaveGo")}</button>
+            </div>
+          </Modal>);
+      })()}
       {ask && (
         <Modal title={t(ask.act === "attach" ? "ns.askAttach" : "ns.askDetach").replace("{node}", ask.row.name)} onClose={() => setAsk(null)} warn={ask.reboot || ask.replace}>
           {ask.act === "attach" && <p className="mono">{(ask.row.share || {}).dev}</p>}
@@ -3094,8 +3143,10 @@ function PluginsView({ t, call, lang, onChange }) {
                   <button className="ws-btn" disabled={!!busy}
                     onClick={() => act("install", () => call("/api/v1/plugins/install-available", { method: "POST", body: { file: a.file, source: a.source || "" } }))}>
                     {a.installed ? (a.installed === a.version ? t("pl.reinstall") : verCmp(a.version, a.installed) > 0 ? t("pl.update") : t("pl.older")) : t("pl.install")}</button>
-                  {a.source === "upload" && <button className="ws-btn" disabled={!!busy}
-                    onClick={() => act("discard", () => call(`/api/v1/plugins/uploads/${encodeURIComponent(a.file)}`, { method: "DELETE" }))}>{t("pl.discard")}</button>}
+                  <button className="ws-btn" disabled={!!busy} title={a.source === "upload" ? "" : t("pl.deleteHint")}
+                    onClick={() => { if (a.source !== "upload" && !window.confirm(t("pl.deleteAsk").replace("{name}", `${lbl(a.title)} ${a.version}`))) return;
+                      act("discard", () => call(`/api/v1/plugins/${a.source === "upload" ? "uploads" : "bundled"}/${encodeURIComponent(a.file)}`, { method: "DELETE" })); }}>
+                    {t(a.source === "upload" ? "pl.discard" : "pl.delete")}</button>
                 </span>
               </>)}
           </div>))}

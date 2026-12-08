@@ -5758,6 +5758,8 @@ export function parseStorages(payload) {
       usage: n_(s.used ?? s.usage, 0),
       available: n_(s.available ?? s.avail ?? s.free, 0),
       dir: s.dir ?? "",
+      // a network storage whose server does not answer (pywww 1.50.47 / 1.48.53): listed, not asked
+      silent: s.silent === true,
     }));
 }
 
@@ -5783,6 +5785,7 @@ export function parseStorageRows(payload) {
       source: String(s.source ?? ""),
       // the running configuration's outputs that write to it ([] when the pywww does not say)
       usedBy: Array.isArray(s.used_by) ? s.used_by.map(String) : [],
+      silent: s.silent === true,
       used, available, total: used + available,
     };
   });
