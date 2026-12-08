@@ -2303,7 +2303,8 @@ function NodeStorageCard({ t, call }) {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
-  const [ask, setAsk] = useState(null);           // {row, act: attach|detach, replace, reboot}
+  const [ask, setAsk] = useState(null);           // {row, act: attach|detach, replace, reboot, shared, adopt}
+  const [askShared, setAskShared] = useState(false);
   const load = useCallback(async () => {
     try {
       const r = await call("/api/v1/node-storage");
@@ -2327,22 +2328,35 @@ function NodeStorageCard({ t, call }) {
   const exported = new Set((d.state.exported || []).map((x) => x.address + " " + x.dir));
   const isExported = (row) => saved.enabled && row.listed && exported.has(row.address + " " + saved.dir + "/" + row.folder);
   const pick = (id) => setForm((f) => ({ ...f, picked: f.picked.includes(id) ? f.picked.filter((x) => x !== id) : [...f.picked, id] }));
+  // root applies host settings a moment later (grism-host-apply) and writes its status: wait for a
+  // new one (the first save installs the NFS server, which takes a while)
+  const waitApplied = async (before) => {
+    let r = null;
+    for (let i = 0; i < 90; i++) {
+      await sleep(2000);
+      r = await call("/api/v1/node-storage", { background: true });
+      if ((r.status?.applied || 0) > before) break;
+    }
+    setD(r); setForm({ enabled: r.settings.enabled, dir: r.settings.dir, picked: r.settings.nodes.map((n) => n.id) });
+    return (r.status?.errors || []).filter((x) => /node storage|nfs|card storage/i.test(x));
+  };
   const save = async () => {
     setBusy("save"); setErr(""); setMsg("");
     const before = d.status?.applied || 0;
     try {
       await call("/api/v1/node-storage", { method: "PUT", body: { enabled: form.enabled, dir: form.dir.trim(), nodes: form.picked } });
-      // root applies it a moment later (grism-host-apply) and writes its status: wait for a new one
-      // (the first save installs the NFS server, which takes a while)
-      let r = null;
-      for (let i = 0; i < 90; i++) {
-        await sleep(2000);
-        r = await call("/api/v1/node-storage", { background: true });
-        if ((r.status?.applied || 0) > before) break;
-      }
-      setD(r); setForm({ enabled: r.settings.enabled, dir: r.settings.dir, picked: r.settings.nodes.map((n) => n.id) });
-      const errs = (r.status?.errors || []).filter((x) => /node storage|nfs/i.test(x));
+      const errs = await waitApplied(before);
       if (errs.length) setErr(errs.join("; ")); else setMsg(t("ns.saved"));
+    } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
+  };
+  const sharedOff = async () => {
+    setAskShared(false); setBusy("shared"); setErr(""); setMsg("");
+    const before = d.status?.applied || 0;
+    const dir = d.state.card_export?.dir || "";
+    try {
+      await call("/api/v1/node-storage/card-export", { method: "POST", body: { off: true } });
+      const errs = await waitApplied(before);
+      if (errs.length) setErr(errs.join("; ")); else setMsg(t("ns.sharedOffDone").replace("{dir}", dir));
     } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
   };
   const test = async (row) => {
@@ -2353,21 +2367,29 @@ function NodeStorageCard({ t, call }) {
       else setErr(t("ns.testFail").replace("{node}", row.name) + " " + (r.error || r.stage || ""));
     } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
   };
+  const sharedDir = (d.state.card_export?.dir || "").replace(/\/+$/, "");
+  // the nodes' folders sit in the cards' shared directory: a card moving off it can take its files along
+  const inShared = !!sharedDir && (saved.dir || "").replace(/\/+$/, "") === sharedDir;
   const askAct = (row, act) => {
     const cur = h2[row.id]?.h2;
     const on = !!cur?.enable;
-    setAsk({ row, act, cur, replace: act === "attach" && on && cur.dev && !cur.ours,
-             reboot: row.line === "master" && (act === "attach" ? !on : on) });
+    const shared = act === "attach" && on && !!cur.shared;
+    setAsk({ row, act, cur, replace: act === "attach" && on && cur.dev && !cur.ours && !cur.shared,
+             reboot: row.line === "master" && (act === "attach" ? !on : on),
+             shared, adopt: shared && inShared });
   };
   const doAct = async () => {
     const a = ask; setAsk(null); setBusy(a.act + a.row.id); setErr(""); setMsg("");
     try {
-      const r = await call(`/api/v1/node-storage/${a.row.id}/${a.act}`, { method: "POST", body: { replace: !!a.replace, reboot: !!a.reboot } });
+      const r = await call(`/api/v1/node-storage/${a.row.id}/${a.act}`, { method: "POST",
+        body: { replace: !!a.replace, reboot: !!a.reboot, adopt: !!a.adopt } });
       if (r.needs_reboot) setErr(t("ns.needsReboot").replace("{node}", a.row.name));
       else if (r.rebooting) setMsg(t("ns.rebooting").replace("{node}", a.row.name));
       else if (r.already) setMsg(t("ns.alreadyOff").replace("{node}", a.row.name));
       else if (r.ok) setMsg(t(a.act === "attach" ? "ns.attached" : "ns.detached").replace("{node}", a.row.name)
-        + (r.engine === "restarted" ? " " + t("ns.engineRestarted") : ""));
+        + (r.engine === "restarted" ? " " + t("ns.engineRestarted") : "")
+        + ((r.moved || []).length ? " " + t("ns.moved").replace("{n}", r.moved.length).replace("{folder}", a.row.folder)
+            .replace("{names}", r.moved.join(", ")) : ""));
       else setErr(`${a.row.name}: ${r.error || r.stage || "?"}`);
     } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); if (!a.reboot) readH2(a.row.id); }
   };
@@ -2380,6 +2402,7 @@ function NodeStorageCard({ t, call }) {
     if (!v) return t("ns.h2None");
     if (!v.enable) return t("ns.h2Off");
     if (v.ours) return t(v.mounted ? "ns.h2Here" : "ns.h2HereNotMounted");
+    if (v.shared) return t("ns.h2Shared").replace("{dir}", sharedDir);
     return t("ns.h2Other").replace("{what}", `${v.type} ${v.dev}`);
   };
   const st = d.state;
@@ -2411,7 +2434,7 @@ function NodeStorageCard({ t, call }) {
               <tr key={row.id}>
                 <td><input type="checkbox" aria-label={row.name} disabled={!!busy || (!can && !form.picked.includes(row.id))}
                   checked={form.picked.includes(row.id)} onChange={() => pick(row.id)} /></td>
-                <td><b>{row.name}</b></td>
+                <td><b>{row.name}</b>{row.card && <span className="mgr-tag" title={t("ns.cardHint")}>{t("ns.card")}</span>}</td>
                 <td className="mono">{row.address}</td>
                 <td>{row.model}<span className="mgr-dim"> · {row.line === "master" ? "MIPS" : "arm64"}</span></td>
                 <td className="mono" title={row.nfs.known ? "" : t("ns.nfsGuess")}>{nfsText(row)}</td>
@@ -2438,11 +2461,34 @@ function NodeStorageCard({ t, call }) {
       </div>
       {err && <p className="set-hint err">{err}</p>}
       {changed && saved.enabled && form.dir.trim() && form.dir.trim() !== saved.dir && <p className="set-hint">{t("ns.dirChanged")}</p>}
+      {sharedDir && (
+        <div>
+          <h4 className="mgr-h4">{t("ns.sharedTitle")}</h4>
+          <p className="set-hint">{t("ns.sharedLead").replace("{dir}", sharedDir).replace("{clients}", (d.state.card_export.clients || []).join(", "))}</p>
+          <div className="mgr-buttons left">
+            <button className="ws-btn mgr-danger" disabled={!!busy} onClick={() => setAskShared(true)}>
+              {busy === "shared" ? t("common.working") : t("ns.sharedOff")}</button>
+          </div>
+        </div>)}
       <p className="set-hint dim">{t("ns.hint")}</p>
+      {askShared && (
+        <Modal title={t("ns.askSharedOff").replace("{dir}", sharedDir)} onClose={() => setAskShared(false)} warn>
+          <p className="set-hint">{t("ns.sharedOffWarn")}</p>
+          <div className="mgr-plugin-actions mgr-plugin-confirm">
+            <button className="ws-btn" onClick={() => setAskShared(false)}>{t("common.cancel")}</button>
+            <button className="ws-btn mgr-danger" onClick={sharedOff}>{t("ns.sharedOff")}</button>
+          </div>
+        </Modal>)}
       {ask && (
         <Modal title={t(ask.act === "attach" ? "ns.askAttach" : "ns.askDetach").replace("{node}", ask.row.name)} onClose={() => setAsk(null)} warn={ask.reboot || ask.replace}>
           {ask.act === "attach" && <p className="mono">{(ask.row.share || {}).dev}</p>}
           {ask.replace && <p className="set-hint err">{t("ns.askReplace").replace("{what}", `${ask.cur.type} ${ask.cur.dev}`)}</p>}
+          {ask.shared && <p className="set-hint">{t("ns.askShared").replace("{dir}", sharedDir)}</p>}
+          {ask.shared && inShared && (
+            <label className="mgr-check"><input type="checkbox" checked={ask.adopt} onChange={() => setAsk({ ...ask, adopt: !ask.adopt })} />
+              <span>{t("ns.adopt").replace("{dir}", sharedDir).replace("{folder}", ask.row.folder)}</span></label>)}
+          {ask.shared && !inShared && <p className="set-hint err">{t("ns.adoptElsewhere").replace("{dir}", sharedDir)}</p>}
+          {ask.shared && ask.adopt && <p className="set-hint dim">{t("ns.adoptNote")}</p>}
           {ask.reboot ? <p className="set-hint err">{t("ns.askReboot")}</p>
             : ask.act === "attach" && !(ask.cur && ask.cur.enable) ? <p className="set-hint">{t("ns.askRestart")}</p>
             : ask.act === "detach" ? <p className="set-hint">{t(ask.row.line === "master" ? "ns.askReboot" : "ns.askRestart")}</p>
