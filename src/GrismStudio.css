@@ -2805,3 +2805,15 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
 .srch-how.exact{border-color:var(--accent); color:var(--accent);}
 .srch-how.within{border-color:var(--warn, #c98a1b); color:var(--warn, #c98a1b);}
 .srch-more{font-size:12px; color:var(--txt-dim); padding-left:4px;}
+
+/* the storage card (2.377.0) */
+.stg-table{min-width:0;}
+.stg-table td.stg-cell{max-width:280px; overflow:hidden; text-overflow:ellipsis;}
+.stg-table tr.editing td{background:color-mix(in srgb, var(--accent) 8%, transparent);}
+.stg-st{display:inline-block; font-size:11px; padding:2px 8px; border-radius:10px; border:1px solid var(--line-2); color:var(--txt-dim);}
+.stg-st.on{color:var(--match); border-color:color-mix(in srgb, var(--match) 45%, transparent);}
+.stg-st.off{opacity:.65;}
+.stg-st.warn{color:var(--notmatch); border-color:color-mix(in srgb, var(--notmatch) 45%, transparent); cursor:help;}
+.stg-form{margin-top:12px;}
+.stg-form .stg-opts{margin-top:10px;}
+.stg-form .set-actions{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}

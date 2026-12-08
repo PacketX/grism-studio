@@ -1193,6 +1193,26 @@ const DEV_MSG_ZH = [
   [/^the edge port is required for a break-out rule$/, "分流的規則需要邊緣埠"],
   [/^the edge gateway .* is required for a break-out rule$/, "分流的規則需要邊緣閘道(IP,或不回 ARP 的閘道的 MAC)"],
   [/^not an IPv4 address(.*): (.+)$/, "不是 IPv4 位址$1:$2"], [/^not a MAC address: (.+)$/, "不是 MAC 位址:$1"],
+  // the storage card's trial and mount (pywww storagetest.py)
+  [/^type: a file-system type.*$/, "類型:要是檔案系統類型,例如 nfs4、ext4、vfat"],
+  [/^dev: a device \(\/dev\/sda1\) or a network path.*$/, "裝置:要是裝置(/dev/sda1)或網路路徑(伺服器:/路徑),不能有空白"],
+  [/^options: comma-separated mount options, no spaces$/, "選項:以逗號分隔的掛載選項,不能有空白"],
+  [/^dev: an NFS storage is server:\/path$/, "裝置:NFS 要寫成 伺服器:/路徑"],
+  [/^no answer within (\d+) s -- the server does not answer, or a firewall drops the request$/, "$1 秒內沒有回應:伺服器沒有回應,或被防火牆擋下(NFS 用 TCP 2049)"],
+  [/^mount did not return within (\d+) s$/, "掛載 $1 秒內沒有完成"],
+  [/^mounted, but this box cannot write there: (.*)$/, "掛得上,但這台寫不進去:$1(伺服器端的匯出要允許這台以 root 寫入,例如 no_root_squash)"],
+  [/^in use, left as it was: (.*)$/, "使用中,維持原狀:$1"],
+  [/^another mount is running$/, "另一個掛載正在進行"],
+  [/^no mount\.nfs on this box: .*$/, "這台沒有 mount.nfs,選項直接交給核心,一定要有 addr=<伺服器位址>"],
+  [/^a hard mount waits for its server: .*$/, "hard 掛載會一直等伺服器:這台開機時伺服器若沒回應,開機也會跟著等"],
+  [/^H1 is this box's own memory and is not changed here$/, "H1 是這台自己的記憶體,不在這裡修改"],
+  [/^no storage named (\S+) on this box$/, "這台沒有名為 $1 的儲存空間"],
+  [/^mounted, but the settings were not written: (.*)$/, "已掛上,但設定沒有寫入:$1"],
+  // pywww's storage card answers (1.50.44 / 1.48.50)
+  [/^(\S+) is written to by (.+): take that out of the configuration first \(the engine refuses a configuration whose output names a storage that is off\)$/,
+    "$2 還寫在 $1 上:先把它們從設定拿掉(引擎會拒絕輸出指向已停用儲存空間的整份設定)"],
+  [/^switching (\S+) on or off takes a reboot on this model .*$/, "這個機種啟用或停用 $1 要重開機(引擎只在開機時算儲存空間):請用「儲存並重新開機」"],
+  [/^the watcher did not apply the settings within 15 s: restart the engine once it has$/, "設定 15 秒內還沒生效,引擎沒有重新啟動:生效後請到「服務」重新啟動 grism"],
 ];
 const devSub = (tpl, m) => tpl.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "");
 const devOne = (text) => {
@@ -5736,6 +5756,125 @@ export function parseStorages(payload) {
       available: n_(s.available ?? s.avail ?? s.free, 0),
       dir: s.dir ?? "",
     }));
+}
+
+/* ---- the storage card (Settings > System, 2.377.0) ----
+   A storage is an entry of config.json's "storages": device, file-system
+   type and mount options, mounted on its directory at boot. get_storages
+   lists them all, with df's figures for a mounted one and -- pywww 1.50.44 /
+   1.48.50 on -- "dir" and what is mounted there now ("mounted", "source").
+   H1 is the box's memory and is not edited; a disk mounted inside H1 is a
+   row of its own named "H1/sda1", not editable either. */
+export function parseStorageRows(payload) {
+  const list = Array.isArray(payload) ? payload : (payload?.storages ?? []);
+  return (list ?? []).filter((s) => s && s.name).map((s) => {
+    const used = n_(s.used, 0), available = n_(s.available, 0);
+    const sub = String(s.name).includes("/");
+    return {
+      name: String(s.name), enable: s.enable === true, sub,
+      editable: !sub && s.editable !== false && s.name !== "H1",
+      type: String(s.type ?? ""), dev: String(s.dev ?? ""), options: String(s.options ?? ""),
+      dir: String(s.dir ?? ""),
+      // null: an older pywww that does not say; then df's row is the evidence
+      mounted: typeof s.mounted === "boolean" ? s.mounted : (s.enable === true && (used > 0 || available > 0) ? true : null),
+      source: String(s.source ?? ""),
+      // the running configuration's outputs that write to it ([] when the pywww does not say)
+      usedBy: Array.isArray(s.used_by) ? s.used_by.map(String) : [],
+      used, available, total: used + available,
+    };
+  });
+}
+/* Mount options as a list of key[=value]; get and set one key, keeping the
+   rest in place, so the NFS helper fields can write addr=, clientaddr= and
+   vers= into options the reader also typed by hand. */
+export function mountOptGet(opts, key) {
+  for (const o of String(opts ?? "").split(",")) {
+    const i = o.indexOf("=");
+    if ((i < 0 ? o : o.slice(0, i)).trim() === key) return i < 0 ? "" : o.slice(i + 1).trim();
+  }
+  return null;
+}
+export function mountOptSet(opts, key, value) {
+  const parts = String(opts ?? "").split(",").map((o) => o.trim()).filter(Boolean);
+  const at = parts.findIndex((o) => (o.includes("=") ? o.slice(0, o.indexOf("=")) : o) === key);
+  if (value === null || value === undefined || value === "") {
+    if (at >= 0) parts.splice(at, 1);
+  } else if (at >= 0) parts[at] = `${key}=${value}`;
+  else parts.push(`${key}=${value}`);
+  return parts.join(",");
+}
+/* "server:/path" apart; an NFS device that is not one gives empty parts. */
+export function nfsDevParts(dev) {
+  const m = /^([^:/\s][^:\s]*):(\/.*)$/.exec(String(dev ?? "").trim());
+  return m ? { server: m[1], path: m[2] } : { server: "", path: "" };
+}
+/* The MIPS line's kernel (3.10) speaks NFS up to 4.1; the arm64 line 4.2. */
+export const defaultNfsVers = (fwVersion) => (firmwareRestartsOnly(fwVersion) ? "4.2" : "4.1");
+/* What a new NFS storage starts with: neither line has mount.nfs, so the
+   options go to the kernel as they are and must carry the server's address
+   (addr=) and this box's (clientaddr=). hard,timeo=600 is what a card's H2
+   on its host runs (GRISM Manager's DEPLOY.md). */
+export function nfsDefaultOptions({ vers, server, client }) {
+  let o = `vers=${vers || "4.2"},proto=tcp`;
+  if (server) o = mountOptSet(o, "addr", server);
+  if (client) o = mountOptSet(o, "clientaddr", client);
+  return o + ",hard,timeo=600,noatime";
+}
+const stgIpNum = (s) => String(s).split(".").reduce((a, n) => a * 256 + Number(n), 0);
+/* This box's address toward a server: the enabled management address whose
+   network holds it, else the first enabled one. ifaces: [{ip, netmask, enable}]. */
+export function pickClientAddr(server, ifaces) {
+  const on = (ifaces ?? []).filter((f) => f && isIPv4(f.ip) && !/^false$/i.test(String(f.enable ?? "true")));
+  if (isIPv4(server)) {
+    const s = stgIpNum(server);
+    const hit = on.find((f) => isIPv4(f.netmask) && ((stgIpNum(f.ip) ^ s) & stgIpNum(f.netmask)) === 0);
+    if (hit) return hit.ip;
+  }
+  return on.length ? on[0].ip : "";
+}
+const STG_TYPE_RE = /^[a-z0-9][a-z0-9._-]{0,15}$/;
+const STG_DEV_RE = /^[A-Za-z0-9_.,:/@+=[\]-]{1,255}$/;
+const STG_OPT_RE = /^[A-Za-z0-9_.,:/@+=-]{0,255}$/;
+/* What stops a storage from being applied -- the rules pywww's storagetest
+   checks again. Keys of i18n. A storage switched off may keep half-typed
+   settings: only what is given is checked then. */
+export function storageProblems(d) {
+  const out = [], on = !!d.enable;
+  const type = String(d.type ?? "").trim(), dev = String(d.dev ?? "").trim(), opts = String(d.options ?? "").trim();
+  if (on && !type) out.push("stg.noType");
+  else if (type && !STG_TYPE_RE.test(type)) out.push("stg.badType");
+  if (on && !dev) out.push("stg.noDev");
+  else if (dev && !STG_DEV_RE.test(dev)) out.push("stg.badDev");
+  if (opts && !STG_OPT_RE.test(opts)) out.push("stg.badOpts");
+  if ((type === "nfs4" || type === "nfs") && dev) {
+    const p = nfsDevParts(dev);
+    if (!p.server || !p.path) out.push("stg.badNfsDev");
+    else if (on && mountOptGet(opts, "addr") === null) out.push("stg.noAddr");
+  }
+  return out;
+}
+/* What applying it takes. Both engines count their storages when they start
+   and set each one's recorder up again at every reload: a storage that stays
+   on is mounted and reloaded, one switched on or off needs the engine
+   started again -- an engine restart on arm64, a reboot on MIPS, whose
+   engine cannot start twice in one boot. */
+export function storageApplyKind(base, draft, fwVersion) {
+  if (!!base?.enable === !!draft?.enable) return "reload";
+  return firmwareRestartsOnly(fwVersion) ? "restart" : "reboot";
+}
+/* The configSet the device records a storage's settings with (what the 6.5
+   console sent, reboot left to the caller). An emptied element changes
+   nothing, so emptied options go in as "defaults", mount's own word for none,
+   and an empty type or device is left out. */
+export function buildStorageConfigSet(draft, base) {
+  const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  const type = String(draft.type ?? "").trim(), dev = String(draft.dev ?? "").trim();
+  const opts = String(draft.options ?? "").trim() || (String(base?.options ?? "").trim() ? "defaults" : "");
+  const parts = [`<enable>${draft.enable ? "True" : "False"}</enable>`];
+  if (type) parts.push(`<type>${esc(type)}</type>`);
+  if (opts) parts.push(`<options>${esc(opts)}</options>`);
+  if (dev) parts.push(`<dev>${esc(dev)}</dev>`);
+  return `<configSet reboot="no"><storages><find name="${esc(draft.name)}">${parts.join("")}</find></storages></configSet>`;
 }
 
 /* nginx refuses a request body over this (client_max_body_size 1G) before

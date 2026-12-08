@@ -6570,6 +6570,63 @@ group("ACL module tables");
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
 }
 
+/* ---------- the storage card (2.377.0) ---------- */
+{
+  const rows = C.parseStorageRows({ storages: [
+    { name: "H1", enable: true, used: 100, available: 900, usage: "10%", type: "tmpfs", dev: "tmpfs", options: "size=1000m", editable: false, dir: "/data/ftproot/storage/H1", mounted: true, source: "tmpfs" },
+    { name: "H2", enable: true, used: 0, available: 0, type: "nfs4", dev: "192.168.2.101:/srv/grism-capture", options: "vers=4.2,addr=192.168.2.101", editable: true, dir: "/data/ftproot/storage/H2", mounted: false, source: "unmounted-H2" },
+    { name: "H1/sda1", enable: true, type: "auto", dev: "/dev/sda1", used: 5, available: 5, editable: false },
+    { name: "H3", enable: false, used: 0, available: 0, type: "", dev: "", options: "", editable: true }] });
+  check("storage rows: H1 not editable, H2 editable, a disk in H1 a sub row", !rows[0].editable && rows[1].editable && rows[2].sub && !rows[2].editable && rows[0].total === 1000);
+  check("storage rows: mounted as the device says, an older pywww's df figures as evidence", rows[0].mounted === true && rows[1].mounted === false
+    && C.parseStorageRows({ storages: [{ name: "H2", enable: true, used: 5, available: 9 }] })[0].mounted === true
+    && C.parseStorageRows({ storages: [{ name: "H2", enable: true }] })[0].mounted === null);
+  check("mount options: a key read, replaced in place, added, removed",
+    C.mountOptGet("vers=4.2,proto=tcp,addr=1.2.3.4,hard", "addr") === "1.2.3.4" && C.mountOptGet("hard", "hard") === "" && C.mountOptGet("hard", "soft") === null
+    && C.mountOptSet("vers=4.2,addr=1.1.1.1,hard", "addr", "2.2.2.2") === "vers=4.2,addr=2.2.2.2,hard"
+    && C.mountOptSet("vers=4.2", "clientaddr", "9.9.9.9") === "vers=4.2,clientaddr=9.9.9.9"
+    && C.mountOptSet("vers=4.2,addr=1.1.1.1,hard", "addr", "") === "vers=4.2,hard");
+  check("an NFS device apart", JSON.stringify(C.nfsDevParts("192.168.2.101:/srv/grism-capture")) === '{"server":"192.168.2.101","path":"/srv/grism-capture"}'
+    && C.nfsDevParts("/dev/sda1").server === "" && C.nfsDevParts("host:relative").path === "");
+  check("NFS version by line: 4.1 on MIPS, 4.2 on arm64", C.defaultNfsVers("6.6.261204.2") === "4.1" && C.defaultNfsVers("7.6.261204.3") === "4.2");
+  check("a new NFS storage's options carry addr= and clientaddr=",
+    C.nfsDefaultOptions({ vers: "4.1", server: "192.168.1.56", client: "192.168.1.160" }) === "vers=4.1,proto=tcp,addr=192.168.1.56,clientaddr=192.168.1.160,hard,timeo=600,noatime");
+  const ifs = [{ ip: "10.0.0.5", netmask: "255.255.255.0", enable: "True" }, { ip: "192.168.2.100", netmask: "255.255.255.0", enable: "True" }, { ip: "172.16.0.1", netmask: "255.255.0.0", enable: "False" }];
+  check("this box's address toward a server: the one on its network, else the first", C.pickClientAddr("192.168.2.101", ifs) === "192.168.2.100"
+    && C.pickClientAddr("8.8.8.8", ifs) === "10.0.0.5" && C.pickClientAddr("172.16.5.5", ifs) === "10.0.0.5" && C.pickClientAddr("", []) === "");
+  check("storage problems: an enabled one needs type and device; NFS needs server:/path and addr=",
+    C.storageProblems({ enable: true, type: "", dev: "" }).join() === "stg.noType,stg.noDev"
+    && C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4/x", options: "" }).includes("stg.badNfsDev")
+    && C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "vers=4.2" }).join() === "stg.noAddr"
+    && C.storageProblems({ enable: true, type: "ext4", dev: "/dev/sda1; reboot", options: "" }).includes("stg.badDev")
+    && C.storageProblems({ enable: true, type: "ext4", dev: "/dev/sda1", options: "a b" }).includes("stg.badOpts")
+    && C.storageProblems({ enable: false, type: "", dev: "", options: "" }).length === 0
+    && C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "vers=4.2,addr=1.2.3.4" }).length === 0);
+  check("what an apply takes: a reload, an engine restart on arm64, a reboot on MIPS",
+    C.storageApplyKind({ enable: true }, { enable: true }, "6.6.1") === "reload" && C.storageApplyKind({ enable: false }, { enable: true }, "7.6.1") === "restart"
+    && C.storageApplyKind({ enable: false }, { enable: true }, "6.6.1") === "reboot" && C.storageApplyKind({ enable: true }, { enable: false }, "7.6.1") === "restart");
+  check("the configSet: emptied options as defaults, empty parts left out, escaped",
+    C.buildStorageConfigSet({ name: "H2", enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "" }, { options: "vers=4.2" })
+      === '<configSet reboot="no"><storages><find name="H2"><enable>True</enable><type>nfs4</type><options>defaults</options><dev>1.2.3.4:/x</dev></find></storages></configSet>'
+    && C.buildStorageConfigSet({ name: "H2", enable: false, type: "", dev: "", options: "" }, { options: "" })
+      === '<configSet reboot="no"><storages><find name="H2"><enable>False</enable></find></storages></configSet>'
+    && C.buildStorageConfigSet({ name: "H<2", enable: true, type: "ext4", dev: "/dev/sda1", options: "" }, {}).includes('name="H&lt;2"'));
+  check("the storage messages are translated", C.deviceMsg("dev: an NFS storage is server:/path", "zh-TW") === "裝置:NFS 要寫成 伺服器:/路徑"
+    && C.deviceMsg("no answer within 15 s -- the server does not answer, or a firewall drops the request", "zh-TW").startsWith("15 秒內沒有回應")
+    && C.deviceMsg("in use, left as it was: umount: target is busy.", "zh-TW") === "使用中,維持原狀:umount: target is busy.");
+  check("storage rows: what writes to a storage (none when the pywww does not say)",
+    C.parseStorageRows({ storages: [{ name: "H2", enable: true, used_by: ["run.xml output 7"] }] })[0].usedBy.join() === "run.xml output 7"
+    && C.parseStorageRows({ storages: [{ name: "H2", enable: true }] })[0].usedBy.length === 0);
+  check("the storage refusals are translated",
+    C.deviceMsg("H2 is written to by run.xml output 7, run2.xml output 9: take that out of the configuration first (the engine refuses a configuration whose output names a storage that is off)", "zh-TW")
+      === "run.xml output 7, run2.xml output 9 還寫在 H2 上:先把它們從設定拿掉(引擎會拒絕輸出指向已停用儲存空間的整份設定)"
+    && C.deviceMsg("switching H2 on or off takes a reboot on this model (its engine counts storages when it starts, once per boot): record it with submit_config and reboot", "zh-TW").startsWith("這個機種啟用或停用 H2 要重開機")
+    && C.deviceMsg("the watcher did not apply the settings within 15 s: restart the engine once it has", "zh-TW").startsWith("設定 15 秒內還沒生效"));
+  const stgKeys = Object.keys(I18N.en).filter((k) => k.startsWith("stg."));
+  check("the storage card's strings exist in both languages", stgKeys.length > 60 && stgKeys.every((k) => I18N["zh-TW"][k])
+    && Object.keys(I18N["zh-TW"]).filter((k) => k.startsWith("stg.")).every((k) => I18N.en[k]), stgKeys.filter((k) => !I18N["zh-TW"][k]).join());
+}
+
 /* ---------- results ---------- */
 console.log("\n" + "=".repeat(40));
 console.log(`  ${_pass} passed, ${_fail} failed`);

@@ -8,6 +8,7 @@ import { ChainRules } from "./AclModule.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
+  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg,
   buildArgsConfigSet, buildInTunnelsConfigSet, buildPortConfigSet, buildServicesConfigSet,
   cUpdate, removeTestKeeping, chainProblems, changedPorts, sideChangedPorts, changedServices, deviceFilterList, deviceOnlyFilters, runXmlFilterIds, diffDoc, docSnapshot, isDeviceFilterId,
   buildHeartbeatConfigSet, buildServiceExtrasConfigSet, currentTimezone, heartbeatProblems,
@@ -2831,6 +2832,252 @@ function DebugCard({ tr, onReboot }) {
   );
 }
 
+/* ===================== storages (Settings > System, 2.377.0) =====================
+   The volumes captures and replays use: H1 the box's memory, H2 (and any
+   other entry of the configuration) a local disk or a network share, mounted
+   at boot. The 6.5 console had this page; the Studio had none. A storage
+   that stays enabled is mounted at once and the engine reloads; one switched
+   on or off needs the engine started again (an engine restart on arm64, a
+   reboot on MIPS) -- storageApplyKind(). pywww before 1.50.44 / 1.48.50 has
+   no test_storage / mount_storage: there the settings are saved and the box
+   restarted, the 6.5 console's way. */
+const STG_KINDS = ["nfs4", "ext4", "xfs", "vfat", "tmpfs", "other"];
+function stgDraftOf(row, fwVersion, ifaces) {
+  const known = STG_KINDS.includes(row.type) && row.type !== "other";
+  const blank = !row.dev && !row.type;
+  const kind = blank ? "nfs4" : (known ? row.type : (row.type === "nfs" ? "nfs4" : "other"));
+  const p = nfsDevParts(row.dev);
+  const vers = mountOptGet(row.options, "vers") || defaultNfsVers(fwVersion);
+  return {
+    name: row.name, enable: blank ? true : row.enable, kind,
+    type: kind === "other" || row.type === "nfs" ? row.type : "", dev: row.dev, options: row.options,
+    server: p.server, path: p.path || (blank ? "/srv/grism-capture" : ""), vers,
+    client: mountOptGet(row.options, "clientaddr") ?? pickClientAddr(p.server, ifaces),
+  };
+}
+const stgTypeOf = (d) => (d.kind === "other" ? d.type.trim() : (d.kind === "nfs4" && d.type === "nfs" ? "nfs" : d.kind));
+function StorageCard({ tr, lang, fwVersion, ifaces, getConfig, onSaveReboot }) {
+  const [rows, setRows] = React.useState(null);
+  const [edit, setEdit] = React.useState(null);     // the draft of the storage being edited
+  const [test, setTest] = React.useState(null);     // {busy} | {result} | {error}
+  const [msg, setMsg] = React.useState(null);       // {ok, text}
+  const [busy, setBusy] = React.useState("");       // "apply" | "save" | ""
+  const [ask, setAsk] = React.useState(null);       // "apply" | "save"
+  const [old, setOld] = React.useState(false);      // the device's pywww has no test/mount calls
+  const mgmt = React.useMemo(() => (ifaces ?? []).map((f) => ({ ip: f.fields?.ip, netmask: f.fields?.netmask, enable: f.fields?.enable })), [ifaces]);
+  const load = React.useCallback(async () => {
+    try {
+      const r = await fetch("/grism/task/get_storages", { credentials: "include", cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const list = parseStorageRows(await r.json());
+      if (list.some((x) => !x.dir && !x.sub)) {        // an older pywww says no dir; the configuration has it
+        try {
+          const cfg = await getConfig(true);
+          for (const x of list) if (!x.dir) x.dir = (cfg?.storages ?? []).find((c) => c.name === x.name)?.dir ?? "";
+        } catch { /* shown without */ }
+      }
+      setRows(list);
+    } catch (e) { warnFetch("storages", e); setRows((o) => o ?? []); }
+  }, [getConfig]);
+  React.useEffect(() => { load(); }, [load]);
+  const base = edit ? rows?.find((x) => x.name === edit.name) : null;
+  const draftType = edit ? stgTypeOf(edit) : "";
+  const want = edit ? { name: edit.name, enable: edit.enable, type: draftType, dev: edit.dev.trim(), options: edit.options.trim() } : null;
+  const problems = want ? storageProblems(want) : [];
+  const testProblems = want ? storageProblems({ ...want, enable: true }) : [];
+  const changed = !!(want && base && (want.enable !== base.enable || want.type !== base.type || want.dev !== base.dev || want.options !== base.options));
+  // an older pywww cannot mount: the settings are saved and the box restarted, the 6.5 console's way
+  const kind = want && base ? (old ? "reboot" : storageApplyKind(base, want, fwVersion)) : "reload";
+  const isNfs = edit && edit.kind === "nfs4";
+  /* An output of the running configuration writes to it: the engine would
+     refuse the whole configuration with the storage off. */
+  const offInUse = !!(want && base && base.enable && !want.enable && (base.usedBy ?? []).length);
+
+  /* The NFS fields write into dev and into options' own keys, leaving
+     whatever else was typed into options where it was. */
+  const setNfs = (patch) => setEdit((d) => {
+    const n = { ...d, ...patch };
+    if ("server" in patch || "path" in patch) n.dev = n.server || n.path ? `${n.server}:${n.path}` : "";
+    if ("server" in patch && !d.client && n.server) n.client = pickClientAddr(n.server, mgmt);
+    let o = n.options;
+    if (!o.trim() && n.server) o = nfsDefaultOptions({ vers: n.vers, server: n.server, client: n.client });
+    else {
+      if ("server" in patch) o = mountOptSet(o, "addr", n.server);
+      if ("vers" in patch) o = mountOptSet(o, "vers", n.vers);
+      if ("client" in patch || ("server" in patch && n.client !== d.client)) o = mountOptSet(o, "clientaddr", n.client);
+    }
+    n.options = o;
+    return n;
+  });
+  const setKind = (k) => setEdit((d) => {
+    const n = { ...d, kind: k, type: k === "other" ? d.type : "" };
+    if (k === "nfs4" && !nfsDevParts(d.dev).server) { n.dev = ""; n.options = ""; n.server = ""; n.path = "/srv/grism-capture"; }
+    if (k === "tmpfs") { n.dev = "tmpfs"; if (!/size=/.test(d.options)) n.options = "size=512m"; }
+    if (d.kind === "nfs4" && k !== "nfs4") { n.dev = ""; n.options = ""; }
+    return n;
+  });
+
+  const runTest = async () => {
+    setTest({ busy: true });
+    try {
+      const r = await fetch("/grism/task/test_storage", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: want.type, dev: want.dev, options: want.options }) });
+      if (r.status === 404) { setOld(true); setTest({ error: tr("stg.oldPywww") }); return; }
+      if (!r.ok) { setTest({ error: deviceMsg((await r.text()).trim() || "HTTP " + r.status, lang) }); return; }
+      setTest({ result: await r.json() });
+    } catch (e) { setTest({ error: String(e.message || e) }); }
+  };
+  const saveOnly = async () => {
+    setBusy("save"); setMsg(null);
+    try {
+      const body = new URLSearchParams(); body.set("data", buildStorageConfigSet(want, base));
+      const r = await fetch("/grism/task/submit_config", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+      if (!r.ok) throw new Error((await r.text()).trim() || "HTTP " + r.status);
+      setMsg({ ok: true, text: tr("stg.saved").replace("{name}", want.name) }); setEdit(null); setTest(null);
+      setTimeout(load, 3000);
+    } catch (e) { setMsg({ ok: false, text: String(e.message || e) }); }
+    finally { setBusy(""); }
+  };
+  const applyNow = async () => {
+    if (kind === "reboot") { onSaveReboot(buildStorageConfigSet(want, base)); return; }
+    setBusy("apply"); setMsg(null);
+    try {
+      const r = await fetch("/grism/task/mount_storage", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(want) });
+      if (r.status === 404) { setOld(true); setMsg({ ok: false, text: tr("stg.oldPywww") }); return; }
+      const ct = r.headers.get("content-type") || "";
+      const a = ct.includes("json") ? await r.json() : { ok: false, error: (await r.text()).trim() || "HTTP " + r.status };
+      if (!r.ok && !a.error) a.error = "HTTP " + r.status;
+      if (!a.ok) {
+        setMsg({ ok: false, text: (a.busy ? tr("stg.busy") + " " : "") + (a.error ? deviceMsg(a.error, lang) : "")
+          + (a.restored ? " " + tr("stg.restored") : "") });
+        return;
+      }
+      let text = want.enable
+        ? tr("stg.mounted").replace("{name}", want.name).replace("{free}", a.free_kb ? formatFileSize(a.free_kb * 1024) : "—")
+        : tr("stg.unmounted").replace("{name}", want.name);
+      // pywww restarts the engine itself when a storage was switched on or off (arm64)
+      if (a.engine === "restarted") text += " " + tr("stg.engineRestarted");
+      else if (a.engine === "restart_failed") text += " " + tr("stg.engineRestartFailed") + (a.error ? " " + deviceMsg(a.error, lang) : "");
+      else text += " " + tr("stg.reloaded");
+      setMsg({ ok: a.engine !== "restart_failed", text }); setEdit(null); setTest(null);
+      setTimeout(load, 2500);
+    } catch (e) { setMsg({ ok: false, text: String(e.message || e) }); }
+    finally { setBusy(""); }
+  };
+
+  const status = (x) => {
+    if (x.sub) return <span className="stg-st on">{tr("stg.stMounted")}</span>;
+    if (!x.enable) return <span className="stg-st off">{tr("stg.stOff")}</span>;
+    if (x.mounted === true) return <span className="stg-st on">{tr("stg.stMounted")}</span>;
+    if (x.mounted === null) return <span className="stg-st">—</span>;
+    if (/^unmounted-/.test(x.source)) return <span className="stg-st warn" title={tr("stg.stPlaceholderHint")}>{tr("stg.stPlaceholder")}</span>;
+    return <span className="stg-st warn" title={x.source ? tr("stg.stOtherHint").replace("{src}", x.source) : tr("stg.stNotHint")}>{x.source ? tr("stg.stOther") : tr("stg.stNot")}</span>;
+  };
+  const applyLabel = kind === "reboot" ? tr("stg.applyReboot") : kind === "restart" ? tr("stg.applyRestart") : tr("stg.applyNow");
+  const res = test?.result;
+  return (
+    <section className="sys-card" id="sec-storage">
+      <h3 className="sys-card-title">{tr("stg.title")}</h3>
+      <p className="set-hint">{tr("stg.note")}</p>
+      {rows === null ? <p className="sys-note dim">{tr("set.loading")}</p> : rows.length === 0 ? <p className="sys-note dim">{tr("stg.none")}</p> : (
+        <div className="tf-table-wrap">
+          <table className="tf-table stg-table">
+            <thead><tr><th>{tr("stg.name")}</th><th>{tr("stg.state")}</th><th>{tr("stg.dev")}</th><th>{tr("stg.type")}</th><th>{tr("stg.options")}</th><th className="tf-num">{tr("stg.space")}</th><th /></tr></thead>
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.name} className={edit?.name === x.name ? "editing" : ""}>
+                  <td className="mono">{x.name}</td>
+                  <td>{status(x)}</td>
+                  <td className="mono stg-cell" title={x.dev}>{x.dev || "—"}</td>
+                  <td className="mono">{x.type || "—"}</td>
+                  <td className="mono stg-cell" title={x.options}>{x.options || "—"}</td>
+                  <td className="tf-num">{(x.mounted || x.sub) && x.total ? `${formatFileSize(x.used * 1024)} / ${formatFileSize(x.total * 1024)}` : "—"}</td>
+                  <td>{x.editable
+                    ? <button className="copy-btn stg-edit" disabled={!!busy} onClick={() => { setEdit(stgDraftOf(x, fwVersion, mgmt)); setTest(null); setMsg(null); load(); }}>{tr("stg.edit")}</button>
+                    : <span className="nf-faint" title={x.sub ? tr("stg.subHint") : tr("stg.h1Hint")}>{x.sub ? tr("stg.sub") : tr("stg.h1")}</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {msg && <p className={"set-hint" + (msg.ok ? " ok" : " err")}>{msg.text}</p>}
+      {edit && base && (
+        <div className="mgmt-row stg-form">
+          <div className="mgmt-head">
+            <span className="mgmt-name">{tr("stg.editing").replace("{name}", edit.name)}</span>
+            <span className="set-role mono">{base.dir}</span>
+            <label className="set-enable"><input type="checkbox" checked={edit.enable}
+              onChange={(e) => setEdit((d) => ({ ...d, enable: e.target.checked }))} /> {tr("set.enabled")}</label>
+          </div>
+          <div className="set-grid">
+            <label className="set-field"><span>{tr("stg.kind")}</span>
+              <select value={edit.kind} onChange={(e) => setKind(e.target.value)}>
+                {STG_KINDS.map((k) => <option key={k} value={k}>{tr("stg.kind." + k)}</option>)}
+              </select></label>
+            {edit.kind === "other" && (
+              <label className="set-field"><span>{tr("stg.type")}</span>
+                <input className="mono" value={edit.type} placeholder="exfat" onChange={(e) => setEdit((d) => ({ ...d, type: e.target.value }))} /></label>
+            )}
+            {isNfs ? (<>
+              <label className="set-field"><span>{tr("stg.server")}</span>
+                <input className="mono" value={edit.server} placeholder="192.168.1.56" onChange={(e) => setNfs({ server: e.target.value.trim() })} /></label>
+              <label className="set-field"><span>{tr("stg.path")}</span>
+                <input className="mono" value={edit.path} placeholder="/srv/grism-capture" onChange={(e) => setNfs({ path: e.target.value.trim() })} /></label>
+              <label className="set-field"><span>{tr("stg.vers")}</span>
+                <select value={edit.vers} onChange={(e) => setNfs({ vers: e.target.value })}>
+                  {["4.2", "4.1", "4.0"].map((v) => <option key={v} value={v}>NFS {v}</option>)}
+                </select></label>
+              <label className="set-field"><span>{tr("stg.client")}</span>
+                <input className="mono" list="stg-client-ips" value={edit.client} onChange={(e) => setNfs({ client: e.target.value.trim() })} />
+                <datalist id="stg-client-ips">{mgmt.filter((f) => f.ip).map((f) => <option key={f.ip} value={f.ip} />)}</datalist></label>
+            </>) : edit.kind !== "tmpfs" && (
+              <label className="set-field"><span>{tr("stg.dev")}</span>
+                <input className="mono" value={edit.dev} placeholder="/dev/sda1" onChange={(e) => setEdit((d) => ({ ...d, dev: e.target.value }))} /></label>
+            )}
+          </div>
+          <label className="set-field stg-opts"><span>{tr("stg.options")}</span>
+            <input className="mono" value={edit.options} placeholder={isNfs ? "" : tr("common.optional")}
+              onChange={(e) => setEdit((d) => ({ ...d, options: e.target.value }))} /></label>
+          <p className="set-hint">{isNfs ? tr("stg.nfsHint") + (firmwareRestartsOnly(fwVersion) ? "" : " " + tr("stg.nfsMipsHint")) : edit.kind === "tmpfs" ? tr("stg.tmpfsHint") : tr("stg.diskHint")}</p>
+          {problems.length > 0 && <p className="set-hint err">{problems.map((k) => tr(k)).join(";")}</p>}
+          {offInUse && <p className="set-hint err">{tr("stg.inUse").replace("{name}", want.name).replace("{list}", base.usedBy.join("、"))}</p>}
+          {test?.busy && <p className="set-hint">{tr("stg.testing")}</p>}
+          {test?.error && <p className="set-hint err">{test.error}</p>}
+          {res && (res.ok
+            ? <p className="set-hint ok">{tr("stg.testOk").replace("{free}", formatFileSize(res.free_kb * 1024)).replace("{total}", formatFileSize(res.total_kb * 1024)).replace("{s}", String(res.seconds))}</p>
+            : <p className="set-hint err">{tr("stg.testFail." + (res.stage === "write" ? "write" : "mount"))} {deviceMsg(res.error || "", lang)}</p>)}
+          {res && (res.notes || []).length > 0 && <p className="set-hint">{res.notes.map((n) => deviceMsg(n, lang)).join(";")}</p>}
+          <p className="set-hint">{tr("stg.apply." + kind)}</p>
+          <div className="set-actions">
+            {edit.kind !== "tmpfs" && !old && (
+              <button className="copy-btn" disabled={!!busy || test?.busy || testProblems.length > 0 || !want.dev}
+                onClick={runTest}>{test?.busy ? tr("stg.testing") : tr("stg.test")}</button>
+            )}
+            <button className="copy-btn" disabled={!!busy || !changed || problems.length > 0 || offInUse} onClick={() => setAsk("save")}>{tr("stg.saveOnly")}</button>
+            <button className="sys-refresh" disabled={!!busy || problems.length > 0 || offInUse || (!changed && !(want.enable && base.mounted === false))}
+              onClick={() => setAsk("apply")}>{busy === "apply" ? tr("set.submitting") : applyLabel}</button>
+            <button className="copy-btn" disabled={!!busy} onClick={() => { setEdit(null); setTest(null); }}>{tr("common.cancel")}</button>
+          </div>
+        </div>
+      )}
+      {ask && want && (
+        <div className="modal-scrim confirm-load-scrim" onClick={() => setAsk(null)}>
+          <div className="modal modal-warn" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">{ask === "save" ? tr("stg.askSaveTitle") : applyLabel + "?"}</div>
+            <p className="modal-body mono">{want.enable ? `${want.name}: mount -t ${want.type}${want.options ? " -o " + want.options : ""} ${want.dev} ${base?.dir ?? ""}` : `${want.name}: ${tr("stg.askOff")}`}</p>
+            <p className="modal-body">{ask === "save" ? tr("stg.askSaveBody") : tr("stg.ask." + kind)}</p>
+            <button className="opt drop" onClick={() => { const k = ask; setAsk(null); if (k === "save") saveOnly(); else applyNow(); }}>{ask === "save" ? tr("stg.saveOnly") : applyLabel}</button>
+            <button className="opt" onClick={() => setAsk(null)}>{tr("common.cancel")}</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged, docFile = MAIN_RUN_FILE }) {
   const tr = t || ((k) => k);
   /* What this account may do here. Below config the page is the one card
@@ -4952,6 +5199,10 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               </div>
             </section>
           )}
+
+          {/* the storage volumes: H2 and the like mounted from here, at once where the engine allows */}
+          <StorageCard tr={tr} lang={lang} fwVersion={fw.version} ifaces={ifaces} getConfig={getConfig}
+            onSaveReboot={(xml) => submitAndReboot(xml, { title: tr("stg.rebooting"), body: tr("stg.rebootingBody"), phaseKey: "stg.phase." })} />
 
           {!sys ? <p className="sys-note dim">{tr("set.loading")}</p> : (<>
             <section className="sys-card">
