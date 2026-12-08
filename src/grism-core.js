@@ -1208,6 +1208,8 @@ const DEV_MSG_ZH = [
   [/^H1 is this box's own memory and is not changed here$/, "H1 是這台自己的記憶體,不在這裡修改"],
   [/^no storage named (\S+) on this box$/, "這台沒有名為 $1 的儲存空間"],
   [/^mounted, but the settings were not written: (.*)$/, "已掛上,但設定沒有寫入:$1"],
+  [/^options: this model's kernel has NFS 4\.0 only -- use vers=4\.0$/, "選項:這個機種的核心只有 NFS 4.0,請用 vers=4.0"],
+  [/^this box's mount \(busybox\) speaks NFS v2\/v3 only: NFS v4 here takes a firmware with grism_mount$/, "這台的 mount(busybox)只會 NFS v2/v3:要掛 NFS v4,需要帶 grism_mount 的韌體"],
   // pywww's storage card answers (1.50.44 / 1.48.50)
   [/^(\S+) is written to by (.+): take that out of the configuration first \(the engine refuses a configuration whose output names a storage that is off\)$/,
     "$2 還寫在 $1 上:先把它們從設定拿掉(引擎會拒絕輸出指向已停用儲存空間的整份設定)"],
@@ -5808,8 +5810,10 @@ export function nfsDevParts(dev) {
   const m = /^([^:/\s][^:\s]*):(\/.*)$/.exec(String(dev ?? "").trim());
   return m ? { server: m[1], path: m[2] } : { server: "", path: "" };
 }
-/* The MIPS line's kernel (3.10) speaks NFS up to 4.1; the arm64 line 4.2. */
-export const defaultNfsVers = (fwVersion) => (firmwareRestartsOnly(fwVersion) ? "4.2" : "4.1");
+/* The MIPS line's kernels (the SDK's 3.10) are built without NFS 4.1 -- a
+   vers=4.1 mount oopsed in .189's kernel -- so 4.0 there; the arm64 line 4.2. */
+export const defaultNfsVers = (fwVersion) => (firmwareRestartsOnly(fwVersion) ? "4.2" : "4.0");
+export const nfsVersChoices = (fwVersion) => (firmwareRestartsOnly(fwVersion) ? ["4.2", "4.1", "4.0"] : ["4.0"]);
 /* What a new NFS storage starts with: neither line has mount.nfs, so the
    options go to the kernel as they are and must carry the server's address
    (addr=) and this box's (clientaddr=). hard,timeo=600 is what a card's H2
@@ -5838,7 +5842,7 @@ const STG_OPT_RE = /^[A-Za-z0-9_.,:/@+=-]{0,255}$/;
 /* What stops a storage from being applied -- the rules pywww's storagetest
    checks again. Keys of i18n. A storage switched off may keep half-typed
    settings: only what is given is checked then. */
-export function storageProblems(d) {
+export function storageProblems(d, fwVersion = "") {
   const out = [], on = !!d.enable;
   const type = String(d.type ?? "").trim(), dev = String(d.dev ?? "").trim(), opts = String(d.options ?? "").trim();
   if (on && !type) out.push("stg.noType");
@@ -5850,6 +5854,8 @@ export function storageProblems(d) {
     const p = nfsDevParts(dev);
     if (!p.server || !p.path) out.push("stg.badNfsDev");
     else if (on && mountOptGet(opts, "addr") === null) out.push("stg.noAddr");
+    if (fwVersion && !firmwareRestartsOnly(fwVersion)
+        && /(^|,)\s*((nfs)?vers=4\.[1-9]|minorversion=[1-9])/.test(opts)) out.push("stg.mips40");
   }
   return out;
 }

@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.377.0";
+export const STUDIO_VERSION = "2.378.0";
 
 export const I18N = {
   en: {
@@ -1173,7 +1173,8 @@ export const I18N = {
     "stg.kind.nfs4": "NFS share", "stg.kind.ext4": "Disk (ext4)", "stg.kind.xfs": "Disk (xfs)", "stg.kind.vfat": "Disk (FAT32)", "stg.kind.tmpfs": "Memory (tmpfs)", "stg.kind.other": "Other type...",
     "stg.server": "NFS server", "stg.path": "Exported folder", "stg.vers": "NFS version", "stg.client": "This device's address",
     "stg.nfsHint": "Most devices have no mount.nfs (an HL1 card, the MIPS models): the options then go to the kernel as they are and must name the server (addr=) and this device's address toward it (clientaddr=); the fields above write those. The server must export the folder to this device with write access for root (no_root_squash) and let TCP 2049 through.",
-    "stg.nfsMipsHint": "This MIPS device speaks NFS up to 4.1, and at start it waits for a hard-mounted server without a time limit: try the mount first.",
+    "stg.nfsMipsHint": "This MIPS device speaks NFS 4.0 only (its kernel has no 4.1), through grism_mount: a firmware without it cannot mount NFS v4 at all. Keep it hard: with the server away, only the captures to this storage stop and they resume when it is back, where a soft mount loses them. A server that does not answer at the device's start costs it a minute, after which the storage stays empty and read-only until the next start.",
+    "stg.mips40": "NFS 4.0 only on this model: vers=4.0",
     "stg.tmpfsHint": "A memory volume: what is written there takes this device's RAM. size= caps it.",
     "stg.diskHint": "A disk device such as /dev/sda1. Options are optional.",
     "stg.noType": "choose a type", "stg.badType": "the type is a file-system name such as ext4", "stg.noDev": "the device is missing", "stg.badDev": "the device holds characters it cannot (spaces and the like)",
@@ -2524,7 +2525,8 @@ export const I18N = {
     "stg.kind.nfs4": "NFS 共享資料夾", "stg.kind.ext4": "磁碟(ext4)", "stg.kind.xfs": "磁碟(xfs)", "stg.kind.vfat": "磁碟(FAT32)", "stg.kind.tmpfs": "記憶體(tmpfs)", "stg.kind.other": "其他類型…",
     "stg.server": "NFS 伺服器", "stg.path": "匯出的資料夾", "stg.vers": "NFS 版本", "stg.client": "這台的位址",
     "stg.nfsHint": "多數設備沒有 mount.nfs(HL1 卡、MIPS 機種),掛載選項會直接交給核心,所以要有伺服器位址(addr=)和這台對伺服器的位址(clientaddr=),上面的欄位會幫你寫進選項。伺服器端要把資料夾匯出給這台、允許 root 寫入(no_root_squash),並放行 TCP 2049。",
-    "stg.nfsMipsHint": "這台(MIPS)的 NFS 最高 4.1;開機時掛 hard 的 NFS 沒有逾時,伺服器沒回應開機會一直等,請先測試掛載。",
+    "stg.nfsMipsHint": "這台(MIPS)只能用 NFS 4.0(核心沒有 4.1),要靠 grism_mount 掛載,沒有它的韌體完全掛不上 NFS v4。建議用 hard:伺服器斷線時只有寫到這個儲存空間的側錄暫停,恢復後接著寫;soft 會遺失資料。開機時伺服器沒回應,會等一分鐘,之後這個儲存空間留空唯讀,直到下次開機。",
+    "stg.mips40": "這個機種只能用 NFS 4.0:vers=4.0",
     "stg.tmpfsHint": "記憶體空間:寫進去的檔案佔用這台的 RAM,size= 是上限。",
     "stg.diskHint": "磁碟裝置,例如 /dev/sda1。掛載選項可以不填。",
     "stg.noType": "請選類型", "stg.badType": "類型要是檔案系統名稱,例如 ext4", "stg.noDev": "缺少裝置", "stg.badDev": "裝置含有不能用的字元(空白等)",

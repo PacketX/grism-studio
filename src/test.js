@@ -6588,7 +6588,14 @@ group("ACL module tables");
     && C.mountOptSet("vers=4.2,addr=1.1.1.1,hard", "addr", "") === "vers=4.2,hard");
   check("an NFS device apart", JSON.stringify(C.nfsDevParts("192.168.2.101:/srv/grism-capture")) === '{"server":"192.168.2.101","path":"/srv/grism-capture"}'
     && C.nfsDevParts("/dev/sda1").server === "" && C.nfsDevParts("host:relative").path === "");
-  check("NFS version by line: 4.1 on MIPS, 4.2 on arm64", C.defaultNfsVers("6.6.261204.2") === "4.1" && C.defaultNfsVers("7.6.261204.3") === "4.2");
+  check("NFS version by line: 4.0 on MIPS (no 4.1 in its kernel), 4.2 on arm64", C.defaultNfsVers("6.6.261204.2") === "4.0" && C.defaultNfsVers("7.6.261204.3") === "4.2"
+    && C.nfsVersChoices("6.6.1").join() === "4.0" && C.nfsVersChoices("7.6.1").join() === "4.2,4.1,4.0");
+  check("NFS 4.1 and later refused on MIPS only",
+    C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "vers=4.1,addr=1.2.3.4" }, "6.6.1").join() === "stg.mips40"
+    && C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "vers=4.0,minorversion=1,addr=1.2.3.4" }, "6.6.1").join() === "stg.mips40"
+    && C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "vers=4.0,addr=1.2.3.4" }, "6.6.1").length === 0
+    && C.storageProblems({ enable: true, type: "nfs4", dev: "1.2.3.4:/x", options: "vers=4.2,addr=1.2.3.4" }, "7.6.1").length === 0
+    && C.deviceMsg("options: this model's kernel has NFS 4.0 only -- use vers=4.0", "zh-TW").startsWith("選項:這個機種"));
   check("a new NFS storage's options carry addr= and clientaddr=",
     C.nfsDefaultOptions({ vers: "4.1", server: "192.168.1.56", client: "192.168.1.160" }) === "vers=4.1,proto=tcp,addr=192.168.1.56,clientaddr=192.168.1.160,hard,timeo=600,noatime");
   const ifs = [{ ip: "10.0.0.5", netmask: "255.255.255.0", enable: "True" }, { ip: "192.168.2.100", netmask: "255.255.255.0", enable: "True" }, { ip: "172.16.0.1", netmask: "255.255.0.0", enable: "False" }];

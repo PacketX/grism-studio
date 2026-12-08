@@ -2164,12 +2164,14 @@ function FilesView({ t, call, me }) {
   const askDirs = (ask || []).filter((e) => e.kind === "dir");
   const askRecent = (ask || []).filter((e) => e.recent);
 
+  const admin = (me?.priv || 0) >= 15;
   if (d && d.root === null) {
     return (
       <section className="mgr-pane"><div className="sys-card">
         <h3 className="sys-card-title">{t("fm.title")}</h3>
         <p className="set-hint">{t("fm.noExport")}</p>
-      </div></section>
+      </div>
+      {admin && <NodeStorageCard t={t} call={call} />}</section>
     );
   }
   return (
@@ -2284,7 +2286,172 @@ function FilesView({ t, call, me }) {
             <button className="ws-btn" onClick={() => setInfo(null)}>{t("common.close")}</button>
           </div>
         </Modal>)}
+      {admin && <NodeStorageCard t={t} call={call} />}
     </section>
+  );
+}
+
+/* The host's disk lent to the nodes (0.17.0; the user, 2026-12-08: 每個節點各自一個子目錄, 手動設定): a folder
+   each, exported over NFS to that node's address alone; then each node's H2 pointed at its folder through
+   the node's own API. A MIPS node switches H2 on only at a boot, an arm64 node restarts its engine. */
+function NodeStorageCard({ t, call }) {
+  const [d, setD] = useState(null);
+  const [form, setForm] = useState(null);         // {enabled, dir, picked: [ids]}
+  const [h2, setH2] = useState({});               // node id -> {loading | h2 | error}
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [ask, setAsk] = useState(null);           // {row, act: attach|detach, replace, reboot}
+  const load = useCallback(async () => {
+    try {
+      const r = await call("/api/v1/node-storage");
+      setD(r);
+      setForm((f) => f || { enabled: r.settings.enabled, dir: r.settings.dir, picked: r.settings.nodes.map((n) => n.id) });
+      return r;
+    } catch (e) { setErr(e.message || String(e)); return null; }
+  }, [call]);
+  const readH2 = useCallback(async (id) => {
+    setH2((x) => ({ ...x, [id]: { loading: true } }));
+    try { const r = await call(`/api/v1/node-storage/${id}/h2`, { background: true }); setH2((x) => ({ ...x, [id]: { h2: r.h2 } })); }
+    catch (e) { setH2((x) => ({ ...x, [id]: { error: e.message || String(e) } })); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const listedIds = useMemo(() => (d ? d.nodes.filter((n) => n.listed).map((n) => n.id).join(",") : ""), [d]);
+  useEffect(() => { listedIds.split(",").filter(Boolean).forEach((id) => readH2(id)); }, [listedIds, readH2]);
+  if (!d || !form) return <div className="sys-card"><h3 className="sys-card-title">{t("ns.title")}</h3><p className="mgr-dim">{err || t("app.loading")}</p></div>;
+  const saved = d.settings;
+  const changed = form.enabled !== saved.enabled || form.dir.trim() !== saved.dir
+    || [...form.picked].sort().join(",") !== saved.nodes.map((n) => n.id).sort().join(",");
+  const exported = new Set((d.state.exported || []).map((x) => x.address + " " + x.dir));
+  const isExported = (row) => saved.enabled && row.listed && exported.has(row.address + " " + saved.dir + "/" + row.folder);
+  const pick = (id) => setForm((f) => ({ ...f, picked: f.picked.includes(id) ? f.picked.filter((x) => x !== id) : [...f.picked, id] }));
+  const save = async () => {
+    setBusy("save"); setErr(""); setMsg("");
+    const before = d.status?.applied || 0;
+    try {
+      await call("/api/v1/node-storage", { method: "PUT", body: { enabled: form.enabled, dir: form.dir.trim(), nodes: form.picked } });
+      // root applies it a moment later (grism-host-apply) and writes its status: wait for a new one
+      // (the first save installs the NFS server, which takes a while)
+      let r = null;
+      for (let i = 0; i < 90; i++) {
+        await sleep(2000);
+        r = await call("/api/v1/node-storage", { background: true });
+        if ((r.status?.applied || 0) > before) break;
+      }
+      setD(r); setForm({ enabled: r.settings.enabled, dir: r.settings.dir, picked: r.settings.nodes.map((n) => n.id) });
+      const errs = (r.status?.errors || []).filter((x) => /node storage|nfs/i.test(x));
+      if (errs.length) setErr(errs.join("; ")); else setMsg(t("ns.saved"));
+    } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
+  };
+  const test = async (row) => {
+    setBusy("test" + row.id); setErr(""); setMsg("");
+    try {
+      const r = await call(`/api/v1/node-storage/${row.id}/test`, { method: "POST" });
+      if (r.ok) setMsg(t("ns.testOk").replace("{node}", row.name).replace("{s}", r.seconds ?? "?"));
+      else setErr(t("ns.testFail").replace("{node}", row.name) + " " + (r.error || r.stage || ""));
+    } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); }
+  };
+  const askAct = (row, act) => {
+    const cur = h2[row.id]?.h2;
+    const on = !!cur?.enable;
+    setAsk({ row, act, cur, replace: act === "attach" && on && cur.dev && !cur.ours,
+             reboot: row.line === "master" && (act === "attach" ? !on : on) });
+  };
+  const doAct = async () => {
+    const a = ask; setAsk(null); setBusy(a.act + a.row.id); setErr(""); setMsg("");
+    try {
+      const r = await call(`/api/v1/node-storage/${a.row.id}/${a.act}`, { method: "POST", body: { replace: !!a.replace, reboot: !!a.reboot } });
+      if (r.needs_reboot) setErr(t("ns.needsReboot").replace("{node}", a.row.name));
+      else if (r.rebooting) setMsg(t("ns.rebooting").replace("{node}", a.row.name));
+      else if (r.already) setMsg(t("ns.alreadyOff").replace("{node}", a.row.name));
+      else if (r.ok) setMsg(t(a.act === "attach" ? "ns.attached" : "ns.detached").replace("{node}", a.row.name)
+        + (r.engine === "restarted" ? " " + t("ns.engineRestarted") : ""));
+      else setErr(`${a.row.name}: ${r.error || r.stage || "?"}`);
+    } catch (e) { setErr(e.message || String(e)); } finally { setBusy(""); if (!a.reboot) readH2(a.row.id); }
+  };
+  const h2Text = (row) => {
+    const x = h2[row.id];
+    if (!row.listed) return "";
+    if (!x || x.loading) return t("app.loading");
+    if (x.error) return x.error;
+    const v = x.h2;
+    if (!v) return t("ns.h2None");
+    if (!v.enable) return t("ns.h2Off");
+    if (v.ours) return t(v.mounted ? "ns.h2Here" : "ns.h2HereNotMounted");
+    return t("ns.h2Other").replace("{what}", `${v.type} ${v.dev}`);
+  };
+  const st = d.state;
+  const nfsText = (row) => row.nfs.versions.length ? row.nfs.versions.join(" / ") + (row.nfs.known ? "" : " ?") : t("ns.nfsNone");
+  return (
+    <div className="sys-card mgr-wide-card">
+      <h3 className="sys-card-title">{t("ns.title")}</h3>
+      <p className="set-hint">{t("ns.lead")}</p>
+      <p className="set-hint mono">
+        {st.installed ? t("ns.server").replace("{s}", st.server || "?") : t("ns.notInstalled")}
+        {st.free != null && " · " + t("ns.free").replace("{free}", fmtBytes(st.free)).replace("{total}", fmtBytes(st.total))}
+        {st.v40 && " · " + t("ns.v40On")}
+      </p>
+      <div className="mgr-row2">
+        <label className="mgr-check"><input type="checkbox" checked={form.enabled} disabled={!!busy}
+          onChange={() => setForm({ ...form, enabled: !form.enabled })} /><span>{t("ns.enable")}</span></label>
+        <label className="ml"><span>{t("ns.dir")}</span><input className="mono" value={form.dir} placeholder={st.default_dir}
+          onChange={(e) => setForm({ ...form, dir: e.target.value })} /></label>
+      </div>
+      <div className="mgr-table-wrap"><table className="acct-table mgr-table">
+        <thead><tr><th></th><th>{t("ns.node")}</th><th>{t("ns.addr")}</th><th>{t("ns.model")}</th><th>NFS</th>
+          <th>{t("ns.folder")}</th><th>{t("ns.h2")}</th><th></th></tr></thead>
+        <tbody>
+          {d.nodes.length === 0 && <tr><td colSpan={8} className="mgr-dim">{t("ns.noNodes")}</td></tr>}
+          {d.nodes.map((row) => {
+            const can = row.nfs.versions.length > 0;
+            const on = h2[row.id]?.h2;
+            return (
+              <tr key={row.id}>
+                <td><input type="checkbox" aria-label={row.name} disabled={!!busy || (!can && !form.picked.includes(row.id))}
+                  checked={form.picked.includes(row.id)} onChange={() => pick(row.id)} /></td>
+                <td><b>{row.name}</b></td>
+                <td className="mono">{row.address}</td>
+                <td>{row.model}<span className="mgr-dim"> · {row.line === "master" ? "MIPS" : "arm64"}</span></td>
+                <td className="mono" title={row.nfs.known ? "" : t("ns.nfsGuess")}>{nfsText(row)}</td>
+                <td className="mono mgr-dim">{(form.dir.trim() || saved.dir) + "/" + row.folder}</td>
+                <td className={h2[row.id]?.error ? "set-hint err" : ""}>{h2Text(row)}</td>
+                <td className="mgr-files-act">
+                  {isExported(row) && <>
+                    <button className="copy-btn" disabled={!!busy} onClick={() => test(row)}>{busy === "test" + row.id ? t("common.working") : t("ns.test")}</button>
+                    {!(on && on.enable && on.ours) && <button className="copy-btn" disabled={!!busy || !h2[row.id]?.h2}
+                      onClick={() => askAct(row, "attach")}>{t("ns.attach")}</button>}
+                  </>}
+                  {on && on.enable && <button className="copy-btn mgr-danger" disabled={!!busy} onClick={() => askAct(row, "detach")}>{t("ns.detach")}</button>}
+                </td>
+              </tr>);
+          })}
+          {(d.gone || []).map((g) => (
+            <tr key={"gone" + g.id} className="mgr-dim"><td></td><td colSpan={7}>{t("ns.gone").replace("{folder}", g.name).replace("{addr}", g.address)}</td></tr>))}
+        </tbody>
+      </table></div>
+      <div className="mgr-buttons left">
+        <button className="sys-refresh" disabled={!!busy || !changed} onClick={save}>{busy === "save" ? t("common.saving") : t("common.save")}</button>
+        <button className="ws-btn" disabled={!!busy} onClick={() => { load(); listedIds.split(",").filter(Boolean).forEach((id) => readH2(id)); }}>{t("common.refresh")}</button>
+        {msg && <span className="mgr-ok">{msg}</span>}
+      </div>
+      {err && <p className="set-hint err">{err}</p>}
+      {changed && saved.enabled && form.dir.trim() && form.dir.trim() !== saved.dir && <p className="set-hint">{t("ns.dirChanged")}</p>}
+      <p className="set-hint dim">{t("ns.hint")}</p>
+      {ask && (
+        <Modal title={t(ask.act === "attach" ? "ns.askAttach" : "ns.askDetach").replace("{node}", ask.row.name)} onClose={() => setAsk(null)} warn={ask.reboot || ask.replace}>
+          {ask.act === "attach" && <p className="mono">{(ask.row.share || {}).dev}</p>}
+          {ask.replace && <p className="set-hint err">{t("ns.askReplace").replace("{what}", `${ask.cur.type} ${ask.cur.dev}`)}</p>}
+          {ask.reboot ? <p className="set-hint err">{t("ns.askReboot")}</p>
+            : ask.act === "attach" && !(ask.cur && ask.cur.enable) ? <p className="set-hint">{t("ns.askRestart")}</p>
+            : ask.act === "detach" ? <p className="set-hint">{t(ask.row.line === "master" ? "ns.askReboot" : "ns.askRestart")}</p>
+            : <p className="set-hint">{t("ns.askReload")}</p>}
+          <div className="mgr-plugin-actions mgr-plugin-confirm">
+            <button className="ws-btn" onClick={() => setAsk(null)}>{t("common.cancel")}</button>
+            <button className={"ws-btn" + (ask.reboot || ask.act === "detach" ? " mgr-danger" : "")} onClick={doAct}>
+              {t(ask.reboot ? "ns.doReboot" : ask.act === "attach" ? "ns.attach" : "ns.detach")}</button>
+          </div>
+        </Modal>)}
+    </div>
   );
 }
 

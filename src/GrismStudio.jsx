@@ -8,7 +8,7 @@ import { ChainRules } from "./AclModule.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
-  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg,
+  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsVersChoices, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg,
   buildArgsConfigSet, buildInTunnelsConfigSet, buildPortConfigSet, buildServicesConfigSet,
   cUpdate, removeTestKeeping, chainProblems, changedPorts, sideChangedPorts, changedServices, deviceFilterList, deviceOnlyFilters, runXmlFilterIds, diffDoc, docSnapshot, isDeviceFilterId,
   buildHeartbeatConfigSet, buildServiceExtrasConfigSet, currentTimezone, heartbeatProblems,
@@ -2883,8 +2883,8 @@ function StorageCard({ tr, lang, fwVersion, ifaces, getConfig, onSaveReboot }) {
   const base = edit ? rows?.find((x) => x.name === edit.name) : null;
   const draftType = edit ? stgTypeOf(edit) : "";
   const want = edit ? { name: edit.name, enable: edit.enable, type: draftType, dev: edit.dev.trim(), options: edit.options.trim() } : null;
-  const problems = want ? storageProblems(want) : [];
-  const testProblems = want ? storageProblems({ ...want, enable: true }) : [];
+  const problems = want ? storageProblems(want, fwVersion) : [];
+  const testProblems = want ? storageProblems({ ...want, enable: true }, fwVersion) : [];
   const changed = !!(want && base && (want.enable !== base.enable || want.type !== base.type || want.dev !== base.dev || want.options !== base.options));
   // an older pywww cannot mount: the settings are saved and the box restarted, the 6.5 console's way
   const kind = want && base ? (old ? "reboot" : storageApplyKind(base, want, fwVersion)) : "reload";
@@ -3028,7 +3028,7 @@ function StorageCard({ tr, lang, fwVersion, ifaces, getConfig, onSaveReboot }) {
                 <input className="mono" value={edit.path} placeholder="/srv/grism-capture" onChange={(e) => setNfs({ path: e.target.value.trim() })} /></label>
               <label className="set-field"><span>{tr("stg.vers")}</span>
                 <select value={edit.vers} onChange={(e) => setNfs({ vers: e.target.value })}>
-                  {["4.2", "4.1", "4.0"].map((v) => <option key={v} value={v}>NFS {v}</option>)}
+                  {[...new Set([...nfsVersChoices(fwVersion), edit.vers])].map((v) => <option key={v} value={v}>NFS {v}</option>)}
                 </select></label>
               <label className="set-field"><span>{tr("stg.client")}</span>
                 <input className="mono" list="stg-client-ips" value={edit.client} onChange={(e) => setNfs({ client: e.target.value.trim() })} />
