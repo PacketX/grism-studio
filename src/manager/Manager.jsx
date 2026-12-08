@@ -2229,7 +2229,9 @@ function FilesView({ t, call, me }) {
                       ? <button type="button" className="mgr-link mgr-files-dir" onClick={() => setPath(join(e.name))}>
                           <FileIcon kind="dir" />{e.name}</button>
                       : <span className="mono mgr-files-fname"><FileIcon kind={e.kind === "link" ? "link" : "file"} />{e.name}</span>}
-                    {e.protected && <span className="mgr-tag" title={t("fm.protectedHint")}>{t("fm.protected")}</span>}
+                    {e.protected && (e.node
+                      ? <span className="mgr-tag" title={t("fm.nodeHint")}>{t("fm.node")}</span>
+                      : <span className="mgr-tag" title={t("fm.protectedHint")}>{t("fm.protected")}</span>)}
                     {e.recent && <span className="mgr-tag warn" title={t("fm.recentHint")}>{t("fm.recent")}</span>}
                     {e.kind === "link" && <span className="mgr-tag">{t("fm.link")}</span>}
                     {e.unreadable && <span className="mgr-tag">{t("fm.unreadable")}</span>}
