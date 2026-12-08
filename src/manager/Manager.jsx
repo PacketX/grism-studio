@@ -733,7 +733,7 @@ function EventsView({ t, call }) {
         <span className="mgr-dim">{t("ev.live")}</span>
       </div>
       {err && <p className="set-hint err">{err}</p>}
-      <table className="acct-table mgr-table">
+      <table className="acct-table mgr-table mgr-ev-table">
         <thead><tr><th>{t("ev.time")}</th><th>{t("ev.sev")}</th><th>{t("ev.node")}</th><th>{t("ev.kind")}</th><th>{t("ev.text")}</th></tr></thead>
         <tbody>
           {shown.map((e) => (

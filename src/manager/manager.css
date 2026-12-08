@@ -83,6 +83,9 @@
 .mgr-split .mgr-table tbody tr:hover{background:var(--hover);}
 .mgr-table tbody tr.on{background:rgba(var(--accent-rgb),.08);}
 .mgr-table tr.mgr-problem td.mgr-name{color:var(--notmatch);}
+/* the events table: level and node keep a width of their own and never wrap, so the text column takes what is left */
+.mgr-ev-table th:nth-child(2), .mgr-ev-table td:nth-child(2){min-width:96px; white-space:nowrap;}
+.mgr-ev-table th:nth-child(3), .mgr-ev-table td:nth-child(3){min-width:160px; white-space:nowrap;}
 .mgr-name{font-weight:600; white-space:nowrap;}
 .mgr-rate{font-size:11.5px; line-height:1.35; white-space:nowrap;}
 .mgr-act{white-space:nowrap; text-align:right;}
