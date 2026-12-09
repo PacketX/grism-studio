@@ -70,13 +70,11 @@ export default function Manager() {
 
   const admin = me && me.priv >= 15;
   const L = lang === "zh-TW" ? "zh" : "en";
-  // the plugins' own pages sit in a framed group of the bar, 外掛, which folds (open by default, remembered);
-  // managing the plugins, the firmware, the backups and the accounts are pages of 設定 (the user, 2026-12-04:
-  // 幫我把外掛放到設定裡面 ... 用外掛框起來 可以展開縮小 預設展開; 幫我把韌體 備分 帳號 也放到設定裡面)
+  // the plugins' own pages sit in a frame of the bar, with no title and no fold (the user, 2026-12-09: 把外掛文字
+  // 跟收合拿掉 留著框架就好; it was titled 外掛 and folded since 2026-12-04); managing the plugins, the firmware,
+  // the backups and the accounts are pages of 設定 (2026-12-04: 幫我把韌體 備分 帳號 也放到設定裡面)
   const pluginTabs = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1))
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
-  const [pxOpen, setPxOpen] = useState(() => readPrefs().pluginsOpen ?? true);
-  useEffect(() => { writePrefs({ pluginsOpen: pxOpen }); }, [pxOpen]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
   const TABS_AFTER = [["host", 1], ["files", 1], ["events", 1], ["audit", 15], ["settings", 1]];
   const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["plugins", 15], ["firmware", 15], ["backups", 15], ["accounts", 15]];
@@ -85,7 +83,6 @@ export default function Manager() {
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} onClick={() => setTab(id)}>
       {label ? (label[L] || label.en) : t("tab." + id)}</button>
   );
-  const pxOn = tab.startsWith("px:");
 
   return (
     <div className={"gs-root mgr" + (theme === "light" ? " light" : "")}>
@@ -108,12 +105,7 @@ export default function Manager() {
               <nav className="mgr-nav">
                 {TABS_BEFORE.filter(([, p]) => me.priv >= p).map(navBtn)}
                 {pluginTabs.length > 0 && (
-                  <div className={"mgr-navgroup" + (pxOpen ? "" : " folded") + (pxOn ? " has-on" : "")} role="group" aria-label={t("tab.plugins")}>
-                    <button type="button" className="mgr-navgroup-h" aria-expanded={pxOpen} onClick={() => setPxOpen((x) => !x)}
-                      title={t(pxOpen ? "nav.foldPlugins" : "nav.openPlugins")}>
-                      <span className="mgr-navgroup-caret">{pxOpen ? "▾" : "▸"}</span>{t("tab.plugins")}</button>
-                    {pxOpen && pluginTabs.map(navBtn)}
-                  </div>
+                  <div className="mgr-navgroup" role="group" aria-label={t("tab.plugins")}>{pluginTabs.map(navBtn)}</div>
                 )}
                 {TABS_AFTER.filter(([, p]) => me.priv >= p).map(navBtn)}
               </nav>

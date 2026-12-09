@@ -4,14 +4,8 @@
 .mgr-top{flex-wrap:nowrap;}
 .mgr-brand{display:flex; align-items:baseline; gap:8px;}
 .mgr-nav{display:flex; gap:4px; flex-wrap:wrap;}
-/* the plugins' pages: a framed group of the bar that folds to its label */
-.mgr-navgroup{display:flex; align-items:center; gap:2px; border:1px solid var(--line); border-radius:8px; padding:1px 3px 1px 2px;}
-.mgr-navgroup.folded.has-on{border-color:var(--accent);}
-.mgr-navgroup-h{display:flex; align-items:center; gap:4px; height:28px; background:transparent; border:none; color:var(--txt-dim);
-  font-family:inherit; font-size:11.5px; font-weight:600; padding:0 6px 0 4px; border-radius:6px; cursor:pointer; white-space:nowrap;}
-.mgr-navgroup-h:hover{color:var(--txt);}
-.mgr-navgroup.folded.has-on .mgr-navgroup-h{color:var(--accent);}
-.mgr-navgroup-caret{font-size:10px; width:9px; display:inline-block;}
+/* the plugins' pages: a frame in the bar, no title, no fold */
+.mgr-navgroup{display:flex; align-items:center; gap:2px; border:1px solid var(--line); border-radius:8px; padding:1px 2px;}
 /* 設定's own pages: general, plugins, firmware, backups, accounts */
 .mgr-subnav{display:flex; gap:4px; flex-wrap:wrap; margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line);}
 .mgr-subnav button{background:transparent; border:1px solid var(--line); color:var(--txt-dim); font-family:inherit; font-size:12.5px;
