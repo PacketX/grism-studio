@@ -6047,6 +6047,18 @@ group("manager: node list");
   check("problems: not online, or an alert", MG.isProblem(list[1]) && MG.isProblem(list[2]) && MG.isProblem(list[3]) && !MG.isProblem(list[0]));
   // the Studio opens through the manager for an online node only; an alert is not a reason, an unchecked node is
   check("open Studio: online nodes only", MG.canOpenStudio(list[0]) && !MG.canOpenStudio(list[1]) && MG.canOpenStudio(list[2]) && !MG.canOpenStudio(list[3]));
+  // manager 0.20.0: the node's own signed Studio, else the manager's copy and why
+  {
+    const own = MG.studioOf({ studio: { source: "node", version: "2.382.0", reason: "" } });
+    const uns = MG.studioOf({ studio: { source: "manager", version: "2.381.4", node_version: "2.381.2", reason: "unsigned" } });
+    const odd = MG.studioOf({ studio: { source: "manager", version: "2.381.4", reason: "too_big" } });
+    check("studioOf: the node's own build", own && own.own && own.version === "2.382.0" && own.why === "");
+    check("studioOf: the manager's copy, with the reason and the node's version", uns && !uns.own && uns.version === "2.381.4" && uns.v === "2.381.2" && uns.why === "node.studioWhy.unsigned");
+    check("studioOf: an unknown reason reads as an error, an old manager as nothing", odd.why === "node.studioWhy.error" && MG.studioOf({}) === null && MG.studioOf(null) === null);
+    const L = MI18N;
+    const langs = Object.keys(L).filter((k) => L[k] && typeof L[k] === "object" && L[k]["node.device"]);
+    check("studioOf: every reason is named in every language", langs.length >= 2 && langs.every((l) => ["setting", "unchecked", "unreachable", "unsigned", "signature", "older", "error"].every((r) => L[l]["node.studioWhy." + r])), langs.join(","));
+  }
   check("line names from the firmware", MG.lineName(list[0]) === "ARM64" && MG.lineName(list[3]) === "MIPS64"
     && MG.lineName({ line: "dpdk" }) === "ARM64" && MG.lineName({}) === "");
   check("search: every word somewhere", MG.filterNodes(list, "g8s site-a").length === 1

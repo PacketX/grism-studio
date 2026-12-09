@@ -24,6 +24,19 @@ export function isProblem(n) {
    call tells less than the status does. The manager refuses the page too. */
 export const canOpenStudio = (n) => nodeStatus(n) === "online";
 
+/* Which Studio a node is opened with through the manager (manager 0.20.0): its
+   own build when PacketX signed it, else the manager's copy, and why --
+   `n.studio` from the node's view. { version, own, why } with `why` an i18n
+   key (node.studioWhy.<reason>) and {v} the node's own version where known;
+   null for a manager that does not say. */
+export function studioOf(n) {
+  const s = n && n.studio;
+  if (!s || typeof s !== "object") return null;
+  if (s.source === "node") return { version: s.version || "", own: true, why: "", v: s.version || "" };
+  const reason = ["setting", "unchecked", "unreachable", "unsigned", "signature", "older"].includes(s.reason) ? s.reason : "error";
+  return { version: s.version || "", own: false, why: "node.studioWhy." + reason, v: s.node_version || "" };
+}
+
 /* The line a node runs, named the way the release notes name it: the 7.x
    line is the arm64 one, 6.x the MIPS64 one, whatever the capabilities say. */
 export function lineName(n) {

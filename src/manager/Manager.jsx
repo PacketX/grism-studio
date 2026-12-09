@@ -491,6 +491,7 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
   const st = n.state || {};
   const sys = st.system || {};
   const caps = n.capabilities || {};
+  const studio = M.studioOf(n);
   return (
     <aside className="mgr-drawer">
       <div className="mgr-drawer-head">
@@ -541,6 +542,11 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
         <dt>{t("col.firmware")}</dt><dd className="mono">{n.firmware}</dd>
         <dt>{t("node.revision")}</dt><dd className="mono mgr-trunc" title={n.revision}>{(n.revision || "").slice(0, 12)}</dd>
         {caps.device?.engine && <><dt>{t("node.engine")}</dt><dd className="mono">{caps.device.engine} · pywww {caps.device.pywww}</dd></>}
+        {studio && <><dt>{t("node.studio")}</dt>
+          <dd title={studio.own ? t("node.studioOwnTip") : t(studio.why).replace(" {v}", studio.v ? " " + studio.v : "")}>
+            <span className="mono">{studio.version || "–"}</span>{" "}
+            <span className={"mgr-studio-src" + (studio.own ? "" : " other")}>{studio.own ? t("node.studioOwn") : t("node.studioMgr")}</span>
+          </dd></>}
         <dt>{t("node.uptime")}</dt><dd className="mono">{sys.uptime_s != null ? fmtUptime(sys.uptime_s) : "–"}</dd>
         <dt>{t("col.cpu")}</dt><dd className="mono">{sys.cpu_avg != null ? `${sys.cpu_avg}% (${t("node.cpuMax")} ${sys.cpu_max}%)` : "–"}</dd>
         <dt>{t("node.memory")}</dt><dd className="mono">{sys.mem_used_pct != null ? sys.mem_used_pct + "%" : "–"}</dd>
