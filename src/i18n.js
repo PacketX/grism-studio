@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.385.0";
+export const STUDIO_VERSION = "2.385.1";
 
 export const I18N = {
   en: {
@@ -188,7 +188,7 @@ export const I18N = {
     "sys.title": "System status",
     "sys.settings": "Current settings", "sys.setNone": "not set", "sys.setAllOff": "nothing enabled",
     "sys.mgmtIp": "Management IP", "sys.gateway": "gateway", "sys.loginAuth": "Login authentication",
-    "alert.r.cpu": "CPU (excluding the packet engine)", "alert.r.memory": "Memory", "alert.r.disk": "Disk",
+    "alert.r.cpu": "Packet engine CPU", "alert.r.memory": "Memory", "alert.r.disk": "Disk",
     "alert.r.temperature": "Temperature", "alert.r.fan": "Fan fault", "alert.r.grism_zombie": "Packet engine zombie (Z)",
     "alert.r.service_down": "Service not running", "alert.r.in_drops": "Input drops", "alert.r.list_load": "Filter list not applied", "alert.r.rx_queue": "Receive queue full",
     "alert.r.mec_table": "MEC table fill",
@@ -1556,7 +1556,7 @@ export const I18N = {
     "sys.title": "系統狀態", "sys.needLogin": "登入裝置以檢視系統狀態。",
     "sys.settings": "目前設定", "sys.setNone": "未設定", "sys.setAllOff": "沒有啟用的項目",
     "sys.mgmtIp": "管理 IP", "sys.gateway": "閘道", "sys.loginAuth": "登入驗證",
-    "alert.r.cpu": "CPU(不含封包引擎)", "alert.r.memory": "記憶體", "alert.r.disk": "磁碟",
+    "alert.r.cpu": "封包引擎 CPU", "alert.r.memory": "記憶體", "alert.r.disk": "磁碟",
     "alert.r.temperature": "溫度", "alert.r.fan": "風扇故障", "alert.r.grism_zombie": "封包引擎殭屍行程 (Z)",
     "alert.r.service_down": "服務未執行", "alert.r.in_drops": "輸入丟包", "alert.r.list_load": "過濾清單未套用", "alert.r.rx_queue": "接收佇列滿",
     "alert.r.mec_table": "MEC 對應表使用率",
