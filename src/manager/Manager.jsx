@@ -1293,6 +1293,7 @@ function BackupsView({ t, call }) {
   // the list by whose backups they are, folded (manager 0.21.0; the user, 2026-12-09: 備份清單如果所有節點都顯示
   // 可能會很多 ... 新增大量勾選刪除功能 ... 加節點還原功能)
   const [open, setOpen] = useState(() => new Set());        // the groups unfolded
+  const [shut, setShut] = useState(() => new Set());        // ...and folded, where a lone group starts open
   const [whole, setWhole] = useState(() => new Set());      // groups showing every backup, not the newest ten
   const [picked, setPicked] = useState(() => new Set());    // backup ids ticked
   const [bulk, setBulk] = useState(false);
@@ -1340,7 +1341,9 @@ function BackupsView({ t, call }) {
     } catch (e) { setErr(e.message); }
   };
   const groups = M.backupGroups(rows, nodes).filter((g) => !only || String(g.node_id) === only);
-  const isOpen = (g) => open.has(g.key) || (!!only && groups.length === 1);
+  // a lone group (one node shown, or backups of one only -- a manager with no node backups yet) starts open
+  const lone = groups.length === 1;
+  const isOpen = (g) => (lone ? !shut.has(g.key) : open.has(g.key));
   const flip = (key) => (cur) => { const x = new Set(cur); if (x.has(key)) x.delete(key); else x.add(key); return x; };
   const pickedRows = (rows || []).filter((b) => picked.has(b.id));
   const pickedBytes = pickedRows.reduce((a, b) => a + (Number(b.size) || 0), 0);
@@ -1475,7 +1478,7 @@ function BackupsView({ t, call }) {
                         checked={nPicked === ids.length} ref={(el) => { if (el) el.indeterminate = nPicked > 0 && nPicked < ids.length; }}
                         onChange={(e) => pickIds(ids, e.target.checked)} /></td>
                       <td className="mgr-name">
-                        <button className="mgr-bk-fold" aria-expanded={on} onClick={() => setOpen(flip(g.key))}>
+                        <button className="mgr-bk-fold" aria-expanded={on} onClick={() => (lone ? setShut : setOpen)(flip(g.key))}>
                           <span className="mgr-bk-caret">{on ? "▾" : "▸"}</span>{name}</button>
                         {g.gone && <span className="mgr-tag">{t("bk.gone")}</span>}
                         <span className="mgr-dim mgr-bk-n">{g.items.length === 1 ? t("bk.count1") : t("bk.count").replace("{n}", g.items.length)}</span>
