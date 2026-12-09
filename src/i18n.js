@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.384.3";
+export const STUDIO_VERSION = "2.385.0";
 
 export const I18N = {
   en: {
@@ -444,6 +444,19 @@ export const I18N = {
     "set.whNone": "No webhooks yet.", "set.whUrl": "URL", "set.whSecret": "Secret", "set.whKinds": "Kinds", "set.whAdd": "+ Add webhook",
     "set.whTest": "Send a test", "set.whTesting": "Sending…", "set.whSent": "delivered", "set.whFailed": "failed", "set.whBad": "A webhook needs a name and an http(s) URL.",
     "set.whSaved": "Saved.", "set.whUnavailable": "The webhooks could not be read.",
+    "set.mailTitle": "E-mail", "set.mailNote": "Alerts raised and cleared are mailed to the recipients through your SMTP server, and so are the system notifications (boot, shutdown, power) while packetx_trap_dispatcher is on. Alerts that come together go in one mail, and two mails are at least a minute apart.",
+    "set.mailEnable": "Send alert e-mails", "set.mailServer": "SMTP server", "set.mailSecurity": "Encryption",
+    "set.mailSec.starttls": "STARTTLS (587)", "set.mailSec.ssl": "SSL/TLS (465)", "set.mailSec.none": "None (25)",
+    "set.mailUser": "User name", "set.mailPass": "Password", "set.mailPassNone": "not needed", "set.mailFrom": "Sender",
+    "set.mailTo": "Recipients", "set.mailToHint": "type an address and press Enter",
+    "set.mailCleared": "Also when an alert clears", "set.mailVerify": "Check the server's certificate", "set.mailLang": "Mail language", "set.mailLangZh": "中文", "set.mailLangEn": "English",
+    "set.mailPlainAuth": "With no encryption the user name and password cross the network in the clear.",
+    "set.mailNoVerify": "The certificate is not checked: the mail is encrypted, but the server is not proven to be yours.",
+    "set.mailBad": "Fill in the server, the sender and at least one recipient with valid values.",
+    "set.mailTest": "Send a test e-mail", "set.mailTesting": "Sending…", "set.mailTestNote": "uses the settings shown here, applied or not",
+    "set.mailSent": "Sent — check the recipients' inbox.", "set.mailRefused": "refused", "set.mailFailed": "Failed: ",
+    "set.mailSaved": "Saved.", "set.mailUnavailable": "The e-mail settings could not be read.",
+    "set.mailUnsupported": "This device's web service cannot send e-mail yet (it needs pywww 1.50.49 / 1.48.56 or later).",
     // modules: a feature as a few fields (device-side templates, pywww modules.py)
     "set.modules": "Modules",
     "mod.title": "Modules",
@@ -1799,6 +1812,19 @@ export const I18N = {
     "set.whNone": "尚未設定 webhook。", "set.whUrl": "網址", "set.whSecret": "密鑰", "set.whKinds": "種類", "set.whAdd": "+ 新增 webhook",
     "set.whTest": "送出測試", "set.whTesting": "送出中…", "set.whSent": "已送達", "set.whFailed": "失敗", "set.whBad": "每個 webhook 需要名稱與 http(s) 網址。",
     "set.whSaved": "已儲存。", "set.whUnavailable": "無法讀取 webhook 清單。",
+    "set.mailTitle": "Email 通知", "set.mailNote": "告警觸發與解除時,透過你的 SMTP 伺服器寄信給收件人;packetx_trap_dispatcher 開啟時,系統通知(開機、關機、電源)也會寄出。同時發生的告警合併成一封,兩封信至少間隔一分鐘。",
+    "set.mailEnable": "寄送告警郵件", "set.mailServer": "SMTP 伺服器", "set.mailSecurity": "加密方式",
+    "set.mailSec.starttls": "STARTTLS(587)", "set.mailSec.ssl": "SSL/TLS(465)", "set.mailSec.none": "不加密(25)",
+    "set.mailUser": "帳號", "set.mailPass": "密碼", "set.mailPassNone": "不需要可留空", "set.mailFrom": "寄件人",
+    "set.mailTo": "收件人", "set.mailToHint": "輸入位址後按 Enter",
+    "set.mailCleared": "告警解除時也寄信", "set.mailVerify": "檢查伺服器憑證", "set.mailLang": "郵件語言", "set.mailLangZh": "中文", "set.mailLangEn": "English",
+    "set.mailPlainAuth": "不加密時,帳號密碼會以明文在網路上傳送。",
+    "set.mailNoVerify": "未檢查憑證:郵件仍會加密,但無法確認連到的是你的伺服器。",
+    "set.mailBad": "請正確填寫伺服器、寄件人與至少一位收件人。",
+    "set.mailTest": "寄送測試信", "set.mailTesting": "寄送中…", "set.mailTestNote": "使用畫面上的設定,不必先套用",
+    "set.mailSent": "已寄出,請到收件匣確認。", "set.mailRefused": "被拒收", "set.mailFailed": "失敗:",
+    "set.mailSaved": "已儲存。", "set.mailUnavailable": "無法讀取郵件設定。",
+    "set.mailUnsupported": "此設備的網頁服務尚不支援寄信(需要 pywww 1.50.49 / 1.48.56 以上)。",
     // modules
     "set.modules": "模組",
     "mod.title": "模組",

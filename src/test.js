@@ -2105,7 +2105,9 @@ check("no Chinese entry is left in English", (() => {
     "DPDK hugepages",
     // 3GPP column names, written the same way in both languages
     "MME/AMF UE ID", "RAN UE ID", "PLMN ID", "CELL ID", "SPID",
-    "UL GTP TEID", "UL GTP IPv4", "DL GTP TEID", "DL GTP IPv4", "UE IPv4"]);
+    "UL GTP TEID", "UL GTP IPv4", "DL GTP TEID", "DL GTP IPv4", "UE IPv4",
+    // a language named in itself (the alert e-mail's language)
+    "English"]);
   const same = Object.keys(I18N.en).filter((k) =>
     I18N["zh-TW"][k] === I18N.en[k] && !shared.has(I18N.en[k]) && /[A-Za-z]{4,}/.test(I18N.en[k]));
   if (same.length) console.log("    untranslated:", same.join(", "));

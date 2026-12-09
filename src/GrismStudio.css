@@ -2820,3 +2820,13 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
 .stg-form{margin-top:12px;}
 .stg-form .stg-opts{margin-top:10px;}
 .stg-form .set-actions{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+
+/* Settings > Alerts > E-mail (2.385.0) */
+.mail-to{margin:10px 0 6px; max-width:780px;}
+.mail-to-label{font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--txt-dim); margin-bottom:4px;}
+.mail-to-label .dim{letter-spacing:0; margin-left:6px;}
+.mail-to.invalid .taglist, .ml input.invalid{border-color:var(--notmatch); background:rgba(251,113,133,.06);}
+.mail-opts{margin:6px 0 4px;}
+.mail-opts select{margin-left:8px; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:3px 6px; font-size:13px;}
+.set-grid .ml.mail-port{flex:0 1 110px;}
+.mail-test-note{color:var(--txt-dim); font-size:12px; align-self:center;}

@@ -3,7 +3,7 @@ import "./GrismStudio.css";
 import { STUDIO_VERSION, makeT } from "./i18n.js";
 import { apiUrl, API_BASE, MANAGER, managerFetch } from "./api-base.js";
 import { PacketxLogo } from "./PacketxLogo.jsx";
-import ModulesTab from "./ModulesTab.jsx";
+import ModulesTab, { TagList } from "./ModulesTab.jsx";
 import { ChainRules } from "./AclModule.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
@@ -22,6 +22,7 @@ import {
   mkSyslogTarget, parseHeartbeat, parseLogging, summarizeSettings,
   ALERT_RULE_META, trapDispatcherEnabled, describeCron, fmtDuration, liveFilterStates, chainFilterRefs, simulateChain, chainLeaves, portReadings, liveFindings, alertRulesPayload, alertRulesProblems, alertUnacked, alertValueText, parseAlertRules, parseAlerts,
   MAX_TRAP_TARGETS, mkTrapTarget, parseTrapTargets, trapTargetsPayload, trapTargetsProblems,
+  MAX_MAIL_RECIPIENTS, MAIL_KEEP, MAIL_SECURITY, parseAlertEmail, alertEmailProblems, alertEmailPayload, alertEmailSecurity,
   parseHeartbeatStatus, parseServiceExtras,
   parseServices, parseTimezones, tokenizeXml,
   mergePortStats, parseInterfacePorts, cloneForDup, collectRefs, describeDoc, docRules, filterProblems,
@@ -3277,6 +3278,42 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       const r = await res.json(); setWhTest({ name, ok: r.ok, error: r.error });
     } catch (e) { setWhTest({ name, ok: false, error: String(e.message || e) }); }
   };
+  /* E-mail for the alerts: one SMTP server, its own apply and test, like the
+     webhooks. A pywww before 1.50.49 / 1.48.56 has no such call (404). */
+  const [mail, setMail] = React.useState(null);
+  const [mailBase, setMailBase] = React.useState(null);
+  const [mailState, setMailState] = React.useState({ state: "idle", msg: "" });
+  const [mailTest, setMailTest] = React.useState(null);
+  const loadAlertEmail = React.useCallback(async () => {
+    try {
+      const res = await fetch("/grism/task/get_alert_email", { credentials: "include" });
+      if (res.status === 404) { setMail({ unsupported: true }); return; }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const m = parseAlertEmail(await res.json(), lang);
+      setMail(m); setMailBase(m);
+    } catch (e) { warnFetch("alert e-mail", e); setMail({ unavailable: true }); }
+  }, [lang]);
+  const saveAlertEmail = async () => {
+    setMailState({ state: "sending", msg: "" });
+    try {
+      const res = await fetch("/grism/task/set_alert_email", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(alertEmailPayload(mail)) });
+      if (!res.ok) throw new Error((await res.text()).trim().slice(0, 300) || "HTTP " + res.status);
+      const m = parseAlertEmail(await res.json(), lang);
+      setMail(m); setMailBase(m); setMailState({ state: "ok", msg: "" });
+      setTimeout(() => setMailState({ state: "idle", msg: "" }), 2500);
+    } catch (e) { setMailState({ state: "error", msg: deviceMsg(String(e.message || e), lang) }); }
+  };
+  const testAlertEmail = async () => {
+    setMailTest({ busy: true });
+    try {
+      const res = await fetch("/grism/task/test_alert_email", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(alertEmailPayload(mail)) });
+      if (!res.ok) throw new Error((await res.text()).trim().slice(0, 300) || "HTTP " + res.status);
+      const r = await res.json();
+      setMailTest({ ok: r.ok, error: r.error ? deviceMsg(r.error, lang) : "", refused: r.refused ?? [] });
+    } catch (e) { setMailTest({ ok: false, error: deviceMsg(String(e.message || e), lang) }); }
+  };
   const [communityBase, setCommunityBase] = React.useState("");
   const [extras, setExtras] = React.useState(null);      // xmlrpc / backup service settings
   const [snmpCopied, setSnmpCopied] = React.useState(null);
@@ -3755,6 +3792,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   React.useEffect(() => { if (loggedIn && isAdmin && section === "auth" && ll === null) loadLocalLogin(); }, [loggedIn, isAdmin, section, ll, loadLocalLogin]);
   React.useEffect(() => { if (loggedIn && isAdmin && section === "auth" && tokens === null) loadTokens(); }, [loggedIn, isAdmin, section, tokens, loadTokens]);
   React.useEffect(() => { if (loggedIn && section === "alerts" && wh === null) loadWebhooks(); }, [loggedIn, section, wh, loadWebhooks]);
+  React.useEffect(() => { if (loggedIn && section === "alerts" && mail === null) loadAlertEmail(); }, [loggedIn, section, mail, loadAlertEmail]);
 
   const loadHeartbeat = React.useCallback(async () => {
     try {
@@ -4585,7 +4623,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               else if (section === "services") { setSvc(null); loadServices(); }
               else if (section === "logging") { setLg(null); loadLogging(); }
               else if (section === "auth") { setViews(null); loadViews(); setLl(null); }
-              else if (section === "alerts") { setAlRules(null); loadAlertRules(); }
+              else if (section === "alerts") { setAlRules(null); loadAlertRules(); setMail(null); setMailTest(null); }
               else { setEditingRaw(false); load(); }
             }}>
             {state === "loading" ? tr("set.loading") : tr("set.load")}</button>
@@ -6302,6 +6340,78 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                   </ul>
                 )}
               </section>
+              {/* E-mail: the alerts mailed through an SMTP server, batched by the
+                  device (alertmail.py). Its own apply and its own test, which
+                  takes the settings shown, applied or not. */}
+              {mail && (
+                <section className="sys-card" id="sec-mail">
+                  <h3 className="sys-card-title">{tr("set.mailTitle")}</h3>
+                  {mail.unsupported ? <p className="set-hint">{tr("set.mailUnsupported")}</p>
+                    : mail.unavailable ? <p className="set-hint err">{tr("set.mailUnavailable")}</p> : (() => {
+                    const mp = alertEmailProblems(mail), tp = alertEmailProblems(mail, true);
+                    const mDirty = JSON.stringify(mail) !== JSON.stringify(mailBase);
+                    const set = (p) => { setMail((m) => ({ ...m, ...p })); setMailTest(null); };
+                    const bad = (f) => (mp.includes(f) ? "invalid" : "");
+                    return <>
+                      <p className="set-hint">{tr("set.mailNote")}</p>
+                      <label className="set-check"><input type="checkbox" checked={mail.enable} onChange={(e) => set({ enable: e.target.checked })} />
+                        {tr("set.mailEnable")}</label>
+                      <div className="set-grid">
+                        <label className="ml wide"><span>{tr("set.mailServer")}</span>
+                          <input value={mail.server} placeholder="smtp.example.com" className={bad("server")} onChange={(e) => set({ server: e.target.value })} /></label>
+                        <label className="ml"><span>{tr("set.mailSecurity")}</span>
+                          <select value={mail.security} onChange={(e) => { setMail((m) => alertEmailSecurity(m, e.target.value)); setMailTest(null); }}>
+                            {MAIL_SECURITY.map((k) => <option key={k} value={k}>{tr("set.mailSec." + k)}</option>)}</select></label>
+                        <label className="ml mail-port"><span>{tr("set.bkPort")}</span>
+                          <input type="number" min="1" max="65535" value={mail.port} className={bad("port")} onChange={(e) => set({ port: e.target.value })} /></label>
+                      </div>
+                      <div className="set-grid">
+                        <label className="ml"><span>{tr("set.mailUser")}</span>
+                          <input value={mail.username} autoComplete="off" placeholder={tr("set.mailPassNone")} className={bad("username")}
+                            onChange={(e) => set({ username: e.target.value })} /></label>
+                        {/* a kept password shows as ********; focusing selects it, so typing replaces it */}
+                        <label className="ml"><span>{tr("set.mailPass")}</span>
+                          <input type="password" value={mail.password} autoComplete="new-password" placeholder={tr("set.mailPassNone")} className={bad("password")}
+                            onFocus={(e) => e.target.select()} onChange={(e) => set({ password: e.target.value })} /></label>
+                        <label className="ml"><span>{tr("set.mailFrom")}</span>
+                          <input value={mail.from} placeholder="grism@example.com" className={bad("from")} onChange={(e) => set({ from: e.target.value })} /></label>
+                      </div>
+                      {/* not a <label>: a click on one would press the first tag's remove button */}
+                      <div className={"mail-to" + (mp.includes("to") ? " invalid" : "")}>
+                        <div className="mail-to-label">{tr("set.mailTo")} <span className="dim">{mail.to.length}/{MAX_MAIL_RECIPIENTS}</span></div>
+                        <TagList value={mail.to} onChange={(v) => set({ to: v })} placeholder={tr("set.mailToHint")} tr={tr} />
+                      </div>
+                      <div className="set-checks mail-opts">
+                        <label className="set-check"><input type="checkbox" checked={mail.cleared} onChange={(e) => set({ cleared: e.target.checked })} />
+                          {tr("set.mailCleared")}</label>
+                        <label className="set-check"><input type="checkbox" checked={mail.verify} disabled={mail.security === "none"}
+                          onChange={(e) => set({ verify: e.target.checked })} />{tr("set.mailVerify")}</label>
+                        <label className="set-check">{tr("set.mailLang")}
+                          <select value={mail.lang} onChange={(e) => set({ lang: e.target.value })}>
+                            <option value="zh">{tr("set.mailLangZh")}</option><option value="en">{tr("set.mailLangEn")}</option></select></label>
+                      </div>
+                      {mail.security === "none" && mail.username && <p className="set-hint warn">{tr("set.mailPlainAuth")}</p>}
+                      {mail.security !== "none" && !mail.verify && <p className="set-hint">{tr("set.mailNoVerify")}</p>}
+                      {mp.length > 0 && <p className="set-hint warn">{tr("set.mailBad")}</p>}
+                      <div className="add-row">
+                        <button className="copy-btn" disabled={mailTest?.busy || tp.length > 0} onClick={testAlertEmail}>
+                          {mailTest?.busy ? tr("set.mailTesting") : tr("set.mailTest")}</button>
+                        <span className="mail-test-note">{tr("set.mailTestNote")}</span>
+                      </div>
+                      {mailTest && !mailTest.busy && (mailTest.ok
+                        ? <p className="set-hint ok">{tr("set.mailSent")}{mailTest.refused?.length > 0 &&
+                            <span className="warn"> {tr("set.mailRefused")}: {mailTest.refused.join("; ")}</span>}</p>
+                        : <p className="set-hint err">{tr("set.mailFailed")}{mailTest.error}</p>)}
+                      {mailState.state === "error" && <p className="set-hint err">{mailState.msg}</p>}
+                      {mailState.state === "ok" && <p className="set-hint ok">{tr("set.mailSaved")}</p>}
+                      <div className="set-actions">
+                        <button className="copy-btn" disabled={!mDirty} onClick={() => { setMail(mailBase); setMailTest(null); }}>{tr("set.revert")}</button>
+                        <button className="sys-refresh" disabled={!mDirty || mp.length > 0 || mailState.state === "sending"} onClick={saveAlertEmail}>{tr("set.apply")}</button>
+                      </div>
+                    </>;
+                  })()}
+                </section>
+              )}
               {/* Webhooks: the device's events pushed as JSON. Its own list and
                   its own apply (events.py keeps it beside www.json). */}
               {wh && (

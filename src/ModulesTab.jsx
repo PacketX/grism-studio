@@ -74,7 +74,7 @@ const isBlank = (v) => (Array.isArray(v) ? v.length === 0 : !String(v ?? "").tri
 /* Several values as tags: type one and press Enter (a comma, a space or
    leaving the field also adds it), x or Backspace removes; `suggestions`
    (values the device has seen) come as a datalist under the input. */
-function TagList({ value, onChange, placeholder, disabled, item, suggestions, listId, tr }) {
+export function TagList({ value, onChange, placeholder, disabled, item, suggestions, listId, tr }) {
   const [draft, setDraft] = useState("");
   const vals = asList(value);
   const add = (text) => {

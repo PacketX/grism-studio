@@ -1122,6 +1122,28 @@ const DEV_WHERE_ZH = [
 ];
 const DEV_MSG_ZH = [
   // validate (agent.py)
+  // alert e-mail (alertmail.py, pywww 1.50.49 / 1.48.56)
+  [/^server: a host name or address$/, "SMTP 伺服器:請填主機名稱或位址"],
+  [/^server: needed to send$/, "要寄信需要 SMTP 伺服器"],
+  [/^from: an e-mail address$/, "寄件人:請填 e-mail 位址"],
+  [/^from: needed to send$/, "要寄信需要寄件人"],
+  [/^to: at least one address$/, "至少需要一位收件人"],
+  [/^to: at most (\d+) addresses$/, "收件人最多 $1 位"],
+  [/^to: (.+) is not an e-mail address$/, "收件人 $1 不是 e-mail 位址"],
+  [/^port: 1 to 65535$/, "埠號:1 到 65535"],
+  [/^username: up to 128 characters on one line$/, "帳號:一行,最多 128 字元"],
+  [/^password: up to 128 characters on one line$/, "密碼:一行,最多 128 字元"],
+  [/^the server refused the user name or password \((.+)\)$/, "伺服器拒絕了帳號或密碼($1)"],
+  [/^the server does not offer STARTTLS: choose SSL\/TLS or no encryption$/, "伺服器不支援 STARTTLS:請改選 SSL/TLS 或不加密"],
+  [/^every recipient was refused: (.+)$/, "所有收件人都被拒收:$1"],
+  [/^the sender (\S+) was refused \((.+)\)$/, "寄件人 $1 被拒絕($2)"],
+  [/^the server's certificate is not trusted \((.+)\): switch certificate checking off for a server with a CA of its own$/, "伺服器憑證不受信任($1):伺服器若使用自己的 CA,請關閉憑證檢查"],
+  [/^TLS failed \((.+)\): check the port and the encryption setting$/, "TLS 失敗($1):請檢查埠號與加密方式"],
+  [/^the name (\S+) does not resolve$/, "無法解析主機名稱 $1"],
+  [/^(\S+) did not answer within (\d+) s$/, "$1 在 $2 秒內沒有回應"],
+  [/^(\S+) refused the connection$/, "$1 拒絕連線"],
+  [/^(\S+) closed the connection \((.*)\): check the port and the encryption setting$/, "$1 中斷了連線($2):請檢查埠號與加密方式"],
+  [/^the server answered (.+)$/, "伺服器回應 $1"],
   [/^refers to a filter that is not defined: (.+)$/, "引用了不存在的篩選器:$1"],
   // a module in one of the configuration files (2.368.0 / pywww 1.50.41, 1.48.46)
   [/^filter (\d+) is also defined in (run\d*\.xml)$/, "篩選器 $1 也定義在 $2"],
@@ -4100,6 +4122,7 @@ const CONFIG_PATHS = [
   /^\/grism\/task\/submit_config/, /^\/grism\/set_/,
   /^\/grism\/get_snmp_v3_users/,                                  // the v3 user list (no passwords, still config's)
   /^\/grism\/task\/(get_webhooks|set_webhooks|test_webhook)/,
+  /^\/grism\/task\/(get_alert_email|set_alert_email|test_alert_email)/,   // the SMTP account
   /^\/grism\/task\/set_(alert_rules|service_state|im_speed|t12s_speed|debug_core)/,
   /^\/grism\/task\/(reboot|clear_log|restart_grism|test_alert_trap|get_core_file|del_core_file)/,
   /^\/grism\/task\/(set|submit)_(switch_interface|cpss_)/,       // the Q16's switch
@@ -9260,6 +9283,56 @@ export function trapTargetsProblems(targets) {
 export const trapTargetsPayload = (targets) => (targets ?? []).map((t) => ({
   enable: !!t.enable, host: String(t.host ?? "").trim(), port: Number(t.port), community: String(t.community ?? ""),
 }));
+
+/* E-mail for the alerts (pywww alertmail.py): one SMTP server and up to eight
+   recipients. The password is never read back: a kept one shows as ********,
+   which the device takes as "keep it"; an emptied field clears it. */
+export const MAX_MAIL_RECIPIENTS = 8;
+export const MAIL_KEEP = "********";
+export const MAIL_SECURITY = ["starttls", "ssl", "none"];
+export const MAIL_PORTS = { starttls: 587, ssl: 465, none: 25 };
+const MAIL_ADDR = /^[^\s@<>,;:"()[\]\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+/* uiLang: what a device that has never saved its mail settings writes in */
+export function parseAlertEmail(p, uiLang = "en") {
+  const fresh = !p?.enable && !s_(p?.server);
+  const ui = String(uiLang ?? "").startsWith("zh") ? "zh" : "en";
+  return {
+    enable: p?.enable === true, server: s_(p?.server), port: n_(p?.port, 587),
+    security: MAIL_SECURITY.includes(p?.security) ? p.security : "starttls", verify: p?.verify !== false,
+    username: s_(p?.username), password: p?.password_set ? MAIL_KEEP : "",
+    from: s_(p?.from), to: Array.isArray(p?.to) ? p.to.map(String) : [],
+    cleared: p?.cleared !== false, lang: fresh ? ui : (p?.lang === "zh" ? "zh" : "en"),
+  };
+}
+/* The fields that would be refused: only an enabled set must be complete, a
+   test needs the same (test = true) */
+export function alertEmailProblems(m, test = false) {
+  if (!m) return [];
+  const out = [];
+  const need = m.enable || test;
+  const server = String(m.server ?? "").trim();
+  if (server ? !/^[A-Za-z0-9.:_-]{1,253}$/.test(server) : need) out.push("server");
+  const port = Number(m.port);
+  if (String(m.port ?? "").trim() === "" || !Number.isInteger(port) || port < 1 || port > 65535) out.push("port");
+  const from = String(m.from ?? "").trim();
+  if (from ? !MAIL_ADDR.test(from) : need) out.push("from");
+  const to = m.to ?? [];
+  if ((need && to.length === 0) || to.length > MAX_MAIL_RECIPIENTS || to.some((a) => !MAIL_ADDR.test(a))) out.push("to");
+  for (const k of ["username", "password"]) if (String(m[k] ?? "").length > 128 || /[\r\n]/.test(String(m[k] ?? ""))) out.push(k);
+  return out;
+}
+export const alertEmailPayload = (m) => ({
+  enable: !!m.enable, server: String(m.server ?? "").trim(), port: Number(m.port), security: m.security,
+  verify: !!m.verify, username: String(m.username ?? "").trim(), password: String(m.password ?? ""),
+  from: String(m.from ?? "").trim(), to: (m.to ?? []).map((a) => String(a).trim()).filter(Boolean),
+  cleared: !!m.cleared, lang: m.lang === "zh" ? "zh" : "en",
+});
+/* A new encryption choice takes its usual port along -- unless the port was
+   set to something of its own. */
+export function alertEmailSecurity(m, security) {
+  const usual = Object.values(MAIL_PORTS).includes(Number(m.port));
+  return { ...m, security, port: usual ? MAIL_PORTS[security] : m.port };
+}
 
 export const alertRulesPayload = (rules) => ({
   rules: (rules ?? []).map((r) => {
