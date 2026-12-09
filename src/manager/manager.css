@@ -300,3 +300,16 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-natifs{display:flex; flex-direction:column; gap:2px; margin:6px 0 8px;}
 .mgr-natifs .mgr-check{margin:2px 0;}
 .mgr-natifs .mgr-check .mgr-dim{margin-left:4px;}
+
+/* the backup list by whose backups they are (manager 0.21.0): a group row a node, folded; ticks for deleting several */
+.mgr-bk-table .mgr-bk-tick{width:28px; text-align:center;}
+.mgr-bk-group td{background:var(--panel); border-top:1px solid var(--line);}
+.mgr-bk-group.open td{font-weight:600;}
+.mgr-bk-fold{background:none; border:0; padding:0; color:var(--txt); font:inherit; cursor:pointer;}
+.mgr-bk-fold:hover{color:var(--accent);}
+.mgr-bk-caret{display:inline-block; width:14px; color:var(--txt-dim);}
+.mgr-bk-n{margin-left:8px; font-weight:400; font-size:12px;}
+.mgr-bk-item td{font-weight:400;}
+.mgr-bk-picked{display:flex; align-items:center; gap:8px; margin:6px 0 10px; padding:8px 12px; border:1px solid var(--line);
+  border-radius:6px; background:rgba(var(--accent-rgb), .06);}
+.mgr-bk-bulk{margin:0 0 8px 18px; padding:0;}

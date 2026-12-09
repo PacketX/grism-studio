@@ -24,6 +24,47 @@ export function isProblem(n) {
    call tells less than the status does. The manager refuses the page too. */
 export const canOpenStudio = (n) => nodeStatus(n) === "online";
 
+/* The backup list by whose backups they are (manager 0.21.0; the user, 2026-12-09: 備份清單如果所有節點都顯示
+   可能會很多): the manager itself first, then the managed nodes by name, then nodes no longer managed whose
+   backups are still kept. Each group: { key, node_id, name, host, gone, node, items (newest first), bytes,
+   latest }. Only groups that hold a backup. */
+export function backupGroups(rows, nodes) {
+  const byId = new Map((nodes || []).map((n) => [n.id, n]));
+  const groups = new Map();
+  for (const b of rows || []) {
+    const host = b.node_id === 0;
+    const n = host ? null : byId.get(b.node_id);
+    const key = host ? "host" : n ? "n" + b.node_id : "gone:" + b.node_id + ":" + b.node_name;
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, node_id: b.node_id, name: n ? n.name : b.node_name, host, gone: !host && !n, node: n || null, items: [], bytes: 0 };
+      groups.set(key, g);
+    }
+    g.items.push(b);
+    g.bytes += Number(b.size) || 0;
+  }
+  const list = [...groups.values()];
+  for (const g of list) {
+    g.items.sort((a, b) => (b.ts - a.ts) || (b.id - a.id));
+    g.latest = g.items[0];
+  }
+  return list.sort((a, b) => (Number(b.host) - Number(a.host)) || (Number(a.gone) - Number(b.gone))
+    || String(a.name).localeCompare(String(b.name)));
+}
+
+/* Every backup of the groups but each group's newest: what "keep the newest of each" ticks. */
+export const olderBackupIds = (groups) => (groups || []).flatMap((g) => g.items.slice(1).map((b) => b.id));
+
+/* Why a node's backup cannot be put back on its node now (an i18n key), or "": it goes back to the node it
+   came from only, of the same model, while that node answers. The manager's own backups are another thing. */
+export function restoreProblem(b, node) {
+  if (!b || b.node_id === 0) return "";
+  if (!node) return "bk.rsGone";
+  if (b.model && node.model && b.model !== node.model) return "bk.rsModel";
+  if (nodeStatus(node) !== "online") return "bk.rsOffline";
+  return "";
+}
+
 /* Which Studio a node is opened with through the manager (manager 0.20.0): its
    own build when PacketX signed it, else the manager's copy, and why --
    `n.studio` from the node's view. { version, own, why } with `why` an i18n

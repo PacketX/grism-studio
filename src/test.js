@@ -6047,6 +6047,26 @@ group("manager: node list");
   check("problems: not online, or an alert", MG.isProblem(list[1]) && MG.isProblem(list[2]) && MG.isProblem(list[3]) && !MG.isProblem(list[0]));
   // the Studio opens through the manager for an online node only; an alert is not a reason, an unchecked node is
   check("open Studio: online nodes only", MG.canOpenStudio(list[0]) && !MG.canOpenStudio(list[1]) && MG.canOpenStudio(list[2]) && !MG.canOpenStudio(list[3]));
+  // manager 0.21.0: the backup list by node, the ticks' "keep the newest", and when a node's backup can go back
+  {
+    const nodes = [{ id: 1, name: "Q16", model: "Q16", state: { status: "online" } }, { id: 2, name: "HL1", model: "HL1", state: { status: "offline" } }];
+    const rows = [
+      { id: 10, node_id: 1, node_name: "Q16", ts: 100, size: 10, model: "Q16" }, { id: 11, node_id: 1, node_name: "Q16", ts: 300, size: 20, model: "Q16" },
+      { id: 12, node_id: 0, node_name: "manager", ts: 200, size: 1000 }, { id: 13, node_id: 2, node_name: "HL1", ts: 50, size: 5, model: "HL1" },
+      { id: 14, node_id: 9, node_name: "OldBox", ts: 400, size: 7 }, { id: 15, node_id: 1, node_name: "Q16", ts: 200, size: 30, model: "Q16" }];
+    const g = MG.backupGroups(rows, nodes);
+    check("backupGroups: manager first, managed nodes by name, removed nodes last", g.map((x) => x.key).join(",") === "host,n2,n1,gone:9:OldBox", g.map((x) => x.key).join(","));
+    const q = g.find((x) => x.key === "n1");
+    check("backupGroups: a group's backups newest first, its size summed", q.items.map((b) => b.id).join(",") === "11,15,10" && q.bytes === 60 && q.latest.id === 11 && !q.gone && q.name === "Q16");
+    check("backupGroups: a node no longer managed keeps its backups, named as they were", g[3].gone && g[3].name === "OldBox" && MG.backupGroups([], nodes).length === 0);
+    check("olderBackupIds: all but each group's newest", MG.olderBackupIds(g).sort().join(",") === "10,15");
+    check("restoreProblem: online and the same model", MG.restoreProblem(rows[1], nodes[0]) === "");
+    check("restoreProblem: offline, another model, a node gone", MG.restoreProblem(rows[3], nodes[1]) === "bk.rsOffline"
+      && MG.restoreProblem({ ...rows[1], model: "T12S" }, nodes[0]) === "bk.rsModel" && MG.restoreProblem(rows[4], undefined) === "bk.rsGone"
+      && MG.restoreProblem(rows[2], null) === "");
+    const keys = ["bk.rsOffline", "bk.rsModel", "bk.rsGone", "bk.rnTitle", "bk.rnBody", "bk.rnType", "bk.bulkTitle", "bk.picked", "bk.pickOlder", "job.restore", "stage.restore"];
+    check("backup list strings in both languages", keys.every((k) => MI18N.en[k] && MI18N["zh-TW"]?.[k] || MI18N.zh?.[k]), keys.filter((k) => !MI18N.en[k]).join(","));
+  }
   // manager 0.20.0: the node's own signed Studio, else the manager's copy and why
   {
     const own = MG.studioOf({ studio: { source: "node", version: "2.382.0", reason: "" } });

@@ -764,7 +764,7 @@ function EventsView({ t, call }) {
 }
 
 /* ------------------------------------------------------------------ batch jobs */
-const STAGES = ["check", "upload", "apply", "restart", "backup", "download"];
+const STAGES = ["check", "upload", "apply", "restore", "restart", "backup", "download"];
 
 /* One job's items as they go: polled every two seconds while it runs. */
 /* `inline`: drawn inside a history row that was opened (no card, no title, no close button -- the row's own
@@ -1199,11 +1199,18 @@ function BackupsView({ t, call }) {
   const [hostBusy, setHostBusy] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  // the list by whose backups they are, folded (manager 0.21.0; the user, 2026-12-09: 備份清單如果所有節點都顯示
+  // 可能會很多 ... 新增大量勾選刪除功能 ... 加節點還原功能)
+  const [open, setOpen] = useState(() => new Set());        // the groups unfolded
+  const [whole, setWhole] = useState(() => new Set());      // groups showing every backup, not the newest ten
+  const [picked, setPicked] = useState(() => new Set());    // backup ids ticked
+  const [bulk, setBulk] = useState(false);
+  const [nres, setNres] = useState(null);                   // { b, node, typed }: a node's backup about to go back
   const offset = -new Date().getTimezoneOffset();
   const load = useCallback(async () => {
     try {
-      const [n, b, j, s] = await Promise.all([call("/api/v1/nodes"), call("/api/v1/backups"),
-        call("/api/v1/jobs?kind=backup&limit=10"), call("/api/v1/settings/backup-schedule")]);
+      const [n, b, j, s] = await Promise.all([call("/api/v1/nodes"), call("/api/v1/backups?limit=5000"),
+        call("/api/v1/jobs?kind=backup,restore&limit=10"), call("/api/v1/settings/backup-schedule")]);
       setNodes(n.nodes); setRows(b.backups); setUsage({ ...(b.usage || {}), disk: b.disk }); setJobs(j.jobs); setSched(s); setErr("");
       setForm((f) => f ?? { enabled: s.enabled, time: M.utcMinuteToLocal(s.utc_minute, offset), keep: s.keep, keep_host: s.keep_host ?? 7 });
       const run = j.jobs.find((x) => x.state === "running");
@@ -1239,7 +1246,29 @@ function BackupsView({ t, call }) {
       setSched(s); setMsg(t("common.saved")); await load();
     } catch (e) { setErr(e.message); }
   };
-  const shown = (rows || []).filter((b) => !only || String(b.node_id) === only);
+  const groups = M.backupGroups(rows, nodes).filter((g) => !only || String(g.node_id) === only);
+  const isOpen = (g) => open.has(g.key) || (!!only && groups.length === 1);
+  const flip = (key) => (cur) => { const x = new Set(cur); if (x.has(key)) x.delete(key); else x.add(key); return x; };
+  const pickedRows = (rows || []).filter((b) => picked.has(b.id));
+  const pickedBytes = pickedRows.reduce((a, b) => a + (Number(b.size) || 0), 0);
+  const pickIds = (ids, on) => setPicked((cur) => { const x = new Set(cur); for (const id of ids) { if (on) x.add(id); else x.delete(id); } return x; });
+  const SHOWN = 10;
+  const bulkDelete = async () => {
+    setErr("");
+    try { await call("/api/v1/backups/delete", { method: "POST", body: { ids: pickedRows.map((b) => b.id) } }); setPicked(new Set()); }
+    catch (e) { setErr(e.message); }
+    setBulk(false); load();
+  };
+  const nodeRestore = async () => {
+    const { b, node } = nres;
+    setNres(null); setErr(""); setMsg("");
+    try {
+      const r = await call(`/api/v1/backups/${b.id}/restore`, { method: "POST" });
+      if (r.job) { setJob(r.job.id); setMsg(t("bk.rnStarted").replace("{n}", node.name)); }
+      load();
+    } catch (e) { setErr(e.message); }
+  };
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const hostUpload = async (file) => {
     if (!file) return;
     setErr(""); setHostBusy("upload");
@@ -1309,6 +1338,9 @@ function BackupsView({ t, call }) {
         <div className="mgr-toolbar">
           <h3 className="sys-card-title">{t("bk.list")}</h3>
           <span className="mgr-spacer" />
+          {groups.length > 1 && <button className="copy-btn" onClick={() => setOpen(open.size >= groups.length ? new Set() : new Set(groups.map((g) => g.key)))}>
+            {open.size >= groups.length ? t("bk.foldAll") : t("bk.openAll")}</button>}
+          {groups.some((g) => g.items.length > 1) && <button className="copy-btn" onClick={() => pickIds(M.olderBackupIds(groups), true)}>{t("bk.pickOlder")}</button>}
           <select value={only} onChange={(e) => setOnly(e.target.value)}>
             <option value="">{t("bk.allNodes")}</option>
             <option value="0">{t("bk.hostName")}</option>
@@ -1321,25 +1353,73 @@ function BackupsView({ t, call }) {
             {usage.disk ? " " + t("bk.usageDisk").replace("{free}", fmtBytes(usage.disk.free)).replace("{total}", fmtBytes(usage.disk.total)) : ""}
           </p>
         )}
-        {rows && shown.length === 0 && <p className="mgr-dim">{t("bk.none")}</p>}
-        {shown.length > 0 && (
-          <table className="acct-table mgr-table">
-            <thead><tr><th>{t("ev.node")}</th><th>{t("ev.time")}</th><th>{t("fw.size")}</th><th>{t("col.firmware")}</th><th>{t("bk.by")}</th><th /></tr></thead>
+        {pickedRows.length > 0 && (
+          <div className="mgr-bk-picked">
+            <span>{t("bk.picked").replace("{n}", pickedRows.length).replace("{size}", fmtBytes(pickedBytes))}</span>
+            <span className="mgr-spacer" />
+            <button className="copy-btn" onClick={() => setPicked(new Set())}>{t("bk.unpick")}</button>
+            <button className="del" onClick={() => setBulk(true)}>{t("bk.deletePicked")}</button>
+          </div>
+        )}
+        {rows && groups.length === 0 && <p className="mgr-dim">{t("bk.none")}</p>}
+        {groups.length > 0 && (
+          <table className="acct-table mgr-table mgr-bk-table">
+            <thead><tr><th className="mgr-bk-tick" /><th>{t("ev.node")}</th><th>{t("ev.time")}</th><th>{t("fw.size")}</th><th>{t("col.firmware")}</th><th>{t("bk.by")}</th><th /></tr></thead>
             <tbody>
-              {shown.map((b) => (
-                <tr key={b.id}>
-                  <td className="mgr-name">{nodeName(b)}</td>
-                  <td className="mono mgr-nowrap">{M.fmtTime(b.ts)}</td>
-                  <td className="mono">{fmtBytes(b.size)}</td>
-                  <td className="mono">{b.firmware}{b.note && <div className="mgr-dim mgr-bk-note">{b.note}</div>}</td>
-                  <td>{b.origin === "schedule" ? t("bk.bySchedule") : b.origin === "found on disk" ? t("bk.foundOnDisk") : b.origin}</td>
-                  <td className="mgr-act">
-                    <a className="copy-btn" href={`/api/v1/backups/${b.id}/download`}>{t("bk.download")}</a>
-                    {b.node_id === 0 && <button className="copy-btn" disabled={restarting} onClick={() => setRestore(b)}>{t("bk.restore")}</button>}
-                    <button className="del" onClick={() => setDel(b)}>{t("common.delete")}</button>
-                  </td>
-                </tr>
-              ))}
+              {groups.map((g) => {
+                const on = isOpen(g);
+                const ids = g.items.map((b) => b.id);
+                const nPicked = ids.filter((id) => picked.has(id)).length;
+                const list = whole.has(g.key) ? g.items : g.items.slice(0, SHOWN);
+                const name = g.host ? t("bk.hostName") : g.name;
+                return (
+                  <Fragment key={g.key}>
+                    <tr className={"mgr-bk-group" + (on ? " open" : "")}>
+                      <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("bk.pickGroup").replace("{n}", name)}
+                        checked={nPicked === ids.length} ref={(el) => { if (el) el.indeterminate = nPicked > 0 && nPicked < ids.length; }}
+                        onChange={(e) => pickIds(ids, e.target.checked)} /></td>
+                      <td className="mgr-name">
+                        <button className="mgr-bk-fold" aria-expanded={on} onClick={() => setOpen(flip(g.key))}>
+                          <span className="mgr-bk-caret">{on ? "▾" : "▸"}</span>{name}</button>
+                        {g.gone && <span className="mgr-tag">{t("bk.gone")}</span>}
+                        <span className="mgr-dim mgr-bk-n">{g.items.length === 1 ? t("bk.count1") : t("bk.count").replace("{n}", g.items.length)}</span>
+                      </td>
+                      <td className="mono mgr-nowrap mgr-dim">{t("bk.latest").replace("{d}", M.fmtTime(g.latest.ts))}</td>
+                      <td className="mono">{fmtBytes(g.bytes)}</td>
+                      <td className="mono mgr-dim">{g.latest.firmware}</td>
+                      <td />
+                      <td />
+                    </tr>
+                    {on && list.map((b) => {
+                      const node = g.host ? null : nodeById.get(b.node_id);
+                      const why = g.host ? "" : M.restoreProblem(b, node);
+                      return (
+                        <tr key={b.id} className="mgr-bk-item">
+                          <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("bk.pickOne")} checked={picked.has(b.id)}
+                            onChange={(e) => pickIds([b.id], e.target.checked)} /></td>
+                          <td />
+                          <td className="mono mgr-nowrap">{M.fmtTime(b.ts)}</td>
+                          <td className="mono">{fmtBytes(b.size)}</td>
+                          <td className="mono">{b.firmware}{b.note && <div className="mgr-dim mgr-bk-note">{b.note}</div>}</td>
+                          <td>{b.origin === "schedule" ? t("bk.bySchedule") : b.origin === "found on disk" ? t("bk.foundOnDisk") : b.origin}</td>
+                          <td className="mgr-act">
+                            <a className="copy-btn" href={`/api/v1/backups/${b.id}/download`}>{t("bk.download")}</a>
+                            {g.host ? <button className="copy-btn" disabled={restarting} onClick={() => setRestore(b)}>{t("bk.restore")}</button>
+                              : <button className="copy-btn" disabled={!!why || jobs.some((x) => x.state === "running")} title={why ? t(why) : ""}
+                                  onClick={() => setNres({ b, node, typed: "" })}>{t("bk.restore")}</button>}
+                            <button className="del" onClick={() => setDel(b)}>{t("common.delete")}</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {on && g.items.length > SHOWN && (
+                      <tr className="mgr-bk-item"><td /><td /><td colSpan={5}>
+                        <button className="copy-btn" onClick={() => setWhole(flip(g.key))}>
+                          {whole.has(g.key) ? t("bk.less") : t("bk.more").replace("{n}", g.items.length - SHOWN)}</button></td></tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -1358,6 +1438,38 @@ function BackupsView({ t, call }) {
               setDel(null); load();
             }}>{t("common.delete")}</button>
           </div>
+        </Modal>
+      )}
+      {bulk && (() => {
+        const per = M.backupGroups(pickedRows, nodes);
+        const all = M.backupGroups(rows, nodes);
+        const emptied = per.filter((g) => (all.find((a) => a.key === g.key)?.items.length || 0) === g.items.length);
+        return (
+          <Modal title={t("bk.bulkTitle").replace("{n}", pickedRows.length)} onClose={() => setBulk(false)} warn>
+            <ul className="mgr-bk-bulk">
+              {per.map((g) => <li key={g.key}>{t("bk.bulkOf").replace("{name}", g.host ? t("bk.hostName") : g.name).replace("{n}", g.items.length)}</li>)}
+            </ul>
+            {emptied.map((g) => <p key={g.key} className="set-hint err">{t("bk.bulkAll").replace("{n}", g.host ? t("bk.hostName") : g.name)}</p>)}
+            <div className="mgr-buttons">
+              <button className="copy-btn" onClick={() => setBulk(false)}>{t("common.cancel")}</button>
+              <button className="del" onClick={bulkDelete}>{t("bk.deletePicked")}</button>
+            </div>
+          </Modal>
+        );
+      })()}
+      {nres && (
+        <Modal title={t("bk.rnTitle").replace("{n}", nres.node.name).replace("{d}", M.fmtTime(nres.b.ts))} onClose={() => setNres(null)} warn>
+          <p>{t("bk.rnBody")}</p>
+          {nres.b.firmware && nres.node.firmware && nres.b.firmware !== nres.node.firmware &&
+            <p className="set-hint">{t("bk.rnFw").replace("{b}", nres.b.firmware).replace("{n}", nres.node.firmware)}</p>}
+          <form className="mgr-form" onSubmit={(e) => { e.preventDefault(); if (nres.typed.trim() === nres.node.name) nodeRestore(); }}>
+            <label className="ml"><span>{t("bk.rnType").replace("{n}", nres.node.name)}</span>
+              <input autoFocus value={nres.typed} onChange={(e) => setNres({ ...nres, typed: e.target.value })} /></label>
+            <div className="mgr-buttons">
+              <button type="button" className="copy-btn" onClick={() => setNres(null)}>{t("common.cancel")}</button>
+              <button type="submit" className="del" disabled={nres.typed.trim() !== nres.node.name}>{t("bk.restore")}</button>
+            </div>
+          </form>
         </Modal>
       )}
       {restore && (
