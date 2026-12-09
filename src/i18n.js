@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.384.2";
+export const STUDIO_VERSION = "2.384.3";
 
 export const I18N = {
   en: {
@@ -390,7 +390,7 @@ export const I18N = {
     "set.portModeLane": "Lane", "set.portModeLaneN": "lane {n}", "set.portModePort": "GRISM port", "set.portModeProto": "Protocol", "set.portModeSpeed": "Speed", "set.portModeLanes": "Lanes",
     "set.portModeNote": "How the cage's four lanes are split: one 100G port, two 50G, four 25G or 10G. Read from the boot firmware's saved settings.",
     "set.portModeApply": "Apply mode", "set.portModeUntried": "listed by the firmware, not yet run against a peer here",
-    "set.portModeWriteNote": "Applying writes the boot firmware's settings and restarts the device (2-3 minutes). It comes back with the cage split this way and its ports renumbered: the cage's ports become P0 onward, the LOOP ports follow. The other end of the cable must be set to the same split, and chains that name the old port numbers need looking at.",
+    "set.portModeWriteNote": "Applying writes the boot firmware's settings and restarts the device (2-3 minutes). It comes back with the cage split this way and its ports renumbered: the cage's ports become P0 onward, and the device's other ports (LOOP, the links to its host) are numbered after them. The other end of the cable must be set to the same split, and chains that name the old port numbers need looking at.",
     "set.portModeConfirmTitle": "Change the port mode?",
     "set.portModeConfirmBody": "the boot firmware's settings are rewritten and the device restarts now. Its ports come back renumbered; traffic stops until it is back and the other end matches.",
     "set.portModeApplying": "Changing the port mode", "set.portModeApplyingBody": "The new mode is written into the boot firmware. The device is restarting to bring the cage up that way and to renumber its ports — this takes two to three minutes.",
@@ -1745,7 +1745,7 @@ export const I18N = {
     "set.portModeLane": "Lane 編號", "set.portModeLaneN": "第 {n} 號 lane", "set.portModePort": "GRISM 埠", "set.portModeProto": "協定", "set.portModeSpeed": "速度", "set.portModeLanes": "lane 數",
     "set.portModeNote": "這個 cage 的四條 lane 怎麼拆:一個 100G、兩個 50G、四個 25G 或 10G。讀自開機韌體存下的設定。",
     "set.portModeApply": "套用模式", "set.portModeUntried": "韌體選單有列,但這裡還沒接過對端實測",
-    "set.portModeWriteNote": "套用會改寫開機韌體的設定並重新開機(約 2–3 分鐘)。回來後 cage 會照這個方式拆分,埠也會重新編號:cage 的埠從 P0 開始,LOOP 埠排在後面。對端也要設成相同的拆分;有引用舊埠號的鏈結要再檢查。",
+    "set.portModeWriteNote": "套用會改寫開機韌體的設定並重新開機(約 2–3 分鐘)。回來後 cage 會照這個方式拆分,埠也會重新編號:cage 的埠從 P0 開始,其他埠(LOOP、連往主機的埠)接著往後編號。對端也要設成相同的拆分;有引用舊埠號的鏈結要再檢查。",
     "set.portModeConfirmTitle": "要切換埠模式?",
     "set.portModeConfirmBody": "會改寫開機韌體的設定並立刻重新開機,回來後埠會重新編號;期間流量中斷,對端設成相同拆分後連線才會恢復。",
     "set.portModeApplying": "切換埠模式", "set.portModeApplyingBody": "新模式已寫入開機韌體,裝置正在重新開機以套用並重新編號埠 — 大約需要兩到三分鐘。",

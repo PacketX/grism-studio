@@ -3837,7 +3837,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
      answers with is what proves it restarted rather than never having gone
      -- right after the request the old system is still answering. */
   const [rebootWatch, setRebootWatch] = React.useState(null);   // { secs, back }
-  const [portMode, setPortMode] = React.useState(null);        // get_port_mode: the HL1's cage mode, or null
+  const [portMode, setPortMode] = React.useState(null);        // get_port_mode: the cage mode (HL1, H1), or null
   const [pmPick, setPmPick] = React.useState("");            // the mode chosen on that card, before Apply
   const [pmFec, setPmFec] = React.useState("");              // the FEC chosen with it ("" = the mode's default, or the current one when the mode stays)
   const pmWant = portMode ? portModeTarget(portMode, pmPick, pmFec, tr("set.portModeFecNone")) : null;   // what Apply would write
