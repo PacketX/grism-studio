@@ -846,13 +846,13 @@ function JobPanel({ t, call, id, onClose, onEnded, inline = false }) {
 /* The history of jobs: a row's 開啟 unfolds its nodes under it, in the list (no card at the top of the page --
    the user, 2026-12-04: 韌體更新紀錄 點選開啟直接用收合即可 不要再跳出卡片); 收合 folds it again. Several rows
    may be open at once. */
-function JobList({ t, call, jobs, onEnded }) {
+function JobList({ t, call, jobs, onEnded, showKind = false }) {
   const [open, setOpen] = useState(() => new Set());
   if (!jobs || !jobs.length) return <p className="mgr-dim">{t("job.none")}</p>;
   const toggle = (id) => setOpen((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
     <table className="acct-table mgr-table mgr-jobs">
-      <thead><tr><th>#</th><th>{t("ev.time")}</th><th>{t("audit.who")}</th><th>{t("job.state")}</th><th>{t("job.result")}</th><th /></tr></thead>
+      <thead><tr><th>#</th><th>{t("ev.time")}</th>{showKind && <th>{t("job.kind")}</th>}<th>{t("audit.who")}</th><th>{t("job.state")}</th><th>{t("job.result")}</th><th /></tr></thead>
       <tbody>
         {jobs.map((j) => {
           const on = open.has(j.id);
@@ -861,18 +861,106 @@ function JobList({ t, call, jobs, onEnded }) {
               <tr className={on ? "mgr-job-open" : ""}>
                 <td className="mono">{j.id}</td>
                 <td className="mono mgr-nowrap">{M.fmtTime(j.created)}</td>
+                {showKind && <td className="mgr-nowrap">{t("job." + j.kind)}{j.kind === "restore" && j.options?.node ? " · " + j.options.node : ""}</td>}
                 <td>{j.created_by === "schedule" ? t("bk.bySchedule") : j.created_by}</td>
                 <td><span className={"mgr-jst " + M.jobTone(j.state)}>{t("jst." + j.state)}</span></td>
                 <td className="mgr-dim">{Object.entries(j.counts || {}).map(([k, v]) => `${t("jst." + k)} ${v}`).join(" · ")}</td>
                 <td className="mgr-act"><button className="copy-btn" aria-expanded={on} onClick={() => toggle(j.id)}>
                   {on ? "▾ " + t("job.fold") : "▸ " + t("job.open")}</button></td>
               </tr>
-              {on && <tr className="mgr-job-detail"><td colSpan={6}><JobPanel t={t} call={call} id={j.id} inline onEnded={onEnded} /></td></tr>}
+              {on && <tr className="mgr-job-detail"><td colSpan={showKind ? 7 : 6}><JobPanel t={t} call={call} id={j.id} inline onEnded={onEnded} /></td></tr>}
             </Fragment>
           );
         })}
       </tbody>
     </table>
+  );
+}
+
+/* A page's job history (manager 0.21.2; the user, 2026-12-09: 備份紀錄 感覺也會越來越長): ten at a time with the
+   older ones on request, a filter (every job, one kind, or the ones that went wrong), and how long jobs are kept --
+   one setting for every kind, pruned by the manager every ten minutes. `stamp` changes when the page reloaded (a job
+   started or ended), which reads the first page again. */
+const JOB_PAGE = 10;
+function JobHistory({ t, call, kinds, stamp, onEnded }) {
+  const [show, setShow] = useState("");            // "" every job of the kinds; one kind; "problem"
+  const [rows, setRows] = useState(null);
+  const [more, setMore] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [days, setDays] = useState("");
+  const [askKeep, setAskKeep] = useState(null);
+  const [keepMsg, setKeepMsg] = useState("");
+  const kindList = kinds.join(",");
+  const url = useCallback((before) => `/api/v1/jobs?kind=${show && show !== "problem" ? show : kindList}&limit=${JOB_PAGE}`
+    + (show === "problem" ? "&problem=1" : "") + (before ? `&before=${before}` : ""), [show, kindList]);
+  const load = useCallback(async () => {
+    try {
+      const r = await call(url());
+      setRows(r.jobs); setMore(!!r.more); setInfo(r.info || null); setErr("");
+      setDays((d) => (d === "" && r.info ? String(r.info.keep_days) : d));
+    } catch (e) { setErr(e.message); }
+  }, [call, url]);
+  useEffect(() => { load(); }, [load, stamp]);
+  const older = async () => {
+    if (!rows?.length) return;
+    setBusy(true);
+    try {
+      const r = await call(url(rows[rows.length - 1].id));
+      setRows((x) => [...x, ...r.jobs]); setMore(!!r.more); setErr("");
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+  const saveKeep = async (confirmed) => {
+    setKeepMsg("");
+    const n = Number(days);
+    if (days.trim() === "" || !Number.isInteger(n) || n < 0 || n > 3650) { setKeepMsg(t("audit.keepBad")); return; }
+    if (!confirmed && info && n && (!info.keep_days || n < info.keep_days)) { setAskKeep(n); return; }
+    setAskKeep(null);
+    try {
+      const r = await call("/api/v1/jobs/retention", { method: "PUT", body: { days: n } });
+      setKeepMsg(r.removed ? t("job.keepRemoved").replace("{n}", r.removed.toLocaleString()) : t("common.saved"));
+      setInfo((x) => ({ ...(x || {}), keep_days: n }));
+      load();
+    } catch (e) { setKeepMsg(e.message); }
+  };
+  return (
+    <>
+      <div className="mgr-toolbar mgr-job-filter">
+        <select value={show} onChange={(e) => setShow(e.target.value)} aria-label={t("job.show")}>
+          <option value="">{t("job.showAll")}</option>
+          {kinds.length > 1 && kinds.map((k) => <option key={k} value={k}>{t("job." + k)}</option>)}
+          <option value="problem">{t("job.showProblem")}</option>
+        </select>
+        <span className="mgr-dim">{info ? t("audit.keepInfo").replace("{rows}", info.rows.toLocaleString())
+          .replace("{oldest}", info.oldest ? M.fmtTime(info.oldest) : "—") : ""}</span>
+        <span className="mgr-spacer" />
+        <label className="ml mgr-keep-inline"><span>{t("job.keepDays")}</span>
+          <input type="number" min={0} max={3650} value={days} onChange={(e) => setDays(e.target.value)} /></label>
+        <button className="copy-btn" onClick={() => saveKeep(false)} disabled={!info || String(info.keep_days) === days.trim()}>{t("common.save")}</button>
+        {keepMsg && <span className="mgr-dim">{keepMsg}</span>}
+      </div>
+      {err && <p className="set-hint err">{err}</p>}
+      {rows && (rows.length ? <JobList t={t} call={call} jobs={rows} onEnded={onEnded} showKind={kinds.length > 1} />
+        : <p className="mgr-dim">{t(show ? "job.noMatch" : "job.none")}</p>)}
+      {rows && rows.length > 0 && (
+        <div className="mgr-logfoot">
+          <span className="mgr-dim">{t("log.shown").replace("{n}", String(rows.length))}</span>
+          {more && <button className="copy-btn" disabled={busy} onClick={older}>{busy ? t("app.loading") : t("log.older")}</button>}
+        </div>
+      )}
+      <p className="set-hint dim">{t("job.keepHint").replace("{n}", info?.keep_days ?? "")}</p>
+      {askKeep != null && (
+        <Modal title={t("job.keepAskTitle")} onClose={() => setAskKeep(null)} warn>
+          <p>{t("job.keepAsk").replace("{n}", askKeep)}</p>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={() => setAskKeep(null)}>{t("common.cancel")}</button>
+            <button className="del" onClick={() => saveKeep(true)}>{t("audit.keepGo").replace("{n}", askKeep)}</button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -1014,6 +1102,7 @@ function FirmwareView({ t, call }) {
   const [images, setImages] = useState(null);
   const [nodes, setNodes] = useState([]);
   const [jobs, setJobs] = useState([]);
+  const [stamp, setStamp] = useState(0);              // bumped by load(): the history reads its first page again
   const [sel, setSel] = useState(() => new Set());
   const [choice, setChoice] = useState({});
   const [opts, setOpts] = useState({ concurrency: 1, stop: true, force: false });
@@ -1026,7 +1115,7 @@ function FirmwareView({ t, call }) {
   const load = useCallback(async () => {
     try {
       const [i, n, j] = await Promise.all([call("/api/v1/images"), call("/api/v1/nodes"), call("/api/v1/jobs?kind=firmware&limit=10")]);
-      setImages(i.images); setNodes(n.nodes); setJobs(j.jobs); setErr("");
+      setImages(i.images); setNodes(n.nodes); setJobs(j.jobs); setErr(""); setStamp((x) => x + 1);
       const run = j.jobs.find((x) => x.state === "running");
       if (run) setJob((cur) => cur ?? run.id);
     } catch (e) { if (e.status !== 401) setErr(e.message); }
@@ -1146,7 +1235,7 @@ function FirmwareView({ t, call }) {
 
       <div className="sys-card">
         <h3 className="sys-card-title">{t("fw.jobs")}</h3>
-        <JobList t={t} call={call} jobs={jobs} onEnded={() => load()} />
+        <JobHistory t={t} call={call} kinds={["firmware"]} stamp={stamp} onEnded={() => load()} />
       </div>
 
       {ask && (
@@ -1187,6 +1276,7 @@ function BackupsView({ t, call }) {
   const [nodes, setNodes] = useState([]);
   const [rows, setRows] = useState(null);
   const [jobs, setJobs] = useState([]);
+  const [stamp, setStamp] = useState(0);              // bumped by load(): the history reads its first page again
   const [sched, setSched] = useState(null);
   const [usage, setUsage] = useState(null);     // what the backups take on disk, and what is free
   const [form, setForm] = useState(null);
@@ -1214,6 +1304,7 @@ function BackupsView({ t, call }) {
       const [n, b, j, s] = await Promise.all([call("/api/v1/nodes"), call("/api/v1/backups?limit=5000"),
         call("/api/v1/jobs?kind=backup,restore&limit=10"), call("/api/v1/settings/backup-schedule")]);
       setNodes(n.nodes); setRows(b.backups); setUsage({ ...(b.usage || {}), disk: b.disk }); setJobs(j.jobs); setSched(s); setErr("");
+      setStamp((x) => x + 1);
       setForm((f) => f ?? { enabled: s.enabled, time: M.utcMinuteToLocal(s.utc_minute, offset), keep: s.keep, keep_host: s.keep_host ?? 7 });
       const run = j.jobs.find((x) => x.state === "running");
       if (run) setJob((cur) => cur ?? run.id);
@@ -1432,7 +1523,7 @@ function BackupsView({ t, call }) {
       </div>
       <div className="sys-card">
         <h3 className="sys-card-title">{t("bk.jobs")}</h3>
-        <JobList t={t} call={call} jobs={jobs} onEnded={() => load()} />
+        <JobHistory t={t} call={call} kinds={["backup", "restore"]} stamp={stamp} onEnded={() => load()} />
       </div>
       {del && (
         <Modal title={t("bk.deleteTitle").replace("{n}", nodeName(del)).replace("{d}", M.fmtTime(del.ts))} onClose={() => setDel(null)} warn>

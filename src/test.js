@@ -6064,7 +6064,7 @@ group("manager: node list");
     check("restoreProblem: offline, another model, a node gone", MG.restoreProblem(rows[3], nodes[1]) === "bk.rsOffline"
       && MG.restoreProblem({ ...rows[1], model: "T12S" }, nodes[0]) === "bk.rsModel" && MG.restoreProblem(rows[4], undefined) === "bk.rsGone"
       && MG.restoreProblem(rows[2], null) === "");
-    const keys = ["bk.rsOffline", "bk.rsModel", "bk.rsGone", "bk.rnTitle", "bk.rnBody", "bk.rnType", "bk.bulkTitle", "bk.picked", "bk.pickOlder", "job.restore", "stage.restore"];
+    const keys = ["bk.rsOffline", "bk.rsModel", "bk.rsGone", "bk.rnTitle", "bk.rnBody", "bk.rnType", "bk.bulkTitle", "bk.picked", "bk.pickOlder", "job.restore", "stage.restore", "job.kind", "job.showAll", "job.showProblem", "job.noMatch", "job.keepDays", "job.keepHint", "job.keepAsk", "job.keepAskTitle", "job.keepRemoved"];
     check("backup list strings in both languages", keys.every((k) => MI18N.en[k] && MI18N["zh-TW"]?.[k] || MI18N.zh?.[k]), keys.filter((k) => !MI18N.en[k]).join(","));
   }
   // manager 0.20.0: the node's own signed Studio, else the manager's copy and why
