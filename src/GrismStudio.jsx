@@ -10167,7 +10167,12 @@ function InputsTab({ doc, setDoc, activeInput, setActiveInput, portOptions, port
    optional: the chain's pop-up leaves the output in place. */
 function OutputEditorCard({ doc, setDoc, o, portOptions, portDescs = {}, t, onIdChange, onDelete }) {
   const tr = t || ((k) => k);
-  const [attrsOpen, setAttrsOpen] = useState(false);   // output attributes panel
+  /* the attributes panel opens by itself on an output that sets one, as the
+     filter editor's does (the user, 2026-12-09: 如果輸出的進階有設定 一樣預設點進去
+     就展開 -- .152's O1001/O1002 carry minbps/maxbps), and still folds */
+  const advSet = Object.values(o?.oattrs ?? {}).some((v) => v && v !== "no");
+  const [attrsOpen, setAttrsOpen] = useState(advSet);   // output attributes panel
+  useEffect(() => { setAttrsOpen(advSet); }, [o?.id]);   // another output in the same card
   const problems = useMemo(() => o ? outputProblems(o, []) : [], [o]);
 
   // Which modifiers are offered for a given output type.
@@ -10210,7 +10215,7 @@ function OutputEditorCard({ doc, setDoc, o, portOptions, portDescs = {}, t, onId
             <PortSelect value={o.port} options={portOptions} descs={portDescs} onChange={(v) => patch({ port: v })}
               invalid={!/^[A-Z][0-9]+$/.test(o.port)} /></label>
           <AttrToggle t={tr} open={attrsOpen} onToggle={() => setAttrsOpen((v) => !v)}
-            label={tr("out.attrs")} active={Object.values(o.oattrs ?? {}).some((v) => v && v !== "no")} />
+            label={tr("out.attrs")} active={advSet} />
           {onDelete && <button className="del" onClick={() => onDelete(o.id)}>{tr("common.delete")}</button>}
         </div>
 
