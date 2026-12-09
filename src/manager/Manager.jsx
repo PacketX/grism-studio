@@ -838,6 +838,7 @@ function JobPanel({ t, call, id, onClose, onEnded, inline = false }) {
         </tbody>
       </table>
       {j.state === "running" && j.kind === "firmware" && <p className="set-hint dim">{t("fw.runningHint")}</p>}
+      {j.state === "running" && j.kind === "restore" && <p className="set-hint dim">{t("bk.rnRunning")}</p>}
     </div>
   );
 }
@@ -1206,6 +1207,7 @@ function BackupsView({ t, call }) {
   const [picked, setPicked] = useState(() => new Set());    // backup ids ticked
   const [bulk, setBulk] = useState(false);
   const [nres, setNres] = useState(null);                   // { b, node, typed }: a node's backup about to go back
+  const jobRef = useRef(null);
   const offset = -new Date().getTimezoneOffset();
   const load = useCallback(async () => {
     try {
@@ -1260,11 +1262,14 @@ function BackupsView({ t, call }) {
     setBulk(false); load();
   };
   const nodeRestore = async () => {
-    const { b, node } = nres;
+    const { b } = nres;
     setNres(null); setErr(""); setMsg("");
     try {
       const r = await call(`/api/v1/backups/${b.id}/restore`, { method: "POST" });
-      if (r.job) { setJob(r.job.id); setMsg(t("bk.rnStarted").replace("{n}", node.name)); }
+      if (r.job) {                // its card sits at the top of the page, which a row far down the list scrolled off
+        setJob(r.job.id);
+        setTimeout(() => jobRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+      }
       load();
     } catch (e) { setErr(e.message); }
   };
@@ -1294,7 +1299,7 @@ function BackupsView({ t, call }) {
     <section className="mgr-pane mgr-stack">
       {err && <p className="set-hint err">{err}</p>}
       {restarting && <p className="set-hint">{t("bk.restarting")}</p>}
-      {job && <JobPanel key={job} t={t} call={call} id={job} onClose={() => setJob(null)} onEnded={() => load()} />}
+      <div ref={jobRef}>{job && <JobPanel key={job} t={t} call={call} id={job} onClose={() => setJob(null)} onEnded={() => load()} />}</div>
       <div className="mgr-settings">
         <div className="sys-card">
           <h3 className="sys-card-title">{t("bk.now")}</h3>
