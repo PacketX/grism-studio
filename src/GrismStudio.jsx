@@ -1779,20 +1779,32 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
   const short = (s) => (s.length > 48 ? s.slice(0, 46) + "…" : s);
   const tokName = (x) => x.missing ? tr("ov.tag.missing") : x.device ? tr("ov.deviceList")
     : x.empty ? tr(x.blockIfEmpty ? "ov.emptyList" : "ov.emptyAny") : (x.name || short(x.cond || ""));
-  const Step = ({ s }) => (
-    <span className="ov-step">
-      {s.toks.length > 1 && "("}
-      {s.toks.map((x, i) => (
-        <React.Fragment key={x.id + i}>
-          {i > 0 && <span className="ov-op">{tr(s.op === "and" ? "crit.and" : "crit.or")}</span>}
-          {/* a chip is plain text: the links into the editor went at the user's word
-              (2026-12-03: 首頁規則表 入口以及條件的連結拿掉); the ACL tab is the editor now */}
-          <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
-            {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
-          </span>
-        </React.Fragment>))}
-      {s.toks.length > 1 && ")"}
-    </span>);
+  /* A step wraps between its chips (the user, 2026-12-09: 152 首頁的規則表 V8,V9
+     因為條件太長 已經看不到輸出): it was one nowrap run, and a group of three
+     unnamed filters -- each chip its conditions cut at 48 characters -- made a
+     1,100-pixel line that pushed the action and note columns out of the block.
+     Each chip keeps its operator and bracket on its own line (`.ov-unit`), and
+     the spaces between units are where a line may break, in English too. */
+  const Step = ({ s }) => {
+    const multi = s.toks.length > 1, last = s.toks.length - 1;
+    return (
+      <span className="ov-step">
+        {s.toks.map((x, i) => (
+          <React.Fragment key={x.id + i}>
+            {i > 0 && " "}
+            <span className="ov-unit">
+              {i > 0 && <span className="ov-op">{tr(s.op === "and" ? "crit.and" : "crit.or")}</span>}
+              {multi && i === 0 && "("}
+              {/* a chip is plain text: the links into the editor went at the user's word
+                  (2026-12-03: 首頁規則表 入口以及條件的連結拿掉); the ACL tab is the editor now */}
+              <span className={"ov-tok" + (x.missing ? " missing" : "")} title={x.cond || tokName(x)}>
+                {x.neg && <em className="ov-neg">{tr("crit.not")}</em>}<code>{x.id}</code><span className="ov-tok-name">{tokName(x)}</span>
+              </span>
+              {multi && i === last && ")"}
+            </span>
+          </React.Fragment>))}
+      </span>);
+  };
   const portTip = (p) => portDescs[p] ? `${p} · ${portDescs[p]}` : p;
   const Act = ({ a }) => a.kind === "drop" ? <span className="ov-act drop">{tr("ov.actDrop")}</span>
     : a.kind === "out" ? <span className="ov-act out" title={`${a.id}${a.name ? " · " + a.name : ""}`}>
@@ -1829,7 +1841,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
                 <td className="n">{r.n}</td>
                 <td className="cond">
                   {r.conds.length === 0 ? <span className="ov-rest">{tr("ov.rest")}</span>
-                    : r.conds.map((s, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op and">{tr("crit.and")}</span>}<Step s={s} /></React.Fragment>)}
+                    : r.conds.map((s, i) => <React.Fragment key={i}>{i > 0 && <> <span className="ov-op and">{tr("crit.and")}</span> </>}<Step s={s} /></React.Fragment>)}
                   {r.tags.map((tg) => <span key={tg} className={"ov-tag " + tg} title={tr(tagTip[tg])}>{tr(tagLabel[tg])}</span>)}
                   {g.chains > 1 && <span className="ov-tag chain">chain {r.chain}</span>}
                 </td>

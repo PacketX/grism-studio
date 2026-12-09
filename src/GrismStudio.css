@@ -594,7 +594,8 @@
 .ov-rules-note{margin:-6px 0 12px; font-size:12px; color:var(--txt-dim); line-height:1.6;}
 .ov-h3 .ov-tools{margin-left:auto; display:flex; gap:4px;}
 .ov-h3 .ov-tools .ov-collapse{margin:0; padding:2px 6px; font-weight:500;}
-.ov-rules{border:1px solid var(--line); border-radius:8px; background:var(--panel); margin-bottom:10px; overflow:hidden;}
+/* overflow-x:auto, not hidden: a row too wide for the block scrolls instead of losing its action and note columns */
+.ov-rules{border:1px solid var(--line); border-radius:8px; background:var(--panel); margin-bottom:10px; overflow-x:auto;}
 .ov-rules-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; width:100%; text-align:left; background:transparent; border:none; color:var(--txt); padding:9px 12px; font-size:12.5px; cursor:pointer; font-family:inherit;}
 .ov-rules-head:hover{background:var(--panel-2);}
 .ov-rules-caret{color:var(--txt-dim); width:14px; background:transparent; border:none; padding:0; font:inherit; cursor:pointer;}
@@ -620,7 +621,9 @@
 .ov-rules-table tr.dead td{opacity:.55;}
 .ov-rules-table tr.dead .cond{text-decoration:line-through; text-decoration-color:var(--line-2);}
 .ov-rules-table tr.dead .ov-tag{text-decoration:none;}
-.ov-step{white-space:nowrap;}
+.ov-step{white-space:normal;}
+.ov-unit{white-space:nowrap;}
+.ov-rules-table td.cond{overflow-wrap:anywhere;}
 .ov-tok{display:inline-flex; align-items:baseline; gap:4px; margin:0 2px; cursor:help;}
 .ov-tok code{font-family:var(--mono); color:var(--accent); font-weight:600;}
 .ov-tok-name{color:var(--txt);}
