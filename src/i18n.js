@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.387.0";
+export const STUDIO_VERSION = "2.388.0";
 
 export const I18N = {
   en: {
@@ -321,6 +321,9 @@ export const I18N = {
     "log.au.none": "No entries yet.", "log.au.shown": "{n} shown", "log.au.kept": "{rows} kept on the device, the oldest {oldest} (at most {max}; the oldest go first)",
     "log.au.denied": "the audit trail needs a configuration account or higher",
     "log.raw.lines": "{n} lines",
+    "log.ev.partial": "Read: the last {loaded} of the file ({total} in all). Search and filters cover this part only.",
+    "log.raw.partial": "Shown: the last {loaded} of the file ({total} in all).",
+    "log.earlier": "Load {size} more from before", "log.loadAll": "Load the rest ({size})",
     "set.backup": "Backup & restore", "set.firmware": "Firmware",
     "set.backupNote": "Take a copy of the device's configuration before making large changes, and restore it if something goes wrong.",
     "set.bkTake": "Backup", "set.bkTakeNote": "Package the current configuration into an archive you can download and keep.",
@@ -1710,6 +1713,9 @@ export const I18N = {
     "log.au.none": "還沒有紀錄。", "log.au.shown": "顯示 {n} 筆", "log.au.kept": "設備上保存 {rows} 筆,最早 {oldest}(最多 {max},滿了先刪最舊的)",
     "log.au.denied": "稽核紀錄需要設定等級以上的帳號",
     "log.raw.lines": "{n} 行",
+    "log.ev.partial": "目前讀取檔案最後 {loaded}(共 {total}),搜尋與篩選只涵蓋這一段。",
+    "log.raw.partial": "目前顯示檔案最後 {loaded}(共 {total})。",
+    "log.earlier": "往前再載入 {size}", "log.loadAll": "載入其餘部分({size})",
     "set.backup": "備份與還原", "set.firmware": "韌體",
     "set.backupNote": "在進行大幅變更前先備份裝置設定,萬一出問題可以還原回來。",
     "set.bkTake": "備份", "set.bkTakeNote": "將目前設定打包成可下載保存的封存檔。",

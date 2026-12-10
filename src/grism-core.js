@@ -9399,39 +9399,165 @@ export function logSource(text) {
   return LOG_SYSTEM_RE.test(text) ? "system" : "engine";
 }
 
-export function parseLogText(text) {
-  const rows = [];
+/* A piece of the log: its rows, and `lead` -- the lines before its first dated
+   one, which carry on a row of the piece before it (a window read from the
+   middle of the file starts with them). */
+export function parseLogChunk(text) {
+  const rows = [], lead = [];
   for (const line of String(text ?? "").split(/\r?\n/)) {
     const m = LOG_LINE_RE.exec(line);
     if (!m) {
-      if (line.trim() && rows.length) rows[rows.length - 1].text += "\n" + line;
+      if (!line.trim()) continue;
+      if (rows.length) rows[rows.length - 1].text += "\n" + line;
+      else lead.push(line);
       continue;
     }
     const ts = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
     rows.push({ ts, level: LOG_LEVEL[m[7].toUpperCase()] ?? "info", src: logSource(m[8]), text: m[8] });
   }
-  return rows;
+  return { rows, lead: lead.join("\n") };
 }
+
+export function parseLogText(text) { return parseLogChunk(text).rows; }
 
 /* Lines in a row that say the same thing -- the same level, source and words,
    the numbers aside -- are one event with a count: twenty-three "packet work
    service (core N)" at an engine start, a warning repeated every minute while
    a condition lasts. Oldest first in, newest first out. */
-export function groupLogRows(rows) {
-  const out = [];
-  let prev = null;
+const LOG_NUMS_RE = /\d+/g, LOG_HEXPAIRS_RE = /[0-9a-f]{2,}(?::[0-9a-f]{2,})+/gi;
+const logGroupKey = (r) => r.level + "|" + r.src + "|"
+  + (r.text.includes(":") ? r.text.replace(LOG_HEXPAIRS_RE, "#") : r.text).replace(LOG_NUMS_RE, "#");
+
+/* `asc` (oldest first) with `rows` added after it; `lead`, the lines before
+   the first of them, carries on the last row already there. The groups are
+   copied before they change: the old array stays as it was. */
+export function appendLogGroups(asc, rows, lead = "") {
+  const out = asc.slice();
+  let prev = out.length ? out[out.length - 1] : null, own = false;
+  if (lead && prev) {
+    prev = { ...prev, lastText: prev.lastText + "\n" + lead, ...(prev.count === 1 ? { text: prev.text + "\n" + lead } : {}) };
+    out[out.length - 1] = prev; own = true;
+  }
   rows.forEach((r, i) => {
-    const key = r.level + "|" + r.src + "|" + r.text.replace(/[0-9a-f]{2,}(:[0-9a-f]{2,})+|\d+/gi, "#");
+    const key = logGroupKey(r);
     if (prev && prev.key === key) {
+      if (!own) { prev = { ...prev }; out[out.length - 1] = prev; own = true; }
       prev.count++; prev.lastTs = r.ts; prev.lastText = r.text;
       return;
     }
     // id: the place of its first line, which stays put as the file grows -- the
     // same words at the same second can come back later, so the text is no key
-    prev = { ...r, id: i, key, count: 1, lastTs: r.ts, lastText: r.text };
-    out.push(prev);
+    prev = { ...r, id: r.seq ?? i, key, count: 1, lastTs: r.ts, lastText: r.text };
+    out.push(prev); own = true;
   });
-  return out.reverse();
+  return out;
+}
+
+export function groupLogRows(rows) { return appendLogGroups([], rows).reverse(); }
+
+/* The log is read by byte ranges. nginx serves log.txt as a file and answers
+   Range, so the page reads the last part of it first and then only what was
+   added: a 10 MB log.txt fetched and parsed whole every 10 s cost a second
+   of the browser's time each time, half a GB of its memory and 8 Mbit/s of
+   the link (2026-12-10). A window is a stretch of whole lines [start, end) of
+   the file; `aligned` says `end` is a line's start (it always is, unless a
+   read from the middle of a line found no line break at all). Rows carry a
+   `seq` that stays put as the window grows either way, the groups' ids. */
+export function emptyLogWindow(mode = "rows") {
+  return { mode, start: 0, end: 0, total: 0, aligned: true, lead: "", asc: [], nRows: 0, seqLo: 0, seqHi: 0, text: "" };
+}
+
+/* The whole lines of `bytes`, read from `start` of the file: the partial first
+   line left out when `dropFirst` (a read from the middle), the partial last
+   one left for the next read. */
+const LOG_DECODER = typeof TextDecoder === "function" ? new TextDecoder("utf-8") : null;
+export function cutLogBytes(bytes, start, dropFirst) {
+  let i = 0;
+  if (dropFirst) {
+    const nl = bytes.indexOf(10);
+    if (nl < 0) return { from: start + bytes.length, to: start + bytes.length, text: "", aligned: false };
+    i = nl + 1;
+  }
+  const last = bytes.lastIndexOf(10);
+  if (last < i) return { from: start + i, to: start + i, text: "", aligned: true };
+  return { from: start + i, to: start + last + 1, text: LOG_DECODER.decode(bytes.subarray(i, last + 1)), aligned: true };
+}
+
+const lineCount = (t) => { let n = 0; for (let i = t.indexOf("\n"); i >= 0; i = t.indexOf("\n", i + 1)) n++; return n; };
+
+/* `text`, whole lines, added after the window's end (`end`, `total` and
+   `aligned` set by the caller). */
+export function logWindowAppend(win, text) {
+  if (!text) return win;
+  if (win.mode === "text") return { ...win, text: win.text + text, nRows: win.nRows + lineCount(text) };
+  const { rows, lead } = parseLogChunk(text);
+  let seq = win.seqHi;
+  rows.forEach((r) => { r.seq = seq++; });
+  const out = { ...win, nRows: win.nRows + rows.length, seqHi: seq };
+  if (lead && !win.asc.length) out.lead = win.lead ? win.lead + "\n" + lead : lead;
+  out.asc = appendLogGroups(win.asc, rows, win.asc.length ? lead : "");
+  return out;
+}
+
+/* What the page does with a read; the fetching is SystemLog.jsx's. Each takes
+   `bytes` read from `start` of the file and the file's `total` size. */
+export function logWindowFromTail(mode, bytes, start, total) {
+  const c = cutLogBytes(bytes, start, start > 0);
+  return logWindowAppend({ ...emptyLogWindow(mode), start: c.from, end: c.to, total, aligned: c.aligned }, c.text);
+}
+
+/* Where the next read for what was added starts: the line break before `end`
+   comes along, so a file emptied and grown again past `end` is not taken for
+   the same file (the byte there would not be a line break). */
+export const logAppendFrom = (win) => (win.aligned && win.end > 0 ? win.end - 1 : win.end);
+
+/* The window with what was added; null when the file is not the one the
+   window was read from -- shorter than the window, rotated, emptied -- and
+   has to be read afresh. */
+export function logWindowGrow(win, bytes, start, total) {
+  if (total < win.end || start !== logAppendFrom(win)) return null;
+  let b = bytes, pos = start;
+  if (win.aligned && win.end > 0) {
+    if (b[0] !== 10) return null;
+    b = b.subarray(1); pos++;
+  }
+  const c = cutLogBytes(b, pos, !win.aligned);
+  if (!c.text && c.to === win.end && c.aligned === win.aligned) return total === win.total ? win : { ...win, total };
+  return logWindowAppend({ ...win, end: c.to, total, aligned: c.aligned }, c.text);
+}
+
+/* The window with `bytes`, read from `start` up to the window's start, put
+   before it; null when they do not end in the line break before it. */
+export function logWindowEarlier(win, bytes, start) {
+  if (start + bytes.length !== win.start || start >= win.start) return null;
+  if (bytes[bytes.length - 1] !== 10) return null;
+  const c = cutLogBytes(bytes, start, start > 0);
+  return logWindowPrepend({ ...win, start: c.from }, c.text);
+}
+
+/* `text`, whole lines, read before the window's start (`start` set by the
+   caller). The window's own lead lines belong to the last row of it. */
+export function logWindowPrepend(win, text) {
+  if (!text) return win;
+  if (win.mode === "text") return { ...win, text: text + win.text, nRows: win.nRows + lineCount(text) };
+  const { rows, lead } = parseLogChunk(text);
+  let newLead = lead;
+  if (win.lead) {
+    if (rows.length) rows[rows.length - 1].text += "\n" + win.lead;
+    else newLead = lead ? lead + "\n" + win.lead : win.lead;
+  }
+  let seq = win.seqLo - rows.length;
+  const seqLo = seq;
+  rows.forEach((r) => { r.seq = seq++; });
+  const early = appendLogGroups([], rows);
+  let asc;
+  const a = early[early.length - 1], b = win.asc[0];
+  if (a && b && a.key === b.key) {
+    asc = early.slice(0, -1);
+    asc.push({ ...a, count: a.count + b.count, lastTs: b.lastTs, lastText: b.lastText });
+    for (let i = 1; i < win.asc.length; i++) asc.push(win.asc[i]);
+  } else asc = early.concat(win.asc);
+  return { ...win, asc, nRows: win.nRows + rows.length, seqLo, lead: newLead };
 }
 
 export function filterLogGroups(groups, { sev = "", src = "", q = "", since = 0 } = {}) {

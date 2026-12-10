@@ -11,8 +11,9 @@
 import React from "react";
 import { apiUrl } from "./api-base.js";
 import {
-  PRIV, privAtLeast, formatFileSize, LOG_SOURCES, parseLogText, groupLogRows, filterLogGroups,
+  PRIV, privAtLeast, formatFileSize, LOG_SOURCES, parseLogText, filterLogGroups,
   AUDIT_ACTION_KEYS, auditFromLog, filterAudit, auditQuery,
+  logWindowFromTail, logAppendFrom, logWindowGrow, logWindowEarlier,
 } from "./grism-core.js";
 
 const LOG_CURRENT = "log.txt";
@@ -38,6 +39,119 @@ async function fetchLogText(name) {
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.text();
 }
+/* The log is read by byte ranges (grism-core's logWindow*): the last
+   EV_WINDOW / RAW_WINDOW of the file first, then only what was added, and
+   what came before on request. log.txt is nginx's to serve and answers Range
+   (through GRISM Manager too); the older files are pywww's, which sends them
+   whole -- such a file is kept and cut here. A read past APPEND_MAX of new
+   lines reads the tail afresh instead (a page in a background tab polls once a
+   minute at most). */
+const EV_WINDOW = 2 << 20, RAW_WINDOW = 1 << 20, APPEND_MAX = 4 << 20;
+const logUrl = (name) => (name === LOG_CURRENT ? "/grism/get_log" : "/grism/task/get_log_file?name=" + encodeURIComponent(name));
+
+/* Bytes [from, to) of the file -- from < 0: the last -from bytes; to null: to
+   its end -- as { start, bytes, total }; `whole` when the server sent all of
+   it. A 416 (nothing there: an empty file, or one shorter than `from`) is
+   { start: null, total }. */
+async function readLogBytes(name, from, to = null, whole = null) {
+  if (whole) return sliceWhole(whole, from, to);
+  const range = from < 0 ? `bytes=${from}` : to != null ? `bytes=${from}-${to - 1}` : `bytes=${from}-`;
+  const res = await fetch(logUrl(name), { credentials: "include", cache: "no-store", headers: { Range: range } });
+  const cr = res.headers.get("Content-Range") || "";
+  if (res.status === 416) {
+    const t = Number(cr.split("/")[1]);
+    return { start: null, bytes: new Uint8Array(0), total: Number.isFinite(t) ? t : 0 };
+  }
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const m = res.status === 206 && /bytes (\d+)-(\d+)\/(\d+)/.exec(cr);
+  if (m) return { start: +m[1], bytes: buf, total: +m[3] };
+  return { ...sliceWhole(buf, from, to), whole: buf };
+}
+function sliceWhole(buf, from, to) {
+  const total = buf.length;
+  const a = from < 0 ? Math.max(0, total + from) : Math.min(from, total);
+  if (from >= 0 && from >= total && total > 0) return { start: null, bytes: new Uint8Array(0), total };
+  const b = to == null ? total : Math.min(to, total);
+  return { start: a, bytes: buf.subarray(a, Math.max(a, b)), total };
+}
+
+/* One log file as a window that grows: `win` (grism-core's), what the page
+   reads it with. Reads are one at a time, and a read for a file no longer
+   shown is dropped. */
+function useLogWindow(name, mode, size) {
+  const [win, setWin] = React.useState(null);
+  const [err, setErr] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [updatedAt, setUpdatedAt] = React.useState(null);
+  const winRef = React.useRef(null);
+  const wholeRef = React.useRef(null);
+  const chain = React.useRef(Promise.resolve());
+  const gen = React.useRef(0);
+  const commit = (g, w) => { if (g !== gen.current) return; winRef.current = w; setWin(w); setUpdatedAt(new Date()); setErr(""); };
+
+  const tail = React.useCallback(async (g) => {
+    const r = await readLogBytes(name, -size, null, wholeRef.current?.name === name ? wholeRef.current.buf : null);
+    if (r.whole && name !== LOG_CURRENT) wholeRef.current = { name, buf: r.whole };
+    commit(g, r.start == null ? logWindowFromTail(mode, new Uint8Array(0), r.total, r.total)
+      : logWindowFromTail(mode, r.bytes, r.start, r.total));
+  }, [name, mode, size]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = React.useCallback((fn) => {
+    const g = gen.current;
+    const p = chain.current.then(async () => {
+      if (g !== gen.current) return;
+      setBusy(true);
+      try { await fn(g); } catch (e) { if (g === gen.current) setErr(String(e.message || e)); }
+      if (g === gen.current) setBusy(false);
+    });
+    chain.current = p;
+    return p;
+  }, []);
+
+  // what was added since; the tail afresh when the file is not the one read
+  const refresh = React.useCallback(() => run(async (g) => {
+    const w = winRef.current;
+    if (!w || name !== LOG_CURRENT) { wholeRef.current = null; return tail(g); }
+    const from = logAppendFrom(w);
+    const r = await readLogBytes(name, from, from + APPEND_MAX + 1);
+    const next = r.start == null || r.total > from + APPEND_MAX + 1 ? null : logWindowGrow(w, r.bytes, r.start, r.total);
+    if (next) commit(g, next); else await tail(g);
+  }), [name, run, tail]);
+
+  // `all`: back to the file's start; else another window's worth
+  const earlier = React.useCallback((all) => run(async (g) => {
+    const w = winRef.current;
+    if (!w || w.start <= 0) return;
+    const a = all ? 0 : Math.max(0, w.start - size);
+    const r = await readLogBytes(name, a, w.start, wholeRef.current?.name === name ? wholeRef.current.buf : null);
+    const next = r.start == null || r.total < w.end ? null : logWindowEarlier(w, r.bytes, r.start);
+    if (next) commit(g, next); else await tail(g);
+  }), [name, run, size, tail]);
+
+  React.useEffect(() => {
+    gen.current++;
+    winRef.current = null; wholeRef.current = null; setWin(null);
+    run(tail);
+  }, [name, run, tail]);
+  const reload = React.useCallback(() => { gen.current++; winRef.current = null; wholeRef.current = null; return run(tail); }, [run, tail]);
+  return { win, err, busy, updatedAt, refresh, earlier, reload };
+}
+
+/* The window covers part of the file: say so, and offer the rest. */
+function LogPartial({ tr, win, size, earlier, busy, note }) {
+  if (!win || win.start <= 0) return null;
+  return (
+    <div className="log-partial">
+      <span>{tr(note).replace("{loaded}", formatFileSize(win.end - win.start)).replace("{total}", formatFileSize(win.total))}</span>
+      <button className="copy-btn" disabled={busy} onClick={() => earlier(false)}>
+        {tr("log.earlier").replace("{size}", formatFileSize(Math.min(size, win.start)))}</button>
+      <button className="copy-btn" disabled={busy} onClick={() => earlier(true)}>
+        {tr("log.loadAll").replace("{size}", formatFileSize(win.start))}</button>
+    </div>
+  );
+}
+
 async function fetchLogFiles() {
   try {
     const res = await fetch("/grism/task/get_log_files", { credentials: "include" });
@@ -75,36 +189,25 @@ export default function SystemLogTab({ loggedIn, t, priv }) {
 function LogEvents({ tr }) {
   const [files, setFiles] = React.useState([]);
   const [file, setFile] = React.useState(LOG_CURRENT);
-  const [rows, setRows] = React.useState(null);
-  const [err, setErr] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState(true);
   const [sev, setSev] = React.useState("");
   const [src, setSrc] = React.useState("");
   const [q, setQ] = React.useState("");
   const [range, setRange] = React.useState("");
   const [limit, setLimit] = React.useState(PAGE);
-  const [updatedAt, setUpdatedAt] = React.useState(null);
-
-  const load = React.useCallback(async (name) => {
-    setBusy(true);
-    try {
-      setRows(parseLogText(await fetchLogText(name)));
-      setErr(""); setUpdatedAt(new Date());
-    } catch (e) { setErr(String(e.message || e)); }
-    setBusy(false);
-    setFiles(await fetchLogFiles());
-  }, []);
-  React.useEffect(() => { load(file); }, [file, load]);
-  // only log.txt grows; a rotated file is read once
+  const { win, err, busy, updatedAt, refresh, earlier } = useLogWindow(file, "rows", EV_WINDOW);
+  const listFiles = React.useCallback(async () => setFiles(await fetchLogFiles()), []);
+  React.useEffect(() => { listFiles(); }, [listFiles]);
+  // only log.txt grows, and only what it gained is read; a rotated file is read once
   React.useEffect(() => {
     if (!live || file !== LOG_CURRENT) return undefined;
-    const id = setInterval(() => load(LOG_CURRENT), 10000);
+    const id = setInterval(refresh, 10000);
     return () => clearInterval(id);
-  }, [live, file, load]);
+  }, [live, file, refresh]);
   React.useEffect(() => { setLimit(PAGE); }, [sev, src, q, range, file]);
+  const rows = win ? win.nRows : null;
 
-  const groups = React.useMemo(() => groupLogRows(rows ?? []), [rows]);
+  const groups = React.useMemo(() => (win ? win.asc.slice().reverse() : []), [win?.asc]); // eslint-disable-line react-hooks/exhaustive-deps
   const matched = React.useMemo(() => filterLogGroups(groups, { sev, src, q, since: sinceOf(range) }), [groups, sev, src, q, range]);
   const counts = React.useMemo(() => ({
     warn: groups.filter((g) => g.level === "warn").reduce((n, g) => n + g.count, 0),
@@ -140,10 +243,11 @@ function LogEvents({ tr }) {
         <span className="log-tools">
           {file === LOG_CURRENT && <label className="tf-interval"><input type="checkbox" checked={live}
             onChange={(e) => setLive(e.target.checked)} /> {tr("log.ev.live")}</label>}
-          <button className="sys-refresh" onClick={() => load(file)} disabled={busy}>{busy ? tr("sys.refreshing") : tr("sys.refresh")}</button>
+          <button className="sys-refresh" onClick={() => { refresh(); listFiles(); }} disabled={busy}>{busy ? tr("sys.refreshing") : tr("sys.refresh")}</button>
         </span>
       </div>
       {err && <div className="sys-err">{tr("tf.loadFailed")}: {err}</div>}
+      <LogPartial tr={tr} win={win} size={EV_WINDOW} earlier={earlier} busy={busy} note="log.ev.partial" />
       <div className="log-table-wrap">
         <table className="acct-table log-table">
           <thead><tr><th>{tr("log.ev.time")}</th><th>{tr("log.ev.level")}</th><th>{tr("log.ev.src")}</th><th>{tr("log.ev.text")}</th></tr></thead>
@@ -164,10 +268,10 @@ function LogEvents({ tr }) {
           </tbody>
         </table>
       </div>
-      {rows && matched.length === 0 && <p className="dim">{tr(groups.length ? "log.noMatch" : "log.empty")}</p>}
+      {rows != null && matched.length === 0 && <p className="dim">{tr(groups.length ? "log.noMatch" : "log.empty")}</p>}
       <div className="log-foot">
         <span className="dim">{tr("log.ev.shown").replace("{n}", Math.min(limit, matched.length).toLocaleString())
-          .replace("{all}", matched.length.toLocaleString()).replace("{lines}", (rows?.length ?? 0).toLocaleString())}
+          .replace("{all}", matched.length.toLocaleString()).replace("{lines}", (rows ?? 0).toLocaleString())}
           {updatedAt && <> · {tr("tf.updated")} {updatedAt.toLocaleTimeString()}</>}</span>
         {matched.length > limit && <button className="copy-btn" onClick={() => setLimit(limit + PAGE)}>{tr("log.more")}</button>}
       </div>
@@ -304,10 +408,6 @@ function LogAudit({ tr }) {
    they are listed under the log and one can be opened in place of log.txt; all
    of them download as one zip. */
 function RawLog({ tr }) {
-  const [text, setText] = React.useState("");
-  const [state, setState] = React.useState("idle");
-  const [errMsg, setErrMsg] = React.useState("");
-  const [updatedAt, setUpdatedAt] = React.useState(null);
   const [follow, setFollow] = React.useState(true);
   const boxRef = React.useRef(null);
   const [confirmClear, setConfirmClear] = React.useState(false);
@@ -315,20 +415,20 @@ function RawLog({ tr }) {
   const [files, setFiles] = React.useState([]);
   const [viewing, setViewing] = React.useState(LOG_CURRENT);
   const [listOpen, setListOpen] = React.useState(false);
-
-  const load = React.useCallback(async (name = LOG_CURRENT) => {
-    setState((p) => (p === "ok" ? "ok" : "loading"));
-    try {
-      setText(await fetchLogText(name));
-      setState("ok"); setUpdatedAt(new Date()); setErrMsg("");
-    } catch (e) { setState("error"); setErrMsg(String(e.message || e)); }
-    setFiles(await fetchLogFiles());
-  }, []);
-  React.useEffect(() => { load(LOG_CURRENT); }, [load]);
+  const { win, err: errMsg, busy, updatedAt, refresh, earlier, reload } = useLogWindow(viewing, "text", RAW_WINDOW);
+  const text = win?.text ?? "";
+  const listFiles = React.useCallback(async () => setFiles(await fetchLogFiles()), []);
+  React.useEffect(() => { listFiles(); }, [listFiles]);
+  // reading more of the file from before keeps the reader's place, not the end
+  const topRef = React.useRef(0);
   React.useLayoutEffect(() => {
-    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  }, [text, follow]);
-  const open = (name) => { setViewing(name); setFollow(true); load(name); };
+    const el = boxRef.current;
+    if (!el) return;
+    if (follow) el.scrollTop = el.scrollHeight;
+    else if (win && topRef.current && win.start < topRef.current.start) el.scrollTop += el.scrollHeight - topRef.current.height;
+    topRef.current = win ? { start: win.start, height: el.scrollHeight } : 0;
+  }, [text, follow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = (name) => { setViewing(name); setFollow(true); };
   /* Empties log.txt and the rotated files behind it; the device then writes
      who did it as the first line, which the reload below shows. The audit
      trail is not touched. */
@@ -338,30 +438,31 @@ function RawLog({ tr }) {
       const res = await fetch("/grism/task/clear_log", { method: "POST", credentials: "include" });
       if (!res.ok) throw new Error(res.status === 401 ? tr("log.clearDenied") : "HTTP " + res.status);
       setViewing(LOG_CURRENT);
-      await load(LOG_CURRENT);
+      await reload();
+      listFiles();
     } catch (e) { setClearErr(String(e.message || e)); }
   };
 
-  const lines = text ? text.replace(/\s+$/, "").split("\n") : [];
+  const nLines = win?.nRows ?? 0;
   const older = files.filter((f) => f.name !== LOG_CURRENT);
   const when = (f) => f.mtime ? new Date(f.mtime * 1000).toLocaleString() : "";
   return (
     <section className="log-pane log-raw">
       <div className="log-toolbar">
         <span className="dim">{viewing !== LOG_CURRENT && <code className="log-viewing">{viewing}</code>}
-          {" "}{tr("log.raw.lines").replace("{n}", lines.length.toLocaleString())}</span>
+          {" "}{tr("log.raw.lines").replace("{n}", nLines.toLocaleString())}</span>
         <span className="log-tools">
           {updatedAt && <span className="sys-updated">{tr("tf.updated")} {updatedAt.toLocaleTimeString()}</span>}
           <label className="tf-interval"><input type="checkbox" checked={follow}
             onChange={(e) => setFollow(e.target.checked)} /> {tr("log.follow")}</label>
-          <button className="sys-refresh" onClick={() => load(viewing)} disabled={state === "loading"}>
-            {state === "loading" ? tr("sys.refreshing") : tr("sys.refresh")}</button>
+          <button className="sys-refresh" onClick={() => { refresh(); listFiles(); }} disabled={busy}>
+            {busy ? tr("sys.refreshing") : tr("sys.refresh")}</button>
           {files.length > 0 && <a className="copy-btn log-zip" href={apiUrl("/grism/task/download_logs")}
             title={tr("log.downloadAllTip")}>{tr("log.downloadAll")}</a>}
           <button className="del" onClick={() => setConfirmClear(true)}>{tr("log.clear")}</button>
         </span>
       </div>
-      {state === "error" && <div className="sys-err">{tr("tf.loadFailed")}: {errMsg}</div>}
+      {errMsg && <div className="sys-err">{tr("tf.loadFailed")}: {errMsg}</div>}
       {clearErr && <div className="sys-err">{tr("log.clearFailed")}: {clearErr}</div>}
       {confirmClear && (
         <div className="modal-scrim" onClick={() => setConfirmClear(false)}>
@@ -401,13 +502,14 @@ function RawLog({ tr }) {
           )}
         </section>
       )}
+      <LogPartial tr={tr} win={win} size={RAW_WINDOW} earlier={earlier} busy={busy} note="log.raw.partial" />
       <pre className="syslog-box" ref={boxRef}
         onScroll={(e) => {
           const el = e.currentTarget;
           // stop following as soon as the reader scrolls away from the end
           setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
         }}>
-        {lines.length ? text : <span className="dim">{tr("log.empty")}</span>}
+        {text ? text : <span className="dim">{win ? tr("log.empty") : ""}</span>}
       </pre>
     </section>
   );

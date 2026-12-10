@@ -6734,6 +6734,82 @@ group("ACL module tables");
   check("the log page's strings exist in both languages", logKeys.length > 50 && logKeys.every((k) => I18N["zh-TW"][k])
     && Object.keys(I18N["zh-TW"]).filter((k) => /^log\.(view|ev|src|range|lv|au|act|raw)\./.test(k)).every((k) => I18N.en[k]));
   check("get_audit needs a configuration account", C.minPrivForRequest("/grism/task/get_audit?limit=5") === C.PRIV.CONFIG);
+
+  // the log read by byte ranges: a tail, what was added, what came before -- the same events as the whole file
+  let seed = 12345;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const say = ["packet work service (core #)", "receive queue over 12288 frames waiting (P0 queue # x#)", "pywww 192.168.1.# packetx login (admin)",
+    "grism_watcher reload /usr/local/grism/etc/GRISM.config.json success", "set storage H1 (core #)", "pywww 192.168.1.56 gmadmin 設定 登入伺服器 #",
+    "port 00:0c:bd:0b:dd:# link up"];
+  const entries = [];
+  for (let i = 0, t = 0; i < 3000; i++) {
+    t += rnd(3);
+    const d = new Date(2026, 11, 10, 0, 0, t);
+    const ts = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} `
+      + `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+    const k = rnd(10) < 6 && entries.length ? entries[entries.length - 1].k : rnd(say.length);
+    let e = `${ts} [${["INFO", "INFO", "WARN", "ERROR"][k % 4]}] ${say[k].replace(/#/g, () => String(rnd(40)))}\n`;
+    if (rnd(25) === 0) e += "  Traceback line one\n    second 第二行\n";
+    entries.push({ k, e });
+  }
+  const whole = entries.map((x) => x.e).join("");
+  const enc = new TextEncoder(), B = enc.encode(whole);
+  const ref = C.groupLogRows(C.parseLogText(whole));
+  const same = (a, b) => a.length === b.length && a.every((g, i) => g.key === b[i].key && g.count === b[i].count && g.ts === b[i].ts
+    && g.lastTs === b[i].lastTs && g.text === b[i].text && g.lastText === b[i].lastText);
+  // single-line entries end where a partial write may end; a multi-line one is written whole
+  const cuts = []; let at = 0;
+  for (const x of entries) { if (!x.e.includes("\n  ")) cuts.push(at + rnd(enc.encode(x.e).length)); at += enc.encode(x.e).length; cuts.push(at); }
+  let okGrow = true, okText = true, okIds = true, resets = 0;
+  for (let run = 0; run < 12; run++) {
+    // the tail as the page reads it: the last W bytes of the file as it stood
+    let size = cuts[rnd(400)];
+    const W = 200 + rnd(6000), s0 = Math.max(0, size - W);
+    let win = C.logWindowFromTail("rows", B.subarray(s0, size), s0, size);
+    let tw = C.logWindowFromTail("text", B.subarray(s0, size), s0, size);
+    for (let ci = cuts.indexOf(size) + 1; ci < cuts.length; ci += 1 + rnd(40)) {
+      size = cuts[ci];
+      const from = C.logAppendFrom(win), g = C.logWindowGrow(win, B.subarray(from, size), from, size);
+      if (!g) { resets++; okGrow = false; break; }
+      win = g;
+      const tf = C.logAppendFrom(tw); tw = C.logWindowGrow(tw, B.subarray(tf, size), tf, size);
+    }
+    if (size !== B.length) { size = B.length; const from = C.logAppendFrom(win); win = C.logWindowGrow(win, B.subarray(from), from, size);
+      const tf = C.logAppendFrom(tw); tw = C.logWindowGrow(tw, B.subarray(tf), tf, size); }
+    while (win.start > 0) { const a = Math.max(0, win.start - 100 - rnd(5000)); win = C.logWindowEarlier(win, B.subarray(a, win.start), a); }
+    while (tw.start > 0) { const a = Math.max(0, tw.start - 100 - rnd(5000)); tw = C.logWindowEarlier(tw, B.subarray(a, tw.start), a); }
+    const got = win.asc.slice().reverse();
+    if (!same(got, ref)) { okGrow = false; console.log("  run", run, "groups", got.length, ref.length); }
+    if (tw.text !== whole || tw.nRows !== whole.split("\n").length - 1) okText = false;
+    if (new Set(got.map((g) => g.id)).size !== got.length) okIds = false;
+  }
+  check("a tail, then what was added, then what came before: the whole file's events", okGrow && resets === 0);
+  check("... and its text, line for line", okText);
+  check("... with ids that stay unique", okIds);
+  const w0 = C.logWindowFromTail("rows", B.subarray(B.length - 2000), B.length - 2000, B.length);
+  check("a tail read from the middle starts at a line", w0.start > B.length - 2000 && B[w0.start - 1] === 10 && w0.end === B.length && w0.aligned);
+  check("nothing added: the same window", C.logWindowGrow(w0, B.subarray(B.length - 1), B.length - 1, B.length) === w0);
+  check("a file shorter than the window is read afresh", C.logWindowGrow(w0, new Uint8Array(0), C.logAppendFrom(w0), 100) === null);
+  const other = enc.encode("x".repeat(B.length + 10));
+  check("a file emptied and grown past the window is read afresh", C.logWindowGrow(w0, other.subarray(B.length - 1), B.length - 1, other.length) === null);
+  check("a read from elsewhere is refused", C.logWindowGrow(w0, B.subarray(B.length - 5), B.length - 5, B.length) === null
+    && C.logWindowEarlier(w0, B.subarray(0, w0.start - 1), 0) === null);
+  const half = enc.encode("2026-12-10 01:00:00 [INFO] one\n2026-12-10 01:00:01 [INFO] tw");
+  let hw = C.logWindowFromTail("rows", half, 0, half.length);
+  check("a line still being written waits", hw.nRows === 1 && hw.end === 31);
+  const full = enc.encode("2026-12-10 01:00:00 [INFO] one\n2026-12-10 01:00:01 [INFO] two\n");
+  hw = C.logWindowGrow(hw, full.subarray(30), 30, full.length);
+  check("... and comes whole with the next read", hw.nRows === 2 && hw.asc[1].text === "two" && hw.end === full.length);
+  const lead = enc.encode("2026-12-10 01:00:00 [ERROR] boom\n  at a\n  at b\n2026-12-10 01:00:02 [INFO] next\n");
+  let lw = C.logWindowFromTail("rows", lead.subarray(10), 10, lead.length);
+  check("a window from the middle keeps the lines carrying on a row before it", lw.lead === "  at a\n  at b" && lw.nRows === 1);
+  lw = C.logWindowEarlier(lw, lead.subarray(0, lw.start), 0);
+  check("... and gives them to that row once it is read", lw.nRows === 2 && lw.lead === "" && lw.asc[0].text === "boom\n  at a\n  at b");
+  const cont = enc.encode("2026-12-10 01:00:00 [ERROR] boom\n");
+  let cw = C.logWindowFromTail("rows", cont, 0, cont.length);
+  const cont2 = enc.encode("2026-12-10 01:00:00 [ERROR] boom\n  at a\n");
+  cw = C.logWindowGrow(cw, cont2.subarray(cont.length - 1), cont.length - 1, cont2.length);
+  check("a carried-on line written after its row joins it", cw.nRows === 1 && cw.asc[0].text === "boom\n  at a");
 }
 
 /* ---------- results ---------- */
