@@ -4125,6 +4125,7 @@ const CONFIG_PATHS = [
   /^\/grism\/task\/(get_alert_email|set_alert_email|test_alert_email)/,   // the SMTP account
   /^\/grism\/task\/set_(alert_rules|service_state|im_speed|t12s_speed|debug_core)/,
   /^\/grism\/task\/(reboot|clear_log|restart_grism|test_alert_trap|get_core_file|del_core_file)/,
+  /^\/grism\/task\/get_audit/,                                     // the audit trail (config, as pywww has it)
   /^\/grism\/task\/(set|submit)_(switch_interface|cpss_)/,       // the Q16's switch
 ];
 export function minPrivForRequest(url, method = "GET") {
@@ -9373,3 +9374,121 @@ export function alertValueText(a) {
 }
 
 export const alertUnacked = (alerts) => (alerts?.active ?? []).filter((a) => !a.acked).length;
+
+/* ---------------------------------------------------------------- system log
+   log.txt read as rows for the log page's 事件 view: `YYYY-MM-DD HH:MM:SS
+   [LEVEL] text`, and a line that is not one carried on the line before it.
+   Every program of the box writes the one file and none names itself, so the
+   source is worked out from the text -- pywww prefixes its own lines, the
+   watcher and the boot scripts have a handful of shapes, everything else is
+   the packet engine -- and the page says it is a guess. */
+export const LOG_SOURCES = ["engine", "system", "web", "alert"];
+const LOG_LINE_RE = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) \[(\w+)\] ?(.*)$/;
+const LOG_LEVEL = { INFO: "info", WARN: "warn", WARNING: "warn", ERROR: "error", CRITICAL: "error", DEBUG: "info" };
+const LOG_SYSTEM_RE = new RegExp("^(" + [
+  "(grism|sshd|pywww|nginx|snmpd|sub-snmpd|lldpd|cpss|grism_syslogd)( start| stop|:)", "grism_watcher",
+  "create hugepage", "wait \\d+ seconds", "ipopt_drop", "linux_on_cpu0", "ssh:", "nginx:", "ntpd ", "/usr/", "/bin/",
+  "update ", "update firmware", "reboot", "halt", "storage ", "grism_mount", "mount ", "time zone", "set time", "watcher",
+  "grism reload$", "reload grism", "killall", "tar ", "sync", "debug core", "core dump", "portmode", "port mode",
+].join("|") + ")", "i");
+const IP_RE = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7})$/i;
+
+export function logSource(text) {
+  if (text.startsWith("pywww ")) return /^pywww alert /.test(text) ? "alert" : "web";
+  return LOG_SYSTEM_RE.test(text) ? "system" : "engine";
+}
+
+export function parseLogText(text) {
+  const rows = [];
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const m = LOG_LINE_RE.exec(line);
+    if (!m) {
+      if (line.trim() && rows.length) rows[rows.length - 1].text += "\n" + line;
+      continue;
+    }
+    const ts = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+    rows.push({ ts, level: LOG_LEVEL[m[7].toUpperCase()] ?? "info", src: logSource(m[8]), text: m[8] });
+  }
+  return rows;
+}
+
+/* Lines in a row that say the same thing -- the same level, source and words,
+   the numbers aside -- are one event with a count: twenty-three "packet work
+   service (core N)" at an engine start, a warning repeated every minute while
+   a condition lasts. Oldest first in, newest first out. */
+export function groupLogRows(rows) {
+  const out = [];
+  let prev = null;
+  rows.forEach((r, i) => {
+    const key = r.level + "|" + r.src + "|" + r.text.replace(/[0-9a-f]{2,}(:[0-9a-f]{2,})+|\d+/gi, "#");
+    if (prev && prev.key === key) {
+      prev.count++; prev.lastTs = r.ts; prev.lastText = r.text;
+      return;
+    }
+    // id: the place of its first line, which stays put as the file grows -- the
+    // same words at the same second can come back later, so the text is no key
+    prev = { ...r, id: i, key, count: 1, lastTs: r.ts, lastText: r.text };
+    out.push(prev);
+  });
+  return out.reverse();
+}
+
+export function filterLogGroups(groups, { sev = "", src = "", q = "", since = 0 } = {}) {
+  const needle = q.trim().toLowerCase();
+  return groups.filter((g) =>
+    (!sev || (sev === "error" ? g.level === "error" : g.level !== "info"))
+    && (!src || g.src === src)
+    && (!since || g.lastTs >= since)
+    && (!needle || g.text.toLowerCase().includes(needle) || g.lastText.toLowerCase().includes(needle)));
+}
+
+/* The audit trail's kinds, first match wins -- the same table as ACTIONS in
+   pywww's audit.py, which a box with that module answers get_audit from; this
+   copy reads log.txt for a box without it. */
+export const AUDIT_ACTIONS = [
+  ["signin", /^(login\b|logout\b|sign-in )|invalid( \(local login host\))?$|^tacacs |^radius /i],
+  ["account", /^(create user|delete user|set user|change password|api token|set local login hosts|restore: (accounts|the backup's accounts|www\.json))/i],
+  ["alert", /^(ack alert|test alert)/i],
+  ["packet", /^(submit|save save-config|delete save-config|describe save-config|module |reload config \(module|rollback|confirm)/i],
+  ["firmware", /^(update\b|download failed|download: no such release|upload component)/i],
+  ["system", /^(reboot|halt|restart grism|backup|restore|cleared the system log|delete core|debug core|factory)/i],
+  ["file", /^(download |delete |upload )/i],
+  ["config", /^(set |reload config|alert e-mail|webhooks|storage|port mode|start |stop |restarted |snmp)/i],
+];
+export const AUDIT_ACTION_KEYS = [...AUDIT_ACTIONS.map(([k]) => k), "other"];
+const AUDIT_FAILED = /\b(refused|failed|fail|invalid|could not|not allowed|denied)\b/i;
+export function auditAction(detail) {
+  return (AUDIT_ACTIONS.find(([, re]) => re.test(detail)) ?? ["other"])[0];
+}
+
+/* The request lines of parsed log rows as audit entries, newest first: what
+   the page shows for a box whose pywww keeps no trail of its own. */
+export function auditFromLog(rows) {
+  const out = [];
+  rows.forEach((r, i) => {
+    const m = /^pywww (\S+) (\S*) ([\s\S]+)$/.exec(r.text);
+    if (!m || !IP_RE.test(m[1])) return;
+    const detail = m[3].trim();
+    out.push({ id: i + 1, ts: r.ts / 1000, who: m[2], ip: m[1], action: auditAction(detail), detail, level: r.level,
+      ok: r.level === "info" && !AUDIT_FAILED.test(detail) });
+  });
+  return out.reverse();
+}
+
+export function filterAudit(entries, { action = "", q = "", since = 0, failed = false } = {}) {
+  const needle = q.trim().toLowerCase();
+  return entries.filter((e) => (!action || e.action === action) && (!failed || !e.ok)
+    && (!since || e.ts * 1000 >= since)
+    && (!needle || `${e.who} ${e.ip} ${e.detail}`.toLowerCase().includes(needle)));
+}
+
+/* The query string of a get_audit request for the page's filters. */
+export function auditQuery({ action = "", q = "", since = 0, failed = false } = {}, extra = {}) {
+  const p = new URLSearchParams();
+  if (action) p.set("action", action);
+  if (q.trim()) p.set("q", q.trim());
+  if (since) p.set("from", String(Math.floor(since / 1000)));
+  if (failed) p.set("failed", "1");
+  for (const [k, v] of Object.entries(extra)) if (v !== "" && v != null) p.set(k, String(v));
+  return p.toString();
+}

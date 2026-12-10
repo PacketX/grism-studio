@@ -5,6 +5,7 @@ import { apiUrl, API_BASE, MANAGER, managerFetch } from "./api-base.js";
 import { PacketxLogo } from "./PacketxLogo.jsx";
 import ModulesTab, { TagList } from "./ModulesTab.jsx";
 import { ChainRules } from "./AclModule.jsx";
+import SystemLogTab from "./SystemLog.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
@@ -1563,7 +1564,7 @@ export default function GrismStudio() {
           <SystemStatusTab loggedIn={!!login.who} t={t} alerts={alerts} canAck={privAtLeast(login.priv, PRIV.OPERATOR)} onAck={ackAlert} />
         )}
         {tab === "syslog" && (
-          <SystemLogTab loggedIn={!!login.who} t={t} />
+          <SystemLogTab loggedIn={!!login.who} t={t} priv={login.priv} />
         )}
         {tab === "settings" && (
           <SettingsTab loggedIn={!!login.who} readOnly={login.ro} priv={login.priv} t={t} lang={lang} portOptions={devicePorts ?? DEFAULT_PORTS} onSignedOut={doLogout} docFile={docFile}
@@ -2506,134 +2507,6 @@ function FilePick({ accept, file, onPick, tr, hint }) {
       <span className="file-name mono">{file ? file.name : tr("set.noFile")}</span>
       {file && <span className="file-size mono">{fmtBytes(file.size)}</span>}
       {wrong && <span className="file-warn">{tr("set.fileNameHint")} {hint}</span>}
-    </div>
-  );
-}
-
-/* The device's log, as plain text. It's append-only, so the view stays pinned to
-   the newest line unless the reader has scrolled up to look at something.
-
-   grism rotates it past 10 MB into log.txt.1 ... .4, which the page used to
-   have no way to reach. When there are any, they are listed under the log the
-   way the export page lists the other config files, and one can be opened in
-   place of log.txt; all of them, log.txt included, download as one zip. */
-const LOG_CURRENT = "log.txt";
-function SystemLogTab({ loggedIn, t }) {
-  const tr = t || ((k) => k);
-  const [text, setText] = React.useState("");
-  const [state, setState] = React.useState("idle");
-  const [errMsg, setErrMsg] = React.useState("");
-  const [updatedAt, setUpdatedAt] = React.useState(null);
-  const [follow, setFollow] = React.useState(true);
-  const boxRef = React.useRef(null);
-  const [confirmClear, setConfirmClear] = React.useState(false);
-  const [clearErr, setClearErr] = React.useState("");
-  const [files, setFiles] = React.useState([]);       // [{name, size, mtime}] from the device
-  const [viewing, setViewing] = React.useState(LOG_CURRENT);
-  const [listOpen, setListOpen] = React.useState(false);
-
-  const load = React.useCallback(async (name = LOG_CURRENT) => {
-    setState((p) => (p === "ok" ? "ok" : "loading"));
-    try {
-      const res = await fetch(name === LOG_CURRENT ? "/grism/get_log"
-        : "/grism/task/get_log_file?name=" + encodeURIComponent(name), { credentials: "include" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      setText(await res.text());
-      setState("ok"); setUpdatedAt(new Date()); setErrMsg("");
-    } catch (e) { setState("error"); setErrMsg(String(e.message || e)); }
-    // the list rides along: a refresh is also when a rotation shows up. A
-    // device whose pywww predates the endpoint just has no list.
-    try {
-      const res = await fetch("/grism/task/get_log_files", { credentials: "include" });
-      setFiles(res.ok ? ((await res.json()).files ?? []) : []);
-    } catch { setFiles([]); }
-  }, []);
-  React.useEffect(() => { if (loggedIn) load(LOG_CURRENT); }, [loggedIn, load]);
-  React.useLayoutEffect(() => {
-    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  }, [text, follow]);
-  const open = (name) => { setViewing(name); setFollow(true); load(name); };
-  /* Empties log.txt and the rotated files behind it; the device then writes
-     who did it as the first line, which the reload below shows. */
-  const clearLog = async () => {
-    setConfirmClear(false); setClearErr("");
-    try {
-      const res = await fetch("/grism/task/clear_log", { method: "POST", credentials: "include" });
-      if (!res.ok) throw new Error(res.status === 401 ? tr("log.clearDenied") : "HTTP " + res.status);
-      setViewing(LOG_CURRENT);
-      await load(LOG_CURRENT);
-    } catch (e) { setClearErr(String(e.message || e)); }
-  };
-
-  if (!loggedIn) return <div className="sys-wrap"><div className="sys-need-login">{tr("tf.needLogin")}</div></div>;
-  const lines = text ? text.replace(/\s+$/, "").split("\n") : [];
-  const older = files.filter((f) => f.name !== LOG_CURRENT);
-  const when = (f) => f.mtime ? new Date(f.mtime * 1000).toLocaleString() : "";
-
-  return (
-    <div className="sys-wrap">
-      <div className="sys-head">
-        <h2 className="sys-title">{tr("log.title")}
-          {viewing !== LOG_CURRENT && <code className="log-viewing">{viewing}</code>}
-          <span className="sys-card-metric">{lines.length}</span></h2>
-        <div className="sys-controls">
-          {updatedAt && <span className="sys-updated">{tr("tf.updated")} {updatedAt.toLocaleTimeString()}</span>}
-          <label className="tf-interval"><input type="checkbox" checked={follow}
-            onChange={(e) => setFollow(e.target.checked)} /> {tr("log.follow")}</label>
-          <button className="sys-refresh" onClick={() => load(viewing)} disabled={state === "loading"}>
-            {state === "loading" ? tr("sys.refreshing") : tr("sys.refresh")}</button>
-          {files.length > 0 && <a className="copy-btn log-zip" href={apiUrl("/grism/task/download_logs")}
-            title={tr("log.downloadAllTip")}>{tr("log.downloadAll")}</a>}
-          <button className="del" onClick={() => setConfirmClear(true)}>{tr("log.clear")}</button>
-        </div>
-      </div>
-      {state === "error" && <div className="sys-err">{tr("tf.loadFailed")}: {errMsg}</div>}
-      {clearErr && <div className="sys-err">{tr("log.clearFailed")}: {clearErr}</div>}
-      {confirmClear && (
-        <div className="modal-scrim" onClick={() => setConfirmClear(false)}>
-          <div className="modal modal-warn" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title">{tr("log.clearTitle")}</div>
-            <p className="modal-body">{tr("log.clearBody")}</p>
-            <button className="opt drop" onClick={clearLog}><span className="opt-name">{tr("log.clear")}</span></button>
-            <button className="opt-cancel" onClick={() => setConfirmClear(false)}>{tr("common.cancel")}</button>
-          </div>
-        </div>
-      )}
-      {older.length > 0 && (
-        <section className="xfiles log-files">
-          <button className="xf-toggle" onClick={() => setListOpen(!listOpen)} aria-expanded={listOpen}>
-            {tr("log.otherFiles")}<span className="xf-count">{older.length}</span>
-            <span className="xf-chev">{listOpen ? tr("xf.hide") : tr("xf.show")}</span>
-          </button>
-          {listOpen && (
-            <div className="xf-body">
-              <p className="xf-note">{tr("log.otherNote")}</p>
-              <ul className="xf-list">
-                {files.map((f) => (
-                  <li key={f.name} className={viewing === f.name ? "on" : ""}>
-                    <code className="xf-name">{f.name}</code>
-                    <span className="xf-size">{formatFileSize(f.size)} · {when(f)}
-                      {f.name === LOG_CURRENT && <span> · {tr("log.current")}</span>}</span>
-                    {viewing === f.name
-                      ? <span className="xf-size log-shown">{tr("log.shown")}</span>
-                      : <button className="copy-btn" onClick={() => open(f.name)}>{tr("xf.open")}</button>}
-                    <a className="copy-btn" download={f.name} href={apiUrl(f.name === LOG_CURRENT ? "/grism/get_log"
-                      : "/grism/task/get_log_file?name=" + encodeURIComponent(f.name))}>{tr("xf.download")}</a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-      )}
-      <pre className="syslog-box" ref={boxRef}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          // stop following as soon as the reader scrolls away from the end
-          setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
-        }}>
-        {lines.length ? text : <span className="dim">{tr("log.empty")}</span>}
-      </pre>
     </div>
   );
 }

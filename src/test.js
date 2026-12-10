@@ -6668,6 +6668,73 @@ group("ACL module tables");
     && Object.keys(I18N["zh-TW"]).filter((k) => k.startsWith("stg.")).every((k) => I18N.en[k]), stgKeys.filter((k) => !I18N["zh-TW"][k]).join());
 }
 
+/* ---------- the system log page: events and audit (SystemLog.jsx) ---------- */
+{
+  group("system log: events and audit");
+  const text = [
+    "2026-12-09 05:38:48 [INFO] grism start",
+    "2026-12-09 05:38:48 [INFO] nginx start",
+    "2026-12-09 05:38:53 [INFO] packet work service (core 1)",
+    "2026-12-09 05:38:53 [INFO] packet work service (core 2)",
+    "2026-12-09 05:38:53 [INFO] packet work service (core 3)",
+    "2026-12-09 05:38:54 [INFO] linux_on_cpu0: 487 interrupts and 47 processes on CPU 0",
+    "  a continuation line",
+    "2026-12-09 05:39:08 [INFO] pywww 192.168.1.56 packetx login (admin)",
+    "2026-12-09 05:40:00 [WARN] receive queue over 12288 frames waiting (P0 queue 5 x11, last 14319)",
+    "2026-12-09 05:41:00 [WARN] receive queue over 12288 frames waiting (P0 queue 3 x2, last 13000)",
+    "2026-12-09 05:42:00 [ERROR] pywww 192.168.1.76 bob sign-in refused: tacacs authenticate invalid",
+    "2026-12-09 05:42:05 [WARN] pywww alert raised rx_queue P0 value=3 threshold=1",
+    "2026-12-09 05:43:00 [INFO] pywww fe80::1 token:gm-1-config submit run.xml",
+    "2026-12-09 05:44:00 [INFO] pywww httpd start",
+  ].join("\r\n") + "\r\n";
+  const rows = C.parseLogText(text);
+  check("log.txt parses into rows, a continuation line carried on the one before", rows.length === 13
+    && rows[5].text.endsWith("\n  a continuation line") && rows[7].level === "warn" && rows[9].level === "error");
+  check("sources from the text", ["system", "system", "engine", "engine", "engine", "system", "web", "engine", "engine", "web", "alert", "web", "web"]
+    .every((s, i) => rows[i].src === s), rows.map((r) => r.src).join());
+  check("the watcher's own lines and the boot scripts' are the system's, the engine's services the engine's",
+    C.logSource("grism_watcher reload /usr/local/grism/etc/GRISM.config.json success") === "system"
+    && C.logSource("nginx: made the account www-data its workers run as: group 33 user 33") === "system"
+    && C.logSource("live list load service (core 0)") === "engine"
+    && C.logSource("set storage H1 (core 3)") === "engine"
+    && C.logSource("work lcores 1-23: queue q of every port to lcore 1 + q % 23; rx/tx queues P0 23/23") === "engine");
+  const g = C.groupLogRows(rows);
+  check("lines in a row saying the same thing are one event with a count, newest first",
+    g.length === 10 && g[0].text === "pywww httpd start" && g.find((x) => x.text.startsWith("packet work"))?.count === 3
+    && g.find((x) => x.text.startsWith("receive queue"))?.count === 2
+    && g.find((x) => x.text.startsWith("receive queue"))?.lastText.includes("queue 3")
+    && new Set(g.map((x) => x.id)).size === g.length, g.map((x) => x.count).join());
+  check("filters: warnings and errors, errors, a source, a search, a time",
+    C.filterLogGroups(g, { sev: "warn" }).length === 3 && C.filterLogGroups(g, { sev: "error" }).length === 1
+    && C.filterLogGroups(g, { src: "system" }).length === 3 && C.filterLogGroups(g, { q: "CORE 2" }).length === 0
+    && C.filterLogGroups(g, { q: "core 3" }).length === 1
+    && C.filterLogGroups(g, { since: new Date(2026, 11, 9, 5, 42).getTime() }).length === 4);
+  const au = C.auditFromLog(rows);
+  check("a box without the trail: the request lines of log.txt, newest first", au.length === 3
+    && au[0].who === "token:gm-1-config" && au[0].ip === "fe80::1" && au[0].action === "packet" && au[0].ok
+    && au[1].who === "bob" && au[1].action === "signin" && !au[1].ok && au[2].action === "signin" && au[2].ok);
+  check("audit filters as the box's", C.filterAudit(au, { failed: true }).length === 1 && C.filterAudit(au, { action: "signin" }).length === 2
+    && C.filterAudit(au, { q: "192.168.1.56" }).length === 1);
+  check("the get_audit query", C.auditQuery({ action: "signin", q: " bob ", since: 1796000000000, failed: true }, { limit: 200, before: 0 })
+    === "action=signin&q=bob&from=1796000000&failed=1&limit=200&before=0");
+  // the same table as pywww's audit.py ACTIONS: every case of its host test classifies alike here
+  const py = readFileSync("/data/Grism-dpdk/scripts/pywww/pywww/audit.py", "utf8");
+  const pyKeys = [...py.matchAll(/^\s+\("(\w+)", r"/gm)].map((m) => m[1]);
+  check("the kinds are pywww's, in its order", JSON.stringify(pyKeys) === JSON.stringify(C.AUDIT_ACTION_KEYS.slice(0, -1)), pyKeys.join());
+  const pyRes = [...py.matchAll(/^\s+\("(\w+)", r"(.*)"\),$/gm)].map((m) => m[2]);
+  check("each kind's pattern is pywww's", pyRes.length === C.AUDIT_ACTIONS.length
+    && C.AUDIT_ACTIONS.every(([, re], i) => re.source === pyRes[i]), pyRes.find((r, i) => C.AUDIT_ACTIONS[i]?.[1].source !== r));
+  const cases = [["login (admin)", "signin"], ["sign-in refused: x invalid", "signin"], ["create user a (view)", "account"],
+    ["API token created: x", "account"], ["set user a level config", "account"], ["submit run.xml", "packet"],
+    ["reload config (module mec#1)", "packet"], ["reload config", "config"], ["update grism-bin.tgz", "firmware"],
+    ["delete core x", "system"], ["delete a H1 in b", "file"], ["test alert e-mail to a", "alert"], ["alert e-mail on", "config"], ["what", "other"]];
+  check("kinds of common lines", cases.every(([d, k]) => C.auditAction(d) === k), cases.filter(([d, k]) => C.auditAction(d) !== k).join(";"));
+  const logKeys = Object.keys(I18N.en).filter((k) => /^log\.(view|ev|src|range|lv|au|act|raw)\./.test(k));
+  check("the log page's strings exist in both languages", logKeys.length > 50 && logKeys.every((k) => I18N["zh-TW"][k])
+    && Object.keys(I18N["zh-TW"]).filter((k) => /^log\.(view|ev|src|range|lv|au|act|raw)\./.test(k)).every((k) => I18N.en[k]));
+  check("get_audit needs a configuration account", C.minPrivForRequest("/grism/task/get_audit?limit=5") === C.PRIV.CONFIG);
+}
+
 /* ---------- results ---------- */
 console.log("\n" + "=".repeat(40));
 console.log(`  ${_pass} passed, ${_fail} failed`);
