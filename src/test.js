@@ -6695,6 +6695,7 @@ group("ACL module tables");
   check("the watcher's own lines and the boot scripts' are the system's, the engine's services the engine's",
     C.logSource("grism_watcher reload /usr/local/grism/etc/GRISM.config.json success") === "system"
     && C.logSource("nginx: made the account www-data its workers run as: group 33 user 33") === "system"
+    && C.logSource("logkeep: this box started at 2026-12-10 12:17:57; its log.txt from then on follows, kept on this box's disk every 30 s") === "system"
     && C.logSource("live list load service (core 0)") === "engine"
     && C.logSource("set storage H1 (core 3)") === "engine"
     && C.logSource("work lcores 1-23: queue q of every port to lcore 1 + q % 23; rx/tx queues P0 23/23") === "engine");

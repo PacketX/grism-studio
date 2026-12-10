@@ -134,7 +134,7 @@ function LogEvents({ tr }) {
         {files.length > 1 && (
           <select className="log-sel" value={file} onChange={(e) => setFile(e.target.value)} aria-label={tr("log.ev.file")}>
             {files.map((f) => <option key={f.name} value={f.name}>
-              {f.name === LOG_CURRENT ? tr("log.ev.fileCurrent") : f.name} · {formatFileSize(f.size)}</option>)}
+              {f.name === LOG_CURRENT ? tr("log.ev.fileCurrent") : f.name}{f.kept ? " · " + tr("log.kept") : ""} · {formatFileSize(f.size)}</option>)}
           </select>
         )}
         <span className="log-tools">
@@ -387,7 +387,8 @@ function RawLog({ tr }) {
                   <li key={f.name} className={viewing === f.name ? "on" : ""}>
                     <code className="xf-name">{f.name}</code>
                     <span className="xf-size">{formatFileSize(f.size)} · {when(f)}
-                      {f.name === LOG_CURRENT && <span> · {tr("log.current")}</span>}</span>
+                      {f.name === LOG_CURRENT && <span> · {tr("log.current")}</span>}
+                      {f.kept && <span className="log-kept" title={tr("log.keptTip")}> · {tr("log.kept")}</span>}</span>
                     {viewing === f.name
                       ? <span className="xf-size log-shown">{tr("log.shown")}</span>
                       : <button className="copy-btn" onClick={() => open(f.name)}>{tr("xf.open")}</button>}

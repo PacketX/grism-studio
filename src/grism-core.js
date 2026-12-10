@@ -9390,6 +9390,7 @@ const LOG_SYSTEM_RE = new RegExp("^(" + [
   "create hugepage", "wait \\d+ seconds", "ipopt_drop", "linux_on_cpu0", "ssh:", "nginx:", "ntpd ", "/usr/", "/bin/",
   "update ", "update firmware", "reboot", "halt", "storage ", "grism_mount", "mount ", "time zone", "set time", "watcher",
   "grism reload$", "reload grism", "killall", "tar ", "sync", "debug core", "core dump", "portmode", "port mode",
+  "logkeep:",
 ].join("|") + ")", "i");
 const IP_RE = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7})$/i;
 
