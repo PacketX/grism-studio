@@ -307,6 +307,11 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-bk-picked{display:flex; align-items:center; gap:8px; margin:6px 0 10px; padding:8px 12px; border:1px solid var(--line);
   border-radius:6px; background:rgba(var(--accent-rgb), .06);}
 .mgr-bk-bulk{margin:0 0 8px 18px; padding:0;}
+/* the firmware image library by model (manager 0.21.4), the same rows as the backup list */
+.mgr-fw-imgbar{margin:14px 0 6px; gap:8px;}
+.mgr-fw-imgbar .mgr-sub{margin:0;}
+.mgr-fw-imgbar .mgr-bk-n{margin-left:0;}
+.mgr-fw-table .mgr-tag{white-space:nowrap;}
 
 /* the job history's toolbar (0.21.2): filter, count, retention in one row */
 .mgr-job-filter{flex-wrap:wrap; gap:8px; margin-bottom:6px;}

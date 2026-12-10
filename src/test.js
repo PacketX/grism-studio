@@ -6133,6 +6133,24 @@ group("manager: firmware and backups");
   check("a plan: a chosen image wins", MG.firmwarePlan(nodes, [10], imgs, { Q16: 1 })[0].image.id === 1);
   check("a plan: unselected nodes are out", MG.firmwarePlan(nodes, [11], imgs).length === 1);
   check("one image a model goes to the job", MG.planImages(plan).sort().join() === "2,3");
+  {
+    // the library by model (manager 0.21.4): the newest by release, not by upload; ties by upload, then id
+    const lib = [...imgs, { id: 4, model: "Q16", version: "7.6.261111.1", uploaded: 2, size: 5 }, { id: 5, model: "Q16", version: "7.6.261030.1", uploaded: 9, size: 7 },
+                 { id: 6, model: "G8S", version: "6.6.261210.1", arch: "mips64", uploaded: 1, size: 3 }];
+    const g = MG.imageGroups(lib, nodes);
+    check("imageGroups: one group a model, by name", g.map((x) => x.model).join() === "G8S,HL1,Q16", g.map((x) => x.model).join());
+    const q = g[2];
+    check("imageGroups: newest release first, a tie by upload then id; the rest is what keep-newest deletes",
+      q.items.map((i) => i.id).join() === "4,2,5,1" && q.newest.id === 4 && q.older.join() === "2,5,1" && q.bytes === 12, q.items.map((i) => i.id).join());
+    check("imageGroups: a model with one image deletes nothing; nodes of the model counted",
+      g[0].older.length === 0 && g[0].nodes.length === 1 && g[1].nodes[0].id === 11 && g[0].arch === "mips64" && MG.imageGroups([], nodes).length === 0);
+    check("nodesRunning: model, release and revision", MG.nodesRunning(imgs[2], nodes).map((n) => n.id).join() === "11"
+      && MG.nodesRunning({ ...imgs[2], revision: "7ff0661a697e" }, nodes).length === 0 && MG.nodesRunning(imgs[0], nodes).length === 0);
+    const fwKeys = ["fw.libCount", "fw.count", "fw.count1", "fw.nodesOf", "fw.noNodesOf", "fw.newestTag", "fw.newestHint", "fw.runBy",
+      "fw.pickGroup", "fw.pickOne", "fw.picked", "fw.deletePicked", "fw.bulkTitle", "fw.bulkOf", "fw.bulkAll", "fw.keepNewest",
+      "fw.keepTitle", "fw.keepBody", "fw.keepRow", "fw.keepRunning", "fw.keepGo", "fw.deleted", "fw.inUse"];
+    check("image library strings in both languages", fwKeys.every((k) => MI18N.en[k] && MI18N["zh-TW"][k]), fwKeys.filter((k) => !MI18N.en[k] || !MI18N["zh-TW"][k]).join(","));
+  }
   check("revisions, shortened or not", MG.sameRevision("6d7ad4c8563c", "6d7ad4c8563c4c15") && !MG.sameRevision("6d7ad4c", "7ff0661")
     && MG.sameRevision("", "abc") && !MG.sameRevision("abc", "abd"));
   check("job tones", MG.jobTone("done") === "ok" && MG.jobTone("failed") === "bad" && MG.jobTone("running") === "run"

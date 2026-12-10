@@ -224,10 +224,29 @@ export function versionCompare(a, b) {
   return 0;
 }
 
-/* The images there are for one model, newest release first (then newest upload). */
+/* The images there are for one model, newest release first (then newest upload): the first is the one a
+   firmware job gives that model's nodes, as the manager's newest_for picks it. */
 export function imagesFor(images, model) {
   return (images || []).filter((i) => i.model === model)
-    .sort((a, b) => versionCompare(b.version, a.version) || (b.uploaded || 0) - (a.uploaded || 0));
+    .sort((a, b) => versionCompare(b.version, a.version) || (b.uploaded || 0) - (a.uploaded || 0) || (b.id || 0) - (a.id || 0));
+}
+
+/* The managed nodes that run an image: its model, its release and its revision. */
+export function nodesRunning(img, nodes) {
+  return (nodes || []).filter((n) => n.model === img.model && n.firmware === img.version && sameRevision(img.revision, n.revision));
+}
+
+/* The image library by model (manager 0.21.4; the user, 2026-12-10: 映像檔多的話有點亂 幫我整理, 另外幫我新增只保留
+   最新的其他刪除的選項): one group a model, by name, each { model, arch, items (newest first, as imagesFor),
+   newest, older (the ids "keep only the newest" deletes), bytes, nodes (managed nodes of that model) }. */
+export function imageGroups(images, nodes) {
+  const models = [...new Set((images || []).map((i) => i.model))].sort((a, b) => String(a).localeCompare(String(b)));
+  return models.map((model) => {
+    const items = imagesFor(images, model);
+    return { model, arch: items[0].arch || "", items, newest: items[0], older: items.slice(1).map((i) => i.id),
+             bytes: items.reduce((a, i) => a + (Number(i.size) || 0), 0),
+             nodes: (nodes || []).filter((n) => n.model === model) };
+  });
 }
 
 /* What a batch update would do: per selected node, the image its model gets

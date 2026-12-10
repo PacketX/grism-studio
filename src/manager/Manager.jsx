@@ -1103,6 +1103,14 @@ function FirmwareView({ t, call }) {
   const [delImg, setDelImg] = useState(null);
   const [job, setJob] = useState(null);
   const [err, setErr] = useState("");
+  const [note, setNote] = useState("");                     // what a bulk delete did
+  // the library by model, folded (manager 0.21.4; the user, 2026-12-10: 映像檔多的話有點亂 幫我整理 另外幫我新增
+  // 只保留最新的其他刪除的選項): a group row a model, ticks for deleting several, "keep only each model's newest"
+  const [open, setOpen] = useState(() => new Set());        // the models unfolded
+  const [shut, setShut] = useState(() => new Set());        // ...and folded, where a lone model starts open
+  const [picked, setPicked] = useState(() => new Set());    // image ids ticked
+  const [bulk, setBulk] = useState(false);
+  const [keepAsk, setKeepAsk] = useState(false);
   const fileRef = useRef(null);
   const load = useCallback(async () => {
     try {
@@ -1129,6 +1137,25 @@ function FirmwareView({ t, call }) {
     } catch (e) { setUp(null); setErr(e.message); }
     if (fileRef.current) fileRef.current.value = "";
   };
+  const groups = M.imageGroups(images, nodes);
+  const lone = groups.length === 1;
+  const isOpen = (g) => (lone ? !shut.has(g.model) : open.has(g.model));
+  const flip = (key) => (cur) => { const x = new Set(cur); if (x.has(key)) x.delete(key); else x.add(key); return x; };
+  const pickIds = (ids, on) => setPicked((cur) => { const x = new Set(cur); for (const id of ids) { if (on) x.add(id); else x.delete(id); } return x; });
+  const pickedRows = (images || []).filter((i) => picked.has(i.id));
+  const pickedBytes = pickedRows.reduce((a, i) => a + (Number(i.size) || 0), 0);
+  const olderN = groups.reduce((a, g) => a + g.older.length, 0);
+  const runBy = (img) => M.nodesRunning(img, nodes).map((n) => n.name).join(", ");
+  const bulkDone = (r) => {
+    setNote(t("fw.deleted").replace("{n}", r.deleted).replace("{size}", fmtBytes(r.bytes || 0))
+      + (r.in_use?.length ? " " + t("fw.inUse").replace("{n}", r.in_use.length) : ""));
+  };
+  const bulkDelete = async (body) => {
+    setErr(""); setNote("");
+    try { bulkDone(await call("/api/v1/images/delete", { method: "POST", body })); setPicked(new Set()); }
+    catch (e) { setErr(e.message); }
+    setBulk(false); setKeepAsk(false); load();
+  };
   const start = async () => {
     setAsk(false); setErr("");
     try {
@@ -1154,24 +1181,77 @@ function FirmwareView({ t, call }) {
           <button className="sys-refresh" disabled={!!up} onClick={() => fileRef.current?.click()}>{t("fw.upload")}</button>
         </div>
         <p className="set-hint">{t("fw.batchLead")} {t("fw.imagesLead")}</p>
-        <h4 className="mgr-sub">{t("fw.images")}</h4>
+        <div className="mgr-toolbar mgr-fw-imgbar">
+          <h4 className="mgr-sub">{t("fw.images")}</h4>
+          {images && images.length > 0 && <span className="mgr-dim mgr-bk-n">
+            {t("fw.libCount").replace("{n}", images.length).replace("{m}", groups.length).replace("{size}", fmtBytes(images.reduce((a, i) => a + (Number(i.size) || 0), 0)))}</span>}
+          <span className="mgr-spacer" />
+          {groups.length > 1 && <button className="copy-btn" onClick={() => setOpen(open.size >= groups.length ? new Set() : new Set(groups.map((g) => g.model)))}>
+            {open.size >= groups.length ? t("bk.foldAll") : t("bk.openAll")}</button>}
+          {olderN > 0 && <button className="copy-btn" onClick={() => setKeepAsk(true)}>{t("fw.keepNewest")}</button>}
+        </div>
         {up && <p><span className="mgr-bar wide"><i style={{ width: up.pct + "%" }} />
           <b>{up.name} · {up.phase === "check" ? t("fw.checking") : up.pct + "%"}</b></span></p>}
+        {note && <p className="set-hint mgr-ok">{note}</p>}
+        {pickedRows.length > 0 && (
+          <div className="mgr-bk-picked">
+            <span>{t("fw.picked").replace("{n}", pickedRows.length).replace("{size}", fmtBytes(pickedBytes))}</span>
+            <span className="mgr-spacer" />
+            <button className="copy-btn" onClick={() => setPicked(new Set())}>{t("bk.unpick")}</button>
+            <button className="del" onClick={() => setBulk(true)}>{t("fw.deletePicked")}</button>
+          </div>
+        )}
         {images && images.length === 0 && <p className="mgr-dim">{t("fw.noImages")}</p>}
-        {images && images.length > 0 && (
-          <table className="acct-table mgr-table">
-            <thead><tr><th>{t("col.model")}</th><th>{t("col.firmware")}</th><th>{t("node.revision")}</th><th>{t("fw.arch")}</th>
+        {groups.length > 0 && (
+          <table className="acct-table mgr-table mgr-bk-table mgr-fw-table">
+            <thead><tr><th className="mgr-bk-tick" /><th>{t("col.model")}</th><th>{t("col.firmware")}</th><th>{t("node.revision")}</th><th>{t("fw.arch")}</th>
               <th>{t("fw.size")}</th><th>{t("fw.uploaded")}</th><th>{t("fw.file")}</th><th /></tr></thead>
             <tbody>
-              {images.map((i) => (
-                <tr key={i.id}>
-                  <td><b>{i.model}</b></td><td className="mono">{i.version}</td><td className="mono">{(i.revision || "").slice(0, 12)}</td>
-                  <td className="mono">{i.arch}</td><td className="mono">{fmtBytes(i.size)}</td>
-                  <td className="mgr-dim mgr-nowrap">{M.fmtTime(i.uploaded)} · {i.uploaded_by}</td>
-                  <td className="mgr-dim mgr-trunc" title={i.filename}>{i.filename}</td>
-                  <td className="mgr-act"><button className="del" onClick={() => setDelImg(i)}>{t("common.delete")}</button></td>
-                </tr>
-              ))}
+              {groups.map((g) => {
+                const on = isOpen(g);
+                const ids = g.items.map((i) => i.id);
+                const nPicked = ids.filter((id) => picked.has(id)).length;
+                return (
+                  <Fragment key={g.model}>
+                    <tr className={"mgr-bk-group" + (on ? " open" : "")}>
+                      <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickGroup").replace("{m}", g.model)}
+                        checked={nPicked === ids.length} ref={(el) => { if (el) el.indeterminate = nPicked > 0 && nPicked < ids.length; }}
+                        onChange={(e) => pickIds(ids, e.target.checked)} /></td>
+                      <td className="mgr-name mgr-nowrap">
+                        <button className="mgr-bk-fold" aria-expanded={on} onClick={() => (lone ? setShut : setOpen)(flip(g.model))}>
+                          <span className="mgr-bk-caret">{on ? "▾" : "▸"}</span>{g.model}</button>
+                        <span className="mgr-dim mgr-bk-n">{g.items.length === 1 ? t("fw.count1") : t("fw.count").replace("{n}", g.items.length)}</span>
+                        <span className={"mgr-tag" + (g.nodes.length ? "" : " mgr-dim")}>
+                          {g.nodes.length ? t("fw.nodesOf").replace("{n}", g.nodes.length) : t("fw.noNodesOf")}</span>
+                      </td>
+                      <td className="mono">{g.newest.version}</td>
+                      <td className="mono mgr-dim">{(g.newest.revision || "").slice(0, 12)}</td>
+                      <td className="mono">{g.arch}</td>
+                      <td className="mono">{fmtBytes(g.bytes)}</td>
+                      <td className="mgr-dim mgr-nowrap">{M.fmtTime(Math.max(...g.items.map((i) => i.uploaded || 0)))}</td>
+                      <td /><td />
+                    </tr>
+                    {on && g.items.map((i, k) => {
+                      const by = runBy(i);
+                      return (
+                        <tr key={i.id} className="mgr-bk-item">
+                          <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickOne")} checked={picked.has(i.id)}
+                            onChange={(e) => pickIds([i.id], e.target.checked)} /></td>
+                          <td />
+                          <td className="mono mgr-nowrap">{i.version}
+                            {k === 0 && <span className="mgr-tag" title={t("fw.newestHint")}>{t("fw.newestTag")}</span>}
+                            {by && <span className="mgr-tag" title={by}>{t("fw.runBy").replace("{n}", by)}</span>}</td>
+                          <td className="mono">{(i.revision || "").slice(0, 12)}</td>
+                          <td className="mono">{i.arch}</td><td className="mono">{fmtBytes(i.size)}</td>
+                          <td className="mgr-dim mgr-nowrap">{M.fmtTime(i.uploaded)} · {i.uploaded_by}</td>
+                          <td className="mgr-dim mgr-trunc" title={i.filename}>{i.filename}</td>
+                          <td className="mgr-act"><button className="del" onClick={() => setDelImg(i)}>{t("common.delete")}</button></td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -1255,11 +1335,48 @@ function FirmwareView({ t, call }) {
             <button className="copy-btn" onClick={() => setDelImg(null)}>{t("common.cancel")}</button>
             <button className="del" onClick={async () => {
               try { await call(`/api/v1/images/${delImg.id}`, { method: "DELETE" }); } catch (e) { setErr(e.message); }
-              setDelImg(null); load();
+              setDelImg(null); setPicked((cur) => { const x = new Set(cur); x.delete(delImg.id); return x; }); load();
             }}>{t("common.delete")}</button>
           </div>
         </Modal>
       )}
+      {bulk && (() => {
+        const per = M.imageGroups(pickedRows, nodes);
+        const emptied = per.filter((p) => (groups.find((g) => g.model === p.model)?.items.length || 0) === p.items.length);
+        return (
+          <Modal title={t("fw.bulkTitle").replace("{n}", pickedRows.length)} onClose={() => setBulk(false)} warn>
+            <ul className="mgr-bk-bulk">
+              {per.map((p) => <li key={p.model}>{t("fw.bulkOf").replace("{m}", p.model).replace("{n}", p.items.length)
+                .replace("{v}", p.items.map((i) => i.version).join(", "))}</li>)}
+            </ul>
+            {emptied.map((p) => <p key={p.model} className="set-hint err">{t("fw.bulkAll").replace("{m}", p.model)}</p>)}
+            <div className="mgr-buttons">
+              <button className="copy-btn" onClick={() => setBulk(false)}>{t("common.cancel")}</button>
+              <button className="del" onClick={() => bulkDelete({ ids: pickedRows.map((i) => i.id) })}>{t("fw.deletePicked")}</button>
+            </div>
+          </Modal>
+        );
+      })()}
+      {keepAsk && (() => {
+        const drop = groups.filter((g) => g.older.length);
+        const bytes = drop.reduce((a, g) => a + g.items.slice(1).reduce((b, i) => b + (Number(i.size) || 0), 0), 0);
+        const running = drop.flatMap((g) => g.items.slice(1).filter((i) => runBy(i)).map((i) => ({ i, by: runBy(i) })));
+        return (
+          <Modal title={t("fw.keepTitle")} onClose={() => setKeepAsk(false)} warn>
+            <p>{t("fw.keepBody")}</p>
+            <ul className="mgr-bk-bulk">
+              {drop.map((g) => <li key={g.model}>{t("fw.keepRow").replace("{m}", g.model).replace("{v}", g.newest.version)
+                .replace("{n}", g.older.length).replace("{size}", fmtBytes(g.items.slice(1).reduce((b, i) => b + (Number(i.size) || 0), 0)))}</li>)}
+            </ul>
+            {running.map(({ i, by }) => <p key={i.id} className="set-hint">{t("fw.keepRunning").replace("{v}", `${i.model} ${i.version}`).replace("{nodes}", by)}</p>)}
+            <div className="mgr-buttons">
+              <button className="copy-btn" onClick={() => setKeepAsk(false)}>{t("common.cancel")}</button>
+              <button className="del" onClick={() => bulkDelete({ keep_newest: true, models: drop.map((g) => g.model) })}>
+                {t("fw.keepGo").replace("{n}", olderN).replace("{size}", fmtBytes(bytes))}</button>
+            </div>
+          </Modal>
+        );
+      })()}
     </section>
   );
 }
