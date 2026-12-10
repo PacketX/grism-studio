@@ -1111,6 +1111,7 @@ function FirmwareView({ t, call }) {
   const [picked, setPicked] = useState(() => new Set());    // image ids ticked
   const [bulk, setBulk] = useState(false);
   const [keepAsk, setKeepAsk] = useState(false);
+  const [idleOpen, setIdleOpen] = useState(false);       // the models no managed node runs, folded into one row
   const fileRef = useRef(null);
   const load = useCallback(async () => {
     try {
@@ -1138,6 +1139,10 @@ function FirmwareView({ t, call }) {
     if (fileRef.current) fileRef.current.value = "";
   };
   const groups = M.imageGroups(images, nodes);
+  // the models a managed node runs come first; the rest (a whole release uploaded, say) sit behind one row
+  const used = groups.filter((g) => g.nodes.length), idle = groups.filter((g) => !g.nodes.length);
+  const idleRow = used.length > 0 && idle.length > 0;
+  const allOpen = groups.filter((g) => g.items.length > 1).every((g) => open.has(g.model)) && (!idleRow || idleOpen);
   const lone = groups.length === 1;
   const isOpen = (g) => (lone ? !shut.has(g.model) : open.has(g.model));
   const flip = (key) => (cur) => { const x = new Set(cur); if (x.has(key)) x.delete(key); else x.add(key); return x; };
@@ -1146,6 +1151,66 @@ function FirmwareView({ t, call }) {
   const pickedBytes = pickedRows.reduce((a, i) => a + (Number(i.size) || 0), 0);
   const olderN = groups.reduce((a, g) => a + g.older.length, 0);
   const runBy = (img) => M.nodesRunning(img, nodes).map((n) => n.name).join(", ");
+  const imageCells = (i, newest) => {
+    const by = runBy(i);
+    return (<>
+      <td className="mono mgr-nowrap">{i.version}
+        {newest && <span className="mgr-tag" title={t("fw.newestHint")}>{t("fw.newestTag")}</span>}
+        {by && <span className="mgr-tag" title={by}>{t("fw.runBy").replace("{n}", by)}</span>}</td>
+      <td className="mono">{(i.revision || "").slice(0, 12)}</td>
+      <td className="mono">{i.arch}</td><td className="mono">{fmtBytes(i.size)}</td>
+      <td className="mgr-dim mgr-nowrap">{M.fmtTime(i.uploaded)} · {i.uploaded_by}</td>
+      <td className="mgr-dim mgr-trunc" title={i.filename}>{i.filename}</td>
+      <td className="mgr-act"><button className="del" onClick={() => setDelImg(i)}>{t("common.delete")}</button></td>
+    </>);
+  };
+  const nodesTag = (g) => g.nodes.length ? <span className="mgr-tag" title={g.nodes.map((n) => n.name).join(", ")}>
+    {t("fw.nodesOf").replace("{n}", g.nodes.length)}</span> : null;
+  const groupRows = (g) => {
+    if (g.items.length === 1) {                 // nothing to unfold: the model's row is its image
+      const i = g.items[0];
+      return (
+        <tr key={g.model} className="mgr-bk-group mgr-fw-single">
+          <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickOne")} checked={picked.has(i.id)}
+            onChange={(e) => pickIds([i.id], e.target.checked)} /></td>
+          <td className="mgr-name mgr-nowrap"><span className="mgr-bk-caret" />{g.model}{nodesTag(g)}</td>
+          {imageCells(i, false)}
+        </tr>
+      );
+    }
+    const on = isOpen(g);
+    const ids = g.items.map((i) => i.id);
+    const nPicked = ids.filter((id) => picked.has(id)).length;
+    return (
+      <Fragment key={g.model}>
+        <tr className={"mgr-bk-group" + (on ? " open" : "")}>
+          <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickGroup").replace("{m}", g.model)}
+            checked={nPicked === ids.length} ref={(el) => { if (el) el.indeterminate = nPicked > 0 && nPicked < ids.length; }}
+            onChange={(e) => pickIds(ids, e.target.checked)} /></td>
+          <td className="mgr-name mgr-nowrap">
+            <button className="mgr-bk-fold" aria-expanded={on} onClick={() => (lone ? setShut : setOpen)(flip(g.model))}>
+              <span className="mgr-bk-caret">{on ? "▾" : "▸"}</span>{g.model}</button>
+            <span className="mgr-dim mgr-bk-n">{t("fw.count").replace("{n}", g.items.length)}</span>
+            {nodesTag(g)}
+          </td>
+          <td className="mono">{g.newest.version}</td>
+          <td className="mono mgr-dim">{(g.newest.revision || "").slice(0, 12)}</td>
+          <td className="mono">{g.arch}</td>
+          <td className="mono">{fmtBytes(g.bytes)}</td>
+          <td className="mgr-dim mgr-nowrap">{M.fmtTime(Math.max(...g.items.map((i) => i.uploaded || 0)))}</td>
+          <td /><td />
+        </tr>
+        {on && g.items.map((i, k) => (
+          <tr key={i.id} className="mgr-bk-item">
+            <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickOne")} checked={picked.has(i.id)}
+              onChange={(e) => pickIds([i.id], e.target.checked)} /></td>
+            <td />
+            {imageCells(i, k === 0)}
+          </tr>
+        ))}
+      </Fragment>
+    );
+  };
   const bulkDone = (r) => {
     setNote(t("fw.deleted").replace("{n}", r.deleted).replace("{size}", fmtBytes(r.bytes || 0))
       + (r.in_use?.length ? " " + t("fw.inUse").replace("{n}", r.in_use.length) : ""));
@@ -1186,8 +1251,9 @@ function FirmwareView({ t, call }) {
           {images && images.length > 0 && <span className="mgr-dim mgr-bk-n">
             {t("fw.libCount").replace("{n}", images.length).replace("{m}", groups.length).replace("{size}", fmtBytes(images.reduce((a, i) => a + (Number(i.size) || 0), 0)))}</span>}
           <span className="mgr-spacer" />
-          {groups.length > 1 && <button className="copy-btn" onClick={() => setOpen(open.size >= groups.length ? new Set() : new Set(groups.map((g) => g.model)))}>
-            {open.size >= groups.length ? t("bk.foldAll") : t("bk.openAll")}</button>}
+          {groups.length > 1 && (groups.some((g) => g.items.length > 1) || idleRow) && <button className="copy-btn" onClick={() => {
+            setOpen(allOpen ? new Set() : new Set(groups.map((g) => g.model))); setIdleOpen(!allOpen); }}>
+            {allOpen ? t("bk.foldAll") : t("bk.openAll")}</button>}
           {olderN > 0 && <button className="copy-btn" onClick={() => setKeepAsk(true)}>{t("fw.keepNewest")}</button>}
         </div>
         {up && <p><span className="mgr-bar wide"><i style={{ width: up.pct + "%" }} />
@@ -1207,51 +1273,25 @@ function FirmwareView({ t, call }) {
             <thead><tr><th className="mgr-bk-tick" /><th>{t("col.model")}</th><th>{t("col.firmware")}</th><th>{t("node.revision")}</th><th>{t("fw.arch")}</th>
               <th>{t("fw.size")}</th><th>{t("fw.uploaded")}</th><th>{t("fw.file")}</th><th /></tr></thead>
             <tbody>
-              {groups.map((g) => {
-                const on = isOpen(g);
-                const ids = g.items.map((i) => i.id);
+              {used.map(groupRows)}
+              {idleRow && (() => {
+                const ids = idle.flatMap((g) => g.items.map((i) => i.id));
                 const nPicked = ids.filter((id) => picked.has(id)).length;
                 return (
-                  <Fragment key={g.model}>
-                    <tr className={"mgr-bk-group" + (on ? " open" : "")}>
-                      <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickGroup").replace("{m}", g.model)}
-                        checked={nPicked === ids.length} ref={(el) => { if (el) el.indeterminate = nPicked > 0 && nPicked < ids.length; }}
-                        onChange={(e) => pickIds(ids, e.target.checked)} /></td>
-                      <td className="mgr-name mgr-nowrap">
-                        <button className="mgr-bk-fold" aria-expanded={on} onClick={() => (lone ? setShut : setOpen)(flip(g.model))}>
-                          <span className="mgr-bk-caret">{on ? "▾" : "▸"}</span>{g.model}</button>
-                        <span className="mgr-dim mgr-bk-n">{g.items.length === 1 ? t("fw.count1") : t("fw.count").replace("{n}", g.items.length)}</span>
-                        <span className={"mgr-tag" + (g.nodes.length ? "" : " mgr-dim")}>
-                          {g.nodes.length ? t("fw.nodesOf").replace("{n}", g.nodes.length) : t("fw.noNodesOf")}</span>
-                      </td>
-                      <td className="mono">{g.newest.version}</td>
-                      <td className="mono mgr-dim">{(g.newest.revision || "").slice(0, 12)}</td>
-                      <td className="mono">{g.arch}</td>
-                      <td className="mono">{fmtBytes(g.bytes)}</td>
-                      <td className="mgr-dim mgr-nowrap">{M.fmtTime(Math.max(...g.items.map((i) => i.uploaded || 0)))}</td>
-                      <td /><td />
-                    </tr>
-                    {on && g.items.map((i, k) => {
-                      const by = runBy(i);
-                      return (
-                        <tr key={i.id} className="mgr-bk-item">
-                          <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickOne")} checked={picked.has(i.id)}
-                            onChange={(e) => pickIds([i.id], e.target.checked)} /></td>
-                          <td />
-                          <td className="mono mgr-nowrap">{i.version}
-                            {k === 0 && <span className="mgr-tag" title={t("fw.newestHint")}>{t("fw.newestTag")}</span>}
-                            {by && <span className="mgr-tag" title={by}>{t("fw.runBy").replace("{n}", by)}</span>}</td>
-                          <td className="mono">{(i.revision || "").slice(0, 12)}</td>
-                          <td className="mono">{i.arch}</td><td className="mono">{fmtBytes(i.size)}</td>
-                          <td className="mgr-dim mgr-nowrap">{M.fmtTime(i.uploaded)} · {i.uploaded_by}</td>
-                          <td className="mgr-dim mgr-trunc" title={i.filename}>{i.filename}</td>
-                          <td className="mgr-act"><button className="del" onClick={() => setDelImg(i)}>{t("common.delete")}</button></td>
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
+                  <tr className={"mgr-bk-group mgr-fw-idle" + (idleOpen ? " open" : "")}>
+                    <td className="mgr-bk-tick"><input type="checkbox" aria-label={t("fw.pickIdle")}
+                      checked={nPicked === ids.length} ref={(el) => { if (el) el.indeterminate = nPicked > 0 && nPicked < ids.length; }}
+                      onChange={(e) => pickIds(ids, e.target.checked)} /></td>
+                    <td colSpan={8}>
+                      <button className="mgr-bk-fold" aria-expanded={idleOpen} onClick={() => setIdleOpen(!idleOpen)}>
+                        <span className="mgr-bk-caret">{idleOpen ? "▾" : "▸"}</span>{t("fw.idle")}</button>
+                      <span className="mgr-dim mgr-bk-n">{t("fw.idleSum").replace("{m}", idle.length).replace("{n}", ids.length)
+                        .replace("{size}", fmtBytes(idle.reduce((a, g) => a + g.bytes, 0)))}: {idle.map((g) => g.model).join(", ")}</span>
+                    </td>
+                  </tr>
                 );
-              })}
+              })()}
+              {(!idleRow || idleOpen) && idle.map(groupRows)}
             </tbody>
           </table>
         )}

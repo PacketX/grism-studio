@@ -6146,7 +6146,7 @@ group("manager: firmware and backups");
       g[0].older.length === 0 && g[0].nodes.length === 1 && g[1].nodes[0].id === 11 && g[0].arch === "mips64" && MG.imageGroups([], nodes).length === 0);
     check("nodesRunning: model, release and revision", MG.nodesRunning(imgs[2], nodes).map((n) => n.id).join() === "11"
       && MG.nodesRunning({ ...imgs[2], revision: "7ff0661a697e" }, nodes).length === 0 && MG.nodesRunning(imgs[0], nodes).length === 0);
-    const fwKeys = ["fw.libCount", "fw.count", "fw.count1", "fw.nodesOf", "fw.noNodesOf", "fw.newestTag", "fw.newestHint", "fw.runBy",
+    const fwKeys = ["fw.libCount", "fw.count", "fw.nodesOf", "fw.idle", "fw.idleSum", "fw.pickIdle", "fw.newestTag", "fw.newestHint", "fw.runBy",
       "fw.pickGroup", "fw.pickOne", "fw.picked", "fw.deletePicked", "fw.bulkTitle", "fw.bulkOf", "fw.bulkAll", "fw.keepNewest",
       "fw.keepTitle", "fw.keepBody", "fw.keepRow", "fw.keepRunning", "fw.keepGo", "fw.deleted", "fw.inUse"];
     check("image library strings in both languages", fwKeys.every((k) => MI18N.en[k] && MI18N["zh-TW"][k]), fwKeys.filter((k) => !MI18N.en[k] || !MI18N["zh-TW"][k]).join(","));
