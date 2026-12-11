@@ -359,7 +359,9 @@ function NodesView({ t, call, me, goTab }) {
                         <td>{M.nodeAlerts(n) ? <span className="mgr-badge warn">{M.nodeAlerts(n)}</span> : <span className="mgr-dim">0</span>}</td>
                         <td className="mgr-dim" title={M.fmtTime(st.last_ok)}>{st.last_ok ? M.fmtAgo(st.last_ok) : "–"}</td>
                         <td className="mgr-act" onClick={(e) => e.stopPropagation()}>
-                          {M.canOpenStudio(n) ? <a className="copy-btn" href={`/n/${n.id}/grism-studio/`}>{t("node.open")}</a>
+                          {M.isGrismA(n) ? <a className="copy-btn" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
+                            title={t("node.consoleHint")}>{t("node.console")}</a>
+                            : M.canOpenStudio(n) ? <a className="copy-btn" href={`/n/${n.id}/grism-studio/`}>{t("node.open")}</a>
                             : <button className="copy-btn" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t("node.open")}</button>}
                         </td>
                       </tr>
@@ -518,7 +520,9 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
         </div>
       )}
       <div className="mgr-buttons left">
-        {M.canOpenStudio(n) ? <a className="sys-refresh" href={`/n/${n.id}/grism-studio/`}>{t("node.open")}</a>
+        {M.isGrismA(n) ? <a className="sys-refresh" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
+          title={t("node.consoleHint")}>{t("node.console")}</a>
+          : M.canOpenStudio(n) ? <a className="sys-refresh" href={`/n/${n.id}/grism-studio/`}>{t("node.open")}</a>
           : <button className="sys-refresh" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t("node.open")}</button>}
         {me.priv >= 5 && <button className="copy-btn" disabled={!!busy}
           onClick={() => act("poll", async () => { setN(await call(`/api/v1/nodes/${id}/poll`, { method: "POST", body: {} })); })}>
@@ -2809,7 +2813,7 @@ function NodeStorageCard({ t, call }) {
                   checked={form.picked.includes(row.id)} onChange={() => pick(row.id)} /></td>
                 <td><b>{row.name}</b></td>
                 <td className="mono">{row.address}</td>
-                <td>{row.model}<span className="mgr-dim"> · {row.line === "master" ? "MIPS" : "arm64"}</span></td>
+                <td>{row.model}<span className="mgr-dim"> · {M.isGrismA(row) ? "GRISM-A" : row.line === "master" ? "MIPS" : "arm64"}</span></td>
                 <td className="mono" title={row.nfs.known ? "" : t("ns.nfsGuess")}>{nfsText(row)}</td>
                 <td className="mono mgr-dim">{(form.dir.trim() || saved.dir) + "/" + row.folder}</td>
                 <td className={h2[row.id]?.error ? "set-hint err" : ""}>{h2Text(row)}</td>

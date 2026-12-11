@@ -6083,6 +6083,12 @@ group("manager: node list");
   }
   check("line names from the firmware", MG.lineName(list[0]) === "ARM64" && MG.lineName(list[3]) === "MIPS64"
     && MG.lineName({ line: "dpdk" }) === "ARM64" && MG.lineName({}) === "");
+  {
+    const ga = { id: 9, line: "grism-a", firmware: "5.4.250909", address: "192.168.1.140", state: { status: "online" } };
+    check("a GRISM-A switch: its line, no Studio, its own console", MG.lineName(ga) === "GRISM-A" && MG.isGrismA(ga)
+      && !MG.canOpenStudio(ga) && MG.deviceConsoleUrl(ga) === "https://192.168.1.140/"
+      && MG.deviceConsoleUrl({ address: "fd00::5" }) === "https://[fd00::5]/");
+  }
   check("search: every word somewhere", MG.filterNodes(list, "g8s site-a").length === 1
     && MG.filterNodes(list, "arm64").length === 3 && MG.filterNodes(list, "").length === 4 && MG.filterNodes(list, "nothing").length === 0);
   check("show problems only", MG.filterNodes(list, "", "problems").map((x) => x.name).join() === "a-node,c-node,d-node");

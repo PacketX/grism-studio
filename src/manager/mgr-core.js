@@ -22,7 +22,14 @@ export function isProblem(n) {
 /* A node's Studio opens through the manager only while the node is online
    (the user's rule, 2026-11-26): a page that signs in and then fails call by
    call tells less than the status does. The manager refuses the page too. */
-export const canOpenStudio = (n) => nodeStatus(n) === "online";
+/* A GRISM-A switch (line "grism-a", its GRISM-A agent; GRISM-A-series agent/): managed like a node,
+   but it carries no Studio yet -- its own web console, the Go www on its port 443, opens in a tab of its own. */
+export const isGrismA = (n) => String(n?.line || "").toLowerCase() === "grism-a";
+export const canOpenStudio = (n) => nodeStatus(n) === "online" && !isGrismA(n);
+export function deviceConsoleUrl(n) {
+  const a = String(n?.address || "").trim();
+  return "https://" + (a.includes(":") && !a.startsWith("[") ? "[" + a + "]" : a) + "/";
+}
 
 /* The backup list by whose backups they are (manager 0.21.0; the user, 2026-12-09: 備份清單如果所有節點都顯示
    可能會很多): the manager itself first, then the managed nodes by name, then nodes no longer managed whose
@@ -81,6 +88,7 @@ export function studioOf(n) {
 /* The line a node runs, named the way the release notes name it: the 7.x
    line is the arm64 one, 6.x the MIPS64 one, whatever the capabilities say. */
 export function lineName(n) {
+  if (isGrismA(n)) return "GRISM-A";
   const fw = String(n?.firmware || "");
   if (fw.startsWith("7.")) return "ARM64";
   if (fw.startsWith("6.")) return "MIPS64";
