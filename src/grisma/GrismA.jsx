@@ -2566,6 +2566,71 @@ function Saver({ t, busy, msg, err, disabled, onSave, label }) {
   );
 }
 
+/* The switch's name servers (the user: GRISM-A能否新增Name server設定?): /etc/resolv.conf's nameserver lines (three at
+   most) and its search domains, each server tried with a lookup of a name before or after it is saved. */
+function NameServersCard({ ctx, cfg }) {
+  const { t } = ctx;
+  const dns = useSetting(ctx, "dns");
+  const [f, setF] = useState(null);                 // { servers: [3], search }
+  const [name, setName] = useState("pool.ntp.org");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const [tests, setTests] = useState({});           // server: { ok, text }
+  useEffect(() => {
+    if (dns.data && !f) setF({ servers: [0, 1, 2].map((i) => dns.data.servers[i] || ""), search: dns.data.search || "" });
+  }, [dns.data, f]);
+  if (!f) return <div className="sys-card ga-mt2"><div className="sys-card-title">{t("dns.title")}</div><p className="mgr-dim">{dns.err || t("app.loading")}</p></div>;
+  const list = f.servers.map((x) => x.trim()).filter(Boolean);
+  const changed = dns.data && (list.join(",") !== dns.data.servers.join(",") || f.search.trim() !== (dns.data.search || ""));
+  const save = async () => {
+    setBusy("save"); dns.setErr(""); setMsg("");
+    try {
+      const r = await dns.save({ servers: list, search: f.search.trim() });
+      setMsg(r.nothing ? t("net.nothing") : t("dns.saved", { s: r.servers.join(", ") || t("dns.none") }));
+      setF(null); dns.load();
+    } catch (e) { dns.setErr(e.message); } finally { setBusy(""); }
+  };
+  const test = async () => {
+    setBusy("test"); setTests({});
+    for (const sv of list) {
+      try {
+        const r = await dns.save({ server: sv, name: name.trim() || "pool.ntp.org" }, "/test");
+        setTests((x) => ({ ...x, [sv]: r.rcode === "NOERROR" && r.answers.length
+          ? { ok: true, text: t("dns.answer", { a: r.answers.slice(0, 3).join(", "), ms: Math.round(r.rtt * 1000) }) }
+          : { ok: false, text: t("dns.noAnswer", { rc: r.rcode, ms: Math.round(r.rtt * 1000) }) } }));
+      } catch (e) { setTests((x) => ({ ...x, [sv]: { ok: false, text: e.message } })); }
+    }
+    setBusy("");
+  };
+  return (
+    <div className="sys-card ga-mt2">
+      <div className="sys-card-title">{t("dns.title")}</div>
+      <p className="set-hint">{t("dns.lead")}</p>
+      <fieldset disabled={!cfg} className="ga-fieldset">
+        <div className="mgr-form ga-dns">
+          {f.servers.map((v, i) => (
+            <label key={i} className="ml"><span>{t("dns.server", { n: i + 1 })}</span>
+              <span className="ga-inline">
+                <input className="mono" value={v} placeholder={i === 0 ? "8.8.8.8" : ""}
+                  onChange={(e) => setF({ ...f, servers: f.servers.map((x, k) => (k === i ? e.target.value : x)) })} />
+                {tests[v.trim()] && <span className={"ga-state " + (tests[v.trim()].ok ? "current" : "bad")}>{tests[v.trim()].text}</span>}
+              </span></label>
+          ))}
+          <label className="ml"><span>{t("dns.search")}</span>
+            <input className="mono" value={f.search} placeholder="example.com" onChange={(e) => setF({ ...f, search: e.target.value })} /></label>
+        </div>
+      </fieldset>
+      <div className="ga-si-test">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="pool.ntp.org" disabled={!cfg} title={t("dns.nameTip")} />
+        <button className="copy-btn" disabled={!cfg || !!busy || !list.length} onClick={test}>{busy === "test" ? t("common.working") : t("dns.test")}</button>
+        {cfg && <button className="sys-refresh" disabled={!!busy || !changed} onClick={save}>{busy === "save" ? t("common.working") : t("si.save")}</button>}
+      </div>
+      {dns.err && <p className="set-hint err">{dns.err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+    </div>
+  );
+}
+
 function NetworkView({ ctx }) {
   const { t, priv } = ctx;
   const net = useSetting(ctx, "network");
@@ -2646,6 +2711,7 @@ function NetworkView({ ctx }) {
         {ntp.err && <p className="set-hint err">{ntp.err}</p>}
         {ntp.data?.peers?.length > 0 && <pre className="ga-pre mono ga-mt">{ntp.data.peers.join("\n")}</pre>}
       </div>
+      <NameServersCard ctx={ctx} cfg={cfg} />
       {ask && (
         <Modal title={t("net.askTitle")} warn onClose={busy ? undefined : () => setAsk(false)}>
           <div className="mgr-form">

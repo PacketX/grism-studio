@@ -266,3 +266,5 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-lg-span{margin:4px 0 8px;}
 .ga-ml{margin-left:6px;}
 .ga-evnav{margin-bottom:10px;}
+.ga-dns .ga-inline{display:flex; gap:8px; align-items:center;}
+.ga-dns input.mono{max-width:280px;}
