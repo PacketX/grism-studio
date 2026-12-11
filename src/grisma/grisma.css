@@ -144,6 +144,20 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-state.rolledBack{color:var(--txt-faint); text-decoration:line-through;}
 .ga-hist-drawer{flex-basis:560px; max-width:55%;}
 .ga-hist-drawer .ga-diff-body{max-height:50vh;}
+/* Export / Import */
+.ga-saved td{vertical-align:middle;}
+.ga-saved td .ga-state + .ga-state{margin-left:4px;}
+.ga-sv-name{font-weight:500; max-width:320px;}
+.ga-sv-name .ga-note{font-weight:400; font-size:12px;}
+.ga-state.trig{border-color:var(--accent); color:var(--accent);}
+.ga-state.bad{border-color:var(--notmatch); color:var(--notmatch);}
+.ga-dl{display:inline-flex; gap:10px; align-items:center; color:var(--txt-dim); font-size:12.5px; margin:6px 0;}
+.ga-dl .mgr-link{font-size:12.5px;}
+.ga-danger{color:var(--notmatch); border-color:var(--notmatch);}
+.ga-danger:disabled{opacity:.45;}
+.ga-radio{display:flex; flex-direction:column; gap:6px; margin-bottom:6px;}
+.ga-radio label{display:flex; gap:8px; align-items:center;}
+.mgr-buttons a.copy-btn{text-decoration:none; display:inline-flex; align-items:center;}
 .ga-hist-comment{margin:8px 0; font-size:13.5px;}
 .ga-pre{margin:8px 0 0; padding:10px 12px; background:var(--panel-2); border:1px solid var(--line); border-radius:8px; font-size:12.5px;
   line-height:1.5; overflow:auto; max-height:60vh; white-space:pre;}

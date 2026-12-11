@@ -13,9 +13,10 @@ import * as A from "./grisma-core.js";
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
 const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* private mode */ } };
-// the version history and the alerts & events are the two pages of one tab, "records" (the user, 2026-12-11);
+// the version history, the saved configurations (Export / Import) and the alerts & events are the pages of one
+// tab, "records" (the user, 2026-12-11);
 // each keeps its own address (#history, #events), and #records opens the one last used
-const REC_PAGES = ["history", "events"];
+const REC_PAGES = ["history", "saved", "events"];
 const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTab) ? readPrefs().recTab : "history") : id);
 const PORT_TAGS = ["port", "pop", "stripping", "Q", "QinQ"];
 
@@ -28,10 +29,12 @@ class ApiError extends Error {
 }
 
 /* The agent's API. A configuration call says it comes from this page, so the history names it "web". */
-async function api(path, { method = "GET", body } = {}) {
+async function api(path, { method = "GET", body, raw } = {}) {
   const headers = { "X-Grisma-Via": "web" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(path, { method, headers, credentials: "same-origin", body: body !== undefined ? JSON.stringify(body) : undefined });
+  if (raw !== undefined) headers["Content-Type"] = "application/octet-stream";       // a file, as it is
+  else if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { method, headers, credentials: "same-origin",
+    body: raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined });
   const text = await res.text();
   let data = text;
   try { data = text ? JSON.parse(text) : null; } catch { /* plain text */ }
@@ -189,6 +192,7 @@ export default function GrismA() {
               {tab === "config" && <ConfigView ctx={ctx} />}
               {tab === "history" && <HistoryView ctx={ctx} />}
               {tab === "openflow" && <OpenFlowView ctx={ctx} />}
+              {tab === "saved" && <SavedView ctx={ctx} />}
               {tab === "events" && <EventsView ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
               {tab === "system" && <SystemView ctx={ctx} />}
@@ -1186,6 +1190,7 @@ function HistoryView({ ctx }) {
   const [view, setView] = useState("diff");
   const [prevText, setPrevText] = useState(null);
   const [askRb, setAskRb] = useState(null);
+  const [askSave, setAskSave] = useState(null);
   const load = useCallback(async () => {
     try { setHist(await call("/grisma/config/history?limit=100")); setErr(""); } catch (e) { setErr(e.message); }
   }, [call]);
@@ -1250,6 +1255,8 @@ function HistoryView({ ctx }) {
             <div className="mgr-buttons left">
               {priv >= A.PRIV.operator && rev?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(rev.cli)}>{t("hist.load")}</button>}
               {priv >= A.PRIV.operator && h.sha !== running?.sha && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAskRb(h)}>{t("hist.rollback")}</button>}
+              {priv >= A.PRIV.operator && <button className="copy-btn" onClick={() => setAskSave(h)}>{t("sv.keepRev")}</button>}
+              <a className="copy-btn" href={`/grisma/config/download?rev=${h.rev}&format=cli`} download>{t("sv.download")}</a>
             </div>
             <span className="acct-seg ga-seg">
               <button className={view === "diff" ? "on" : ""} onClick={() => setView("diff")}>{t("hist.vsPrev")}</button>
@@ -1265,6 +1272,7 @@ function HistoryView({ ctx }) {
         )}
       </div>
       {askRb && <RollbackDialog ctx={ctx} h={askRb} onClose={() => setAskRb(null)} onDone={() => { setAskRb(null); load(); loadRunning(); }} />}
+      {askSave && <SaveDialog ctx={ctx} rev={askSave.rev} onClose={() => setAskSave(null)} onDone={() => { setAskSave(null); ctx.setTab("saved"); }} />}
     </div>
   );
 }
@@ -1296,6 +1304,296 @@ function RollbackDialog({ ctx, h, onClose, onDone }) {
         <div className="mgr-buttons">
           <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
           <button className="sys-refresh" disabled={busy} onClick={go}>{busy ? t("commit.busy") : t("hist.rollback")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ================================================================== Export / Import */
+// Saved configurations: the Go console's snapshots (a zip holding run.xml each), so both consoles and the Go
+// event triggers see the same list. Save the running one, a revision or the editor's text; import a zip, a
+// run.xml or the CLI's text; download as any of the three; restore = a commit like any other.
+function SavedView({ ctx }) {
+  const { t, call, running, priv, loadRunning, loadIntoEditor } = ctx;
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [sel, setSel] = useState(null);
+  const [item, setItem] = useState(null);         // the selected one's text
+  const [view, setView] = useState("now");
+  const [ask, setAsk] = useState(null);            // {kind: save|import|rename|delete|restore, it}
+  const [q, setQ] = useState("");
+  const load = useCallback(async () => {
+    try { setData(await call("/grisma/saved")); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load, running?.sha]);
+  useEffect(() => {
+    if (sel == null) { setItem(null); return undefined; }
+    let live = true;
+    setItem(null);
+    call(`/grisma/saved/get?name=${encodeURIComponent(sel)}`).then((r) => live && setItem(r)).catch((e) => live && setItem({ error: e.message }));
+    return () => { live = false; };
+  }, [sel, call, data?.items?.find((x) => x.name === sel)?.saved]);
+  const list = (data?.items || []).filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase())
+    || String(x.comment || "").toLowerCase().includes(q.toLowerCase()));
+  const it = (data?.items || []).find((x) => x.name === sel);
+  const op = priv >= A.PRIV.operator;
+  const dl = (name, fmt) => `/grisma/saved/download?name=${encodeURIComponent(name)}&format=${fmt}`;
+  const done = (name) => { setAsk(null); load(); if (name !== undefined) setSel(name); };
+  return (
+    <div className="ga-page">
+      <RecNav ctx={ctx}>{data ? t("sv.count", { n: data.items.length, max: data.max }) : ""}</RecNav>
+      <PendingBanner ctx={ctx} />
+      <div className="mgr-toolbar">
+        {op && <button className="sys-refresh" onClick={() => setAsk({ kind: "save" })}>{t("sv.save")}</button>}
+        {op && <button className="copy-btn" onClick={() => setAsk({ kind: "import" })}>{t("sv.import")}</button>}
+        <span className="ga-dl">{t("sv.exportRunning")}
+          <a className="mgr-link" href="/grisma/config/download?format=cli" download>{t("sv.fmt.cli")}</a>
+          <a className="mgr-link" href="/grisma/config/download?format=xml" download>XML</a>
+          <a className="mgr-link" href="/grisma/config/download?format=zip" download>ZIP</a></span>
+        <span className="mgr-spacer" />
+        <input className="mgr-search" placeholder={t("sv.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <p className="set-hint">{t("sv.hint")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="mgr-split">
+        <div className="mgr-pane">
+          <div className="mgr-table-wrap">
+            <table className="acct-table mgr-table ga-saved">
+              <thead><tr><th>{t("sv.name")}</th><th>{t("sv.saved")}</th><th>{t("hist.who")}</th><th>{t("sv.source")}</th><th>{t("cfg.rules")}</th><th>{t("hist.state")}</th></tr></thead>
+              <tbody>
+                {list.map((x) => (
+                  <tr key={x.file} className={(sel === x.name ? "on " : "") + "ga-clickrow"} onClick={() => setSel(sel === x.name ? null : x.name)}>
+                    <td className="ga-sv-name">{x.name}{x.comment ? <div className="mgr-dim ga-note">{x.comment}</div> : null}</td>
+                    <td className="mono mgr-nowrap">{A.fmtTime(x.saved || x.mtime)}</td>
+                    <td className="mgr-nowrap">{x.by || "–"} {x.via ? <span className="mgr-dim">{viaText(t, x.via)}</span> : null}</td>
+                    <td className="mgr-dim">{svSource(t, x.source)}</td>
+                    <td className="mgr-dim mgr-nowrap">{x.summary ? t("ov.rulesSum", { blocks: x.summary.rules_blocks, rules: x.summary.rules }) : "–"}</td>
+                    <td>
+                      {x.running && <span className="ga-state current">{t("hist.st.current")}</span>}
+                      {x.triggers && <span className="ga-state trig" title={t("sv.trigTip")}>{t("sv.trig", { n: x.triggers.map((g) => "#" + g.trigger).join(", ") })}</span>}
+                      {x.error && <span className="ga-state bad" title={x.error}>{t("sv.broken")}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data && !list.length && <p className="mgr-empty">{q ? t("sv.noMatch") : t("sv.none")}</p>}
+        </div>
+        {it && (
+          <aside className="mgr-drawer ga-hist-drawer">
+            <div className="mgr-drawer-head">
+              <div><div className="mgr-drawer-title">{it.name}</div>
+                <span className="mgr-dim">{A.fmtTime(it.saved || it.mtime)}{it.by ? " · " + it.by : ""} {viaText(t, it.via)}</span></div>
+              <button className="copy-btn" onClick={() => setSel(null)}>✕</button>
+            </div>
+            {it.comment && <p className="ga-hist-comment">{it.comment}</p>}
+            <dl className="mgr-kv">
+              <dt>{t("sv.source")}</dt><dd>{svSource(t, it.source) || t("sv.goConsole")}</dd>
+              <dt>{t("cfg.rules")}</dt><dd>{it.summary ? t("ov.rulesSum", { blocks: it.summary.rules_blocks, rules: it.summary.rules }) + " · " + t("hist.fo", { f: it.summary.filters, o: it.summary.outputs }) : "–"}</dd>
+              <dt>{t("sv.lastRestored")}</dt><dd>{it.restored ? `${A.fmtTime(it.restored.ts)} · ${it.restored.who || "–"} · ${t("hist.rev", { rev: it.restored.rev })}` : t("sv.never")}</dd>
+              {it.triggers && <><dt>{t("sv.triggers")}</dt><dd>{it.triggers.map((g) => `#${g.trigger} ${g.active ? t("sv.on") : t("sv.off")}`).join(", ")}</dd></>}
+              <dt>{t("sv.size")}</dt><dd>{A.fmtBytes(it.size)}</dd>
+            </dl>
+            {it.error && <p className="set-hint err">{it.error}</p>}
+            <div className="mgr-buttons left">
+              {op && !it.running && !it.error && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAsk({ kind: "restore", it })}>{t("sv.restore")}</button>}
+              {op && item?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(item.cli)}>{t("hist.load")}</button>}
+              {op && <button className="copy-btn" onClick={() => setAsk({ kind: "rename", it })}>{t("sv.rename")}</button>}
+              {op && <button className="copy-btn ga-danger" disabled={!!it.triggers} title={it.triggers ? t("sv.trigTip") : ""} onClick={() => setAsk({ kind: "delete", it })}>{t("sv.delete")}</button>}
+            </div>
+            <div className="ga-dl">{t("sv.download")}
+              <a className="mgr-link" href={dl(it.name, "zip")} download>ZIP</a>
+              <a className="mgr-link" href={dl(it.name, "xml")} download>XML</a>
+              <a className="mgr-link" href={dl(it.name, "cli")} download>{t("sv.fmt.cli")}</a></div>
+            <span className="acct-seg ga-seg">
+              <button className={view === "now" ? "on" : ""} onClick={() => setView("now")}>{t("hist.vsNow")}</button>
+              <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>{t("hist.text")}</button>
+              <button className={view === "xml" ? "on" : ""} onClick={() => setView("xml")}>XML</button>
+            </span>
+            {!item ? <p className="mgr-dim">{t("app.loading")}</p> : item.error && item.cli == null ? <p className="set-hint err">{item.error}</p>
+              : view === "text" ? <pre className="ga-pre mono">{item.cli || t("hist.empty")}</pre>
+              : view === "xml" ? <pre className="ga-pre mono">{item.xml}</pre>
+              : <DiffView t={t} a={running?.cli || ""} b={item.cli || ""} aLabel={t("cfg.running", { rev: running?.rev })} bLabel={it.name} />}
+          </aside>
+        )}
+      </div>
+      {ask?.kind === "save" && <SaveDialog ctx={ctx} onClose={() => setAsk(null)} onDone={(n) => done(n)} />}
+      {ask?.kind === "import" && <ImportDialog ctx={ctx} onClose={() => setAsk(null)} onDone={(n) => done(n)} />}
+      {ask?.kind === "rename" && <RenameDialog ctx={ctx} it={ask.it} onClose={() => setAsk(null)} onDone={(n) => done(n)} />}
+      {ask?.kind === "delete" && (
+        <ConfirmDialog ctx={ctx} title={t("sv.deleteTitle", { name: ask.it.name })} text={t("sv.deleteHint")} action={t("sv.delete")} warn
+          run={() => call("/grisma/saved/delete", { method: "POST", body: { name: ask.it.name } })} onClose={() => setAsk(null)} onDone={() => done(null)} />
+      )}
+      {ask?.kind === "restore" && <RestoreDialog ctx={ctx} it={ask.it} onClose={() => setAsk(null)} onDone={() => { done(ask.it.name); loadRunning(); }} />}
+    </div>
+  );
+}
+
+function svSource(t, s) {
+  if (!s) return "";
+  let m = /^revision (\d+)$/.exec(s);
+  if (m) return t("sv.src.rev", { rev: m[1] });
+  if (s === "editor") return t("sv.src.editor");
+  if (s === "running") return t("sv.src.running");
+  m = /^import of (.*)$/.exec(s);
+  if (m) return t("sv.src.import", { file: m[1] });
+  return s;
+}
+
+function SaveDialog({ ctx, rev, onClose, onDone }) {
+  const { t, call, running, cand, dirty } = ctx;
+  const [from, setFrom] = useState(rev ? "revision" : "running");
+  const [name, setName] = useState("");
+  const [comment, setComment] = useState("");
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const go = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const body = { name: name.trim(), comment: comment.trim(), overwrite, from: from === "editor" ? "text" : from };
+      if (from === "revision") body.rev = rev;
+      if (from === "editor") body.cli = cand;
+      const r = await call("/grisma/saved/save", { method: "POST", body });
+      onDone(r.name);
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={rev ? t("sv.keepRevTitle", { rev }) : t("sv.save")} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        {!rev && (
+          <div className="ga-radio">
+            <label><input type="radio" checked={from === "running"} onChange={() => setFrom("running")} /> {t("sv.fromRunning", { rev: running?.rev })}</label>
+            <label className={cand != null && dirty ? "" : "mgr-dim"}><input type="radio" disabled={!(cand != null && dirty)} checked={from === "editor"} onChange={() => setFrom("editor")} /> {t("sv.fromEditor")}</label>
+          </div>
+        )}
+        <label className="ml"><span>{t("sv.name")}</span><input value={name} autoFocus placeholder={t("sv.namePh")} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="ml"><span>{t("commit.comment")}</span><input value={comment} onChange={(e) => setComment(e.target.value)} /></label>
+        {err?.status === 409 && <label className="ga-check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> {t("sv.overwrite")}</label>}
+        {err && <p className="set-hint err">{err.message}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy} onClick={go}>{busy ? t("sv.busy") : t("sv.saveBtn")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ImportDialog({ ctx, onClose, onDone }) {
+  const { t, call } = ctx;
+  const [file, setFile] = useState(null);
+  const [name, setName] = useState("");
+  const [comment, setComment] = useState("");
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const pick = (f) => { setFile(f); setErr(null); if (f && !name) setName(f.name.replace(/\.(zip|xml|txt|cfg|conf)$/i, "")); };
+  const go = async () => {
+    if (!file) return;
+    if (file.size > 4 << 20) { setErr(new Error(t("sv.tooBig"))); return; }
+    setBusy(true); setErr(null);
+    try {
+      const qs = new URLSearchParams({ filename: file.name, name: name.trim(), comment: comment.trim() });
+      if (overwrite) qs.set("overwrite", "1");
+      const r = await call("/grisma/saved/upload?" + qs, { method: "POST", raw: await file.arrayBuffer() });
+      onDone(r.name);
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={t("sv.import")} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        <p className="set-hint">{t("sv.importHint")}</p>
+        <label className="ml"><span>{t("sv.file")}</span><input type="file" accept=".zip,.xml,.txt,.cfg,.conf,text/plain,application/zip,application/xml" onChange={(e) => pick(e.target.files?.[0] || null)} /></label>
+        <label className="ml"><span>{t("sv.name")}</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="ml"><span>{t("commit.comment")}</span><input value={comment} onChange={(e) => setComment(e.target.value)} /></label>
+        {err?.status === 409 && <label className="ga-check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} /> {t("sv.overwrite")}</label>}
+        {err && <p className="set-hint err">{err.body?.line ? t("sv.atLine", { line: err.body.line }) + " " : ""}{err.message}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy || !file} onClick={go}>{busy ? t("sv.busy") : t("sv.importBtn")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function RenameDialog({ ctx, it, onClose, onDone }) {
+  const { t, call } = ctx;
+  const [to, setTo] = useState(it.name);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try { const r = await call("/grisma/saved/rename", { method: "POST", body: { name: it.name, to: to.trim() } }); onDone(r.name); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={t("sv.renameTitle", { name: it.name })} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        {it.triggers && <p className="set-hint warn">{t("sv.trigTip")}</p>}
+        <label className="ml"><span>{t("sv.newName")}</span><input value={to} autoFocus onChange={(e) => setTo(e.target.value)} /></label>
+        {err && <p className="set-hint err">{err}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy || !to.trim() || to.trim() === it.name} onClick={go}>{t("sv.rename")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ConfirmDialog({ ctx, title, text, action, warn, run, onClose, onDone }) {
+  const { t } = ctx;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try { await run(); onDone(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={title} warn={warn} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        <p className="set-hint">{text}</p>
+        {err && <p className="set-hint err">{err}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className={"sys-refresh" + (warn ? " ga-danger" : "")} disabled={busy} onClick={go}>{action}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function RestoreDialog({ ctx, it, onClose, onDone }) {
+  const { t, call, running } = ctx;
+  const [hold, setHold] = useState(false);
+  const [secs, setSecs] = useState(120);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const body = { name: it.name, comment: comment.trim() || t("sv.restoreComment", { name: it.name }), base: running?.sha };
+      if (hold) body.confirm = Math.max(10, Math.min(3600, Number(secs) || 120));
+      await call("/grisma/saved/restore", { method: "POST", body });
+      onDone();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={t("sv.restoreTitle", { name: it.name })} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        <p className="set-hint">{t("sv.restoreHint", { name: it.name })}</p>
+        <label className="ml"><span>{t("commit.comment")}</span><input value={comment} placeholder={t("sv.restoreComment", { name: it.name })} onChange={(e) => setComment(e.target.value)} /></label>
+        <label className="ga-check"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> {t("commit.hold")}
+          <input type="number" className="ga-num" min={10} max={3600} value={secs} disabled={!hold} onChange={(e) => setSecs(e.target.value)} /> {t("commit.seconds")}</label>
+        {err && <p className="set-hint err">{err}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy} onClick={go}>{busy ? t("commit.busy") : t("sv.restore")}</button>
         </div>
       </div>
     </Modal>
