@@ -2598,7 +2598,10 @@ function NameServersCard({ ctx, cfg }) {
         setTests((x) => ({ ...x, [sv]: r.rcode === "NOERROR" && r.answers.length
           ? { ok: true, text: t("dns.answer", { a: r.answers.slice(0, 3).join(", "), ms: Math.round(r.rtt * 1000) }) }
           : { ok: false, text: t("dns.noAnswer", { rc: r.rcode, ms: Math.round(r.rtt * 1000) }) } }));
-      } catch (e) { setTests((x) => ({ ...x, [sv]: { ok: false, text: e.message } })); }
+      } catch (e) {
+        const m = /did not answer a DNS query within ([\d.]+) s/.exec(e.message);
+        setTests((x) => ({ ...x, [sv]: { ok: false, text: m ? t("dns.noReply", { s: m[1] }) : /not an IPv4 or IPv6/.test(e.message) ? t("dns.badAddr") : e.message } }));
+      }
     }
     setBusy("");
   };
