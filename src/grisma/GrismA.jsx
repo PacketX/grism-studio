@@ -23,7 +23,8 @@ const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTa
 // (the user, 2026-12-11: accounts and TACACS+ too; the switch's settings in System, not a tab of their own);
 // the tab opens the page last used there
 const SET_PAGES = ["network", "portcfg", "breakout", "snmp", "icmp"];
-const SYS_PAGES = [["system", 1], ...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15]];
+const SYS_PAGES = [["system", 1], ...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15],
+  ["firmware", 15]];
 const SYS_IDS = SYS_PAGES.map(([id]) => id);
 const sysPageFor = (priv) => {
   const last = readPrefs().sysTab;
@@ -52,6 +53,25 @@ async function api(path, { method = "GET", body, raw } = {}) {
   try { data = text ? JSON.parse(text) : null; } catch { /* plain text */ }
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
+}
+
+/* A file sent as the body, with progress: the agent streams it to disk (firmware packages, backups). */
+function xhrUpload(path, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", path);
+    x.withCredentials = true;
+    x.setRequestHeader("X-Grisma-Via", "web");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    x.onload = () => {
+      let data = x.responseText;
+      try { data = JSON.parse(x.responseText); } catch { /* text */ }
+      if (x.status >= 200 && x.status < 300) resolve(data); else reject(new ApiError(x.status, data));
+    };
+    x.onerror = () => reject(new ApiError(0, "the upload failed"));
+    x.send(file);
+  });
 }
 
 async function sha256Hex(s) {
@@ -225,7 +245,8 @@ export default function GrismA() {
                   {tab === "accounts" && <AccountsView ctx={ctx} />}
                   {tab === "signin" && <SigninView ctx={ctx} />}
                   {tab === "tokens" && <TokensCard ctx={ctx} />}
-                  {tab === "backup" && <BackupCard ctx={ctx} />}
+                  {tab === "backup" && <BackupView ctx={ctx} />}
+                  {tab === "firmware" && <FirmwareView ctx={ctx} />}
                 </div>) : <SystemView ctx={ctx} />)}
             </main>
           </>
@@ -492,12 +513,19 @@ function PortsView({ ctx }) {
   const [q, setQ] = useState("");
   const [onlyUp, setOnlyUp] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [optics, setOptics] = useState(null);
   const load = useCallback(async () => {
     try { setStats(await call("/grism/task/get_lite_statistics_json")); setErr(""); } catch (e) { setErr(e.message); }
   }, [call]);
-  useEffect(() => { load(); }, [load]);
+  const loadOptics = useCallback(async () => {
+    try { setOptics((await call("/grisma/optics")).ports); } catch { setOptics([]); }
+  }, [call]);
+  useEffect(() => { load(); loadOptics(); }, [load, loadOptics]);
   useInterval(load, 5000);
+  useInterval(loadOptics, 30000);
   const byName = useMemo(() => Object.fromEntries((stats?.statistics || []).map((p) => [p.name, p])), [stats]);
+  // a module is the front port's: P49_1..4 share P49's
+  const modOf = (name) => (optics || []).find((m) => m.port === String(name).replace(/_\d+$/, "") && m.plugged);
   const ports = caps?.ports || stats?.statistics || [];
   const groups = A.panelGroups(ports);
   const rows = (stats?.statistics || []).filter((p) => (!onlyUp || p.linkStatus) && (!q || (p.name + " " + p.physical).toLowerCase().includes(q.toLowerCase())))
@@ -508,11 +536,12 @@ function PortsView({ ctx }) {
   };
   const tile = (p) => {
     const s = byName[p.name] || {};
+    const m = modOf(p.name);
     const cls = "ga-port" + (s.linkStatus ? " up" : "") + (s.enable === false || p.enable === false ? " off" : "") + (sel === p.name ? " sel" : "")
-      + ((s.inMbps || s.outMbps) ? " busy" : "");
+      + ((s.inMbps || s.outMbps) ? " busy" : "") + (m ? " mod" : "") + (m && !m.no_light && (m.state === "alarm" || m.state === "warning") ? " mod-" + m.state : "");
     return (
       <button key={p.name} className={cls} onClick={() => setSel(sel === p.name ? null : p.name)}
-        title={`${p.name} · ${p.physical || ""} · ${s.linkStatus ? t("ports.up") + " " + A.fmtSpeed(s.speed) : t("ports.down")}`}>
+        title={`${p.name} · ${p.physical || ""} · ${s.linkStatus ? t("ports.up") + " " + A.fmtSpeed(s.speed) : t("ports.down")}${m ? " · " + [m.standard || m.type, m.vendor, m.part].filter(Boolean).join(" ") : ""}`}>
         <span>{p.name.replace(/^P/, "")}</span>
       </button>
     );
@@ -535,8 +564,9 @@ function PortsView({ ctx }) {
           </div>
         ))}
       </div>
-      <div className="ga-legend mgr-dim"><i className="up" /> {t("ports.up")} <i /> {t("ports.down")} <i className="off" /> {t("ports.disabled")}</div>
-      {sel && byName[sel] && <PortDetail t={t} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} onClose={() => setSel(null)} />}
+      <div className="ga-legend mgr-dim"><i className="up" /> {t("ports.up")} <i /> {t("ports.down")} <i className="off" /> {t("ports.disabled")}
+        <i className="mod" /> {t("opt.legend")}</div>
+      {sel && byName[sel] && <PortDetail t={t} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} mod={modOf(sel)} onClose={() => setSel(null)} />}
       <div className="mgr-toolbar ga-mt">
         <input className="mgr-search" placeholder={t("ports.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="ga-check"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {t("ports.onlyUp")}</label>
@@ -565,11 +595,70 @@ function PortsView({ ctx }) {
           </tbody>
         </table>
       </div>
+      <OpticsTable t={t} list={optics} onPick={(n) => setSel(n)} sel={sel} />
     </div>
   );
 }
 
-function PortDetail({ t, p, cap, onClose }) {
+/* ------------------------------------------------------------------ optics */
+const OPT_TIP = (t, thr) => (thr ? t("opt.thr", { ha: thr[0], la: thr[1], hw: thr[2], lw: thr[3] }) : "");
+
+function OptVal({ t, x, unit, dbm, thr }) {
+  if (!x) return <span className="mgr-dim">–</span>;
+  const txt = dbm ? (x.dbm != null ? x.dbm.toFixed(2) + " dBm" : "–") : x.v + " " + unit;
+  return <span className={"ga-opt " + (x.state || "")} title={(dbm ? x.v + " mW" : "") + (thr ? (dbm ? " · " : "") + OPT_TIP(t, thr) : "")}>{txt}</span>;
+}
+
+function OptLanes({ t, list, unit, dbm, thr }) {
+  if (!list || !list.length) return <span className="mgr-dim">–</span>;
+  return <span className="ga-lanes">{list.map((x, i) => <OptVal key={i} t={t} x={x} unit={unit} dbm={dbm} thr={thr} />)}</span>;
+}
+
+function OptState({ t, m }) {
+  if (m.no_light) return <span className="ga-state" title={t("opt.noLightTip")}>{t("opt.noLight")}</span>;
+  if (!m.state) return <span className="mgr-dim">{t("opt.noThr")}</span>;
+  return <span className={"ga-state " + (m.state === "ok" ? "current" : "bad")}>{t("opt.st." + m.state)}</span>;
+}
+
+function OpticsTable({ t, list, onPick, sel }) {
+  if (list === null) return null;
+  const mods = list.filter((m) => m.plugged);
+  return (
+    <div className="ga-mt2">
+      <div className="mgr-toolbar"><h2 className="mgr-h2">{t("opt.title")}</h2><span className="mgr-spacer" />
+        <span className="mgr-dim">{t("opt.count", { n: mods.length, cages: list.length })}</span></div>
+      {mods.length === 0 ? <p className="mgr-empty">{t("opt.none")}</p> : (
+        <div className="mgr-table-wrap">
+          <table className="acct-table mgr-table ga-optics">
+            <thead><tr><th>{t("ports.port")}</th><th>{t("opt.module")}</th><th>{t("opt.vendor")}</th><th className="num">{t("opt.wave")}</th>
+              <th className="num">{t("opt.temp")}</th><th className="num">{t("opt.vcc")}</th><th className="num">{t("opt.bias")}</th>
+              <th className="num">{t("opt.tx")}</th><th className="num">{t("opt.rx")}</th><th>{t("opt.state")}</th></tr></thead>
+            <tbody>{mods.map((m) => {
+              const th = m.thresholds || {};
+              return (
+                <tr key={m.port} className={"ga-clickrow" + (sel === m.port ? " on" : "")} onClick={() => onPick(m.port)}>
+                  <td className="mgr-name">{m.port}{m.link ? <span className="mgr-ok"> ●</span> : null}</td>
+                  <td>{m.standard || m.type}<div className="mgr-dim ga-note">{m.type} · {m.connector}</div></td>
+                  <td>{m.vendor}<div className="mgr-dim ga-note mono">{m.part} · {m.serial}</div></td>
+                  <td className="num mono">{m.wavelength ? m.wavelength + " nm" : "–"}</td>
+                  <td className="num mono"><OptVal t={t} x={m.temperature && { v: m.temperature.c, state: m.temperature.state }} unit="°C" thr={th.temperature} /></td>
+                  <td className="num mono"><OptVal t={t} x={m.voltage} unit="V" thr={th.voltage} /></td>
+                  <td className="num mono"><OptLanes t={t} list={m.bias} unit="mA" thr={th.bias} /></td>
+                  <td className="num mono"><OptLanes t={t} list={m.tx} dbm thr={th.tx_mw} /></td>
+                  <td className="num mono"><OptLanes t={t} list={m.rx} dbm thr={th.rx_mw} /></td>
+                  <td><OptState t={t} m={m} /></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      )}
+      <p className="set-hint">{t("opt.hint")}</p>
+    </div>
+  );
+}
+
+function PortDetail({ t, p, cap, mod, onClose }) {
   return (
     <div className="sys-card ga-port-detail">
       <div className="sys-card-title">{p.name} <span className="mgr-dim mono">{p.physical} · OF {p.ofport}</span>
@@ -584,6 +673,22 @@ function PortDetail({ t, p, cap, onClose }) {
         <dt>{t("ports.drops")}</dt><dd className="mono">in {p.inDrops} · out {p.outDrops}</dd>
         <dt>{t("ports.errors")}</dt><dd className="mono">in {p.inErrors} · out {p.outErrors}</dd>
       </dl>
+      {mod && (
+        <>
+          <div className="ga-opt-head">{t("opt.module")} {mod.port !== p.name ? <span className="mgr-dim">({mod.port})</span> : null} <OptState t={t} m={mod} /></div>
+          <dl className="mgr-kv ga-kv2">
+            <dt>{t("opt.module")}</dt><dd>{mod.standard || "–"} · {mod.type} · {mod.connector}</dd>
+            <dt>{t("opt.vendor")}</dt><dd>{mod.vendor} <span className="mono">{mod.part}</span></dd>
+            <dt>{t("opt.serial")}</dt><dd className="mono">{mod.serial}</dd>
+            <dt>{t("opt.wave")}</dt><dd className="mono">{mod.wavelength ? mod.wavelength + " nm" : "–"}{mod.reach ? " · " + Object.entries(mod.reach).map(([k, v]) => k.toUpperCase() + " " + v).join(", ") : ""}</dd>
+            <dt>{t("opt.temp")}</dt><dd className="mono"><OptVal t={t} x={mod.temperature && { v: mod.temperature.c, state: mod.temperature.state }} unit="°C" thr={mod.thresholds?.temperature} /></dd>
+            <dt>{t("opt.vcc")}</dt><dd className="mono"><OptVal t={t} x={mod.voltage} unit="V" thr={mod.thresholds?.voltage} /></dd>
+            <dt>{t("opt.bias")}</dt><dd className="mono"><OptLanes t={t} list={mod.bias} unit="mA" thr={mod.thresholds?.bias} /></dd>
+            <dt>{t("opt.tx")}</dt><dd className="mono"><OptLanes t={t} list={mod.tx} dbm thr={mod.thresholds?.tx_mw} /></dd>
+            <dt>{t("opt.rx")}</dt><dd className="mono"><OptLanes t={t} list={mod.rx} dbm thr={mod.thresholds?.rx_mw} /></dd>
+          </dl>
+        </>
+      )}
     </div>
   );
 }
@@ -2503,24 +2608,192 @@ function TokensCard({ ctx }) {
   );
 }
 
-function BackupCard({ ctx }) {
-  const { t, call } = ctx;
-  const [busy, setBusy] = useState(false);
-  const [r, setR] = useState(null);
+/* ------------------------------------------------------------------ backup, restore, factory reset */
+function BackupView({ ctx }) {
+  const { t, call, loadRunning } = ctx;
+  const [busy, setBusy] = useState("");
+  const [made, setMade] = useState(null);
   const [err, setErr] = useState("");
+  const [file, setFile] = useState(null);
+  const [prog, setProg] = useState(null);
+  const [staged, setStaged] = useState(null);
+  const [done, setDone] = useState(null);
+  const [ask, setAsk] = useState("");               // restore | reset
+  const [keepMgmt, setKeepMgmt] = useState(true);
+  useEffect(() => { call("/grisma/backup/staged").then((r) => setStaged(r.staged)).catch(() => {}); }, [call]);
   const make = async () => {
-    setBusy(true); setErr("");
-    try { setR(await call("/grism/task/backup", { method: "POST" })); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    setBusy("make"); setErr("");
+    try { setMade(await call("/grism/task/backup", { method: "POST" })); } catch (e) { setErr(e.message); } finally { setBusy(""); }
   };
+  const upload = async () => {
+    setBusy("up"); setErr(""); setDone(null); setProg(0);
+    try { setStaged(await xhrUpload("/grisma/backup/upload?filename=" + encodeURIComponent(file.name), file, setProg)); }
+    catch (e) { setErr(e.message); } finally { setBusy(""); setProg(null); }
+  };
+  const restore = async () => {
+    setBusy("restore"); setErr("");
+    try { setDone(await call("/grisma/backup/restore", { method: "POST", body: {} })); setStaged(null); setAsk(""); loadRunning(); }
+    catch (e) { setErr(e.message); setAsk(""); } finally { setBusy(""); }
+  };
+  const discard = async () => { await call("/grisma/backup/discard", { method: "POST", body: {} }).catch(() => {}); setStaged(null); };
+  const reset = async () => {
+    setBusy("reset"); setErr("");
+    try {
+      await call("/grisma/factory_reset", { method: "POST", body: { confirm: "factory reset", keep_mgmt: keepMgmt } });
+      setAsk("resetDone");
+      setTimeout(() => location.reload(), 4000);
+    } catch (e) { setErr(e.message); setAsk(""); } finally { setBusy(""); }
+  };
+  const st = staged;
   return (
-    <div className="sys-card ga-mt2">
-      <div className="sys-card-title">{t("bk.title")}</div>
-      <p className="set-hint">{t("bk.lead")}</p>
+    <>
       {err && <p className="set-hint err">{err}</p>}
-      <div className="mgr-buttons left">
-        <button className="sys-refresh" disabled={busy} onClick={make}>{busy ? t("common.working") : t("bk.make")}</button>
-        {r && <a className="copy-btn" href="/grism/task/download_backup">{t("bk.download", { n: (r.files || []).length, size: A.fmtBytes(r.size) })}</a>}
+      <div className="sys-card">
+        <div className="sys-card-title">{t("bk.title")}</div>
+        <p className="set-hint">{t("bk.lead")}</p>
+        <div className="mgr-buttons left">
+          <button className="sys-refresh" disabled={!!busy} onClick={make}>{busy === "make" ? t("common.working") : t("bk.make")}</button>
+          {made && <a className="copy-btn" href="/grism/task/download_backup">{t("bk.download", { n: (made.files || []).length, size: A.fmtBytes(made.size) })}</a>}
+        </div>
       </div>
-    </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">{t("rs.title")}</div>
+        <p className="set-hint">{t("rs.lead")}</p>
+        {!st && (
+          <div className="ga-si-test">
+            <input type="file" accept=".tgz,.tar.gz,application/gzip" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+            <button className="copy-btn" disabled={!file || !!busy} onClick={upload}>{busy === "up" ? t("common.working") : t("rs.upload")}</button>
+            {prog != null && <span className="ga-prog"><i style={{ width: Math.round(prog * 100) + "%" }} /></span>}
+          </div>
+        )}
+        {st && (
+          <div className="ga-staged">
+            <dl className="mgr-kv">
+              <dt>{t("rs.file")}</dt><dd>{st.filename} <span className="mgr-dim">· {st.kind === "go" ? t("rs.kindGo") : t("rs.kindAgent")}</span></dd>
+              {st.from?.model && <><dt>{t("rs.from")}</dt><dd>{st.from.model} {st.from.serial} · {st.from.firmware}{st.from.created ? " · " + A.fmtTime(st.from.created) : ""}</dd></>}
+              <dt>{t("rs.accounts")}</dt><dd>{(st.accounts || []).join(", ") || "–"}
+                {st.accounts_added?.length ? <div className="mgr-dim">{t("rs.added", { n: st.accounts_added.join(", ") })}</div> : null}
+                {st.accounts_removed?.length ? <div className="mgr-bad">{t("rs.removed", { n: st.accounts_removed.join(", ") })}</div> : null}</dd>
+              <dt>{t("rs.saved")}</dt><dd>{st.snapshots?.length || 0}{st.snapshots_removed?.length ? <span className="mgr-bad"> · {t("rs.removed", { n: st.snapshots_removed.join(", ") })}</span> : null}</dd>
+              <dt>{t("rs.config")}</dt><dd>{st.config ? (st.config_same ? t("rs.configSame") : t("ov.rulesSum", { blocks: st.config.rules_blocks, rules: st.config.rules }) + " · " + t("hist.fo", { f: st.config.filters, o: st.config.outputs })) : "–"}</dd>
+              {st.ignored?.length ? <><dt>{t("rs.ignored")}</dt><dd className="mono mgr-dim">{st.ignored.join(", ")}</dd></> : null}
+            </dl>
+            {!st.same_model && <p className="set-hint warn">{t("rs.otherModel", { a: st.from?.model, b: st.model_here })}</p>}
+            {st.kind === "go" && <p className="set-hint">{t("rs.goNote")}</p>}
+            <div className="mgr-buttons left">
+              <button className="sys-refresh" disabled={!!busy} onClick={() => setAsk("restore")}>{t("rs.restore")}</button>
+              <button className="copy-btn" disabled={!!busy} onClick={discard}>{t("common.cancel")}</button>
+            </div>
+          </div>
+        )}
+        {done && <div className="ga-result ok"><b>{t("rs.done")}</b> {done.done.join("; ")}</div>}
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">{t("fr.title")}</div>
+        <p className="set-hint">{t("fr.lead")}</p>
+        <label className="ga-check"><input type="checkbox" checked={keepMgmt} onChange={(e) => setKeepMgmt(e.target.checked)} /> {t("fr.keepMgmt")}</label>
+        <div className="mgr-buttons left"><button className="copy-btn ga-danger" disabled={!!busy} onClick={() => setAsk("reset")}>{t("fr.do")}</button></div>
+      </div>
+      {ask === "restore" && <ConfirmDialog ctx={ctx} title={t("rs.restore")} text={t("rs.ask")} action={t("rs.restore")} warn run={restore} onClose={() => setAsk("")} onDone={() => {}} />}
+      {ask === "reset" && <ConfirmDialog ctx={ctx} title={t("fr.title")} text={keepMgmt ? t("fr.ask") : t("fr.askMgmt")} action={t("fr.do")} warn run={reset} onClose={() => setAsk("")} onDone={() => {}} />}
+      {ask === "resetDone" && <div className="ga-overlay"><div className="ga-overlay-box"><b>{t("fr.done")}</b><p className="mgr-dim">{t("fr.signInAgain")}</p></div></div>}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ firmware update */
+function FirmwareView({ ctx }) {
+  const { t, call } = ctx;
+  const [st, setSt] = useState(null);
+  const [err, setErr] = useState("");
+  const [file, setFile] = useState(null);
+  const [prog, setProg] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [ask, setAsk] = useState("");               // install | rollback
+  const [wait, setWait] = useState(null);           // {to, since, gone, msg}
+  const load = useCallback(async () => {
+    try { setSt(await call("/grisma/firmware")); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  // waiting for the agent to come back as the version asked for: get_version answers without a session
+  useInterval(async () => {
+    if (!wait) return;
+    try {
+      const r = await fetch("/grism/task/get_version", { cache: "no-store" });
+      const v = (await r.text()).split("\n")[0].trim();
+      if (!r.ok) throw new Error();
+      if (v === wait.to) { setWait({ ...wait, ok: true }); setTimeout(() => location.reload(), 2500); }
+      else if (wait.gone && Date.now() - wait.since > 15000) { setWait({ ...wait, back: v }); }
+    } catch { if (!wait.gone) setWait({ ...wait, gone: true }); }
+    if (Date.now() - wait.since > 240000) setWait({ ...wait, timeout: true });
+  }, 2000, !!wait && !wait.ok && !wait.back && !wait.timeout);
+  const upload = async () => {
+    setBusy("up"); setErr(""); setProg(0);
+    try { await xhrUpload("/grisma/firmware/upload?filename=" + encodeURIComponent(file.name), file, setProg); await load(); }
+    catch (e) { setErr(e.message); } finally { setBusy(""); setProg(null); }
+  };
+  const go = async () => {
+    setBusy(ask); setErr("");
+    try {
+      const r = await call("/grisma/firmware/" + ask, { method: "POST", body: {} });
+      setAsk("");
+      setWait({ to: r.to, from: r.from, since: Date.now(), what: ask });
+    } catch (e) { setErr(e.message); setAsk(""); } finally { setBusy(""); }
+  };
+  const discard = async () => { await call("/grisma/firmware/discard", { method: "POST", body: {} }).catch(() => {}); load(); };
+  if (!st) return err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
+  const last = st.state;
+  return (
+    <>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="sys-card">
+        <div className="sys-card-title">{t("fw.current")}</div>
+        <dl className="mgr-kv">
+          <dt>{t("fw.version")}</dt><dd className="mono">{st.current.version} <span className="mgr-dim">({st.current.revision})</span></dd>
+          <dt>{t("fw.arch")}</dt><dd className="mono">{st.arch}</dd>
+          <dt>{t("fw.previous")}</dt><dd className="mono">{st.previous ? `${st.previous.version} (${st.previous.revision})` : t("fw.noPrevious")}
+            {st.previous && <button className="copy-btn ga-ml" disabled={!!busy || !!wait} onClick={() => setAsk("rollback")}>{t("fw.rollback", { v: st.previous.version })}</button>}</dd>
+          {last && <><dt>{t("fw.last")}</dt><dd>{t(last.action === "rollback" ? "fw.lastRollback" : "fw.lastInstall", { from: last.from, to: last.to })}
+            {" · "}{last.done ? <span className={last.ok ? "mgr-ok" : "mgr-bad"}>{last.ok ? t("fw.ok") : t("fw.failed")}</span> : t("fw.inProgress")}
+            <span className="mgr-dim"> · {A.fmtTime(last.ts)} · {last.who}</span></dd></>}
+        </dl>
+        {st.log && <details className="ga-mt"><summary className="mgr-dim">{t("fw.log")}</summary><pre className="ga-pre mono">{st.log}</pre></details>}
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">{t("fw.update")}</div>
+        <p className="set-hint">{t("fw.lead")}</p>
+        {!st.staged && (
+          <div className="ga-si-test">
+            <input type="file" accept=".tgz,.tar.gz,application/gzip" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+            <button className="copy-btn" disabled={!file || !!busy} onClick={upload}>{busy === "up" ? t("common.working") : t("fw.upload")}</button>
+            {prog != null && <span className="ga-prog"><i style={{ width: Math.round(prog * 100) + "%" }} /></span>}
+          </div>
+        )}
+        {st.staged && (
+          <div className="ga-staged">
+            <dl className="mgr-kv">
+              <dt>{t("fw.package")}</dt><dd className="mono">{st.staged.name}</dd>
+              <dt>{t("fw.version")}</dt><dd className="mono">{st.staged.version} <span className="mgr-dim">({st.staged.revision})</span>
+                {st.staged.version === st.current.version ? <span className="mgr-dim"> · {t("fw.same")}</span> : null}</dd>
+              <dt>{t("fw.size")}</dt><dd className="mono">{A.fmtBytes(st.staged.size)} · sha256 {String(st.staged.sha256).slice(0, 16)}…</dd>
+            </dl>
+            <div className="mgr-buttons left">
+              <button className="sys-refresh" disabled={!!busy || !!wait} onClick={() => setAsk("install")}>{t("fw.install")}</button>
+              <button className="copy-btn" disabled={!!busy || !!wait} onClick={discard}>{t("common.cancel")}</button>
+            </div>
+          </div>
+        )}
+      </div>
+      {ask && <ConfirmDialog ctx={ctx} title={ask === "install" ? t("fw.install") : t("fw.rollback", { v: st.previous?.version })} warn
+        text={ask === "install" ? t("fw.askInstall", { v: st.staged?.version }) : t("fw.askRollback", { v: st.previous?.version })}
+        action={ask === "install" ? t("fw.install") : t("fw.rollbackShort")} run={go} onClose={() => setAsk("")} onDone={() => {}} />}
+      {wait && (
+        <div className="ga-overlay"><div className="ga-overlay-box">
+          <b>{wait.ok ? t("fw.waitOk", { v: wait.to }) : wait.back ? t("fw.waitBack", { v: wait.back }) : wait.timeout ? t("fw.waitTimeout") : t("fw.waiting", { v: wait.to })}</b>
+          <p className="mgr-dim">{wait.ok ? t("fw.signInAgain") : wait.back || wait.timeout ? t("fw.seeLog") : wait.gone ? t("fw.restarting") : t("fw.installing")}</p>
+          {(wait.back || wait.timeout) && <button className="sys-refresh" onClick={() => location.reload()}>{t("fw.reload")}</button>}
+        </div></div>
+      )}
+    </>
   );
 }
