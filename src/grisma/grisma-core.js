@@ -26,6 +26,54 @@ const ATTR = /^([A-Za-z_][\w.-]*)=(.*)$/s;
 
 /* [{ v, q, attr, name }] of one line, as config.tokenize: a quoted word is a value even with an `=` in it,
    `name=value` (the value maybe quoted) is an attribute. Throws on a quote left open. */
+import { FIELD_GROUPS } from "./grisma-fields.js";
+
+export { FIELD_GROUPS };
+const FIELD_INDEX = {};
+for (const g of FIELD_GROUPS) for (const f of g.fields) FIELD_INDEX[f.n] = { ...f, group: g.key };
+
+/* A filter field as the catalogue knows it, or null. */
+export function fieldInfo(name) { return FIELD_INDEX[name] || null; }
+
+/* What is wrong with a condition by the catalogue (the compiler is still the last word):
+   [key, params] for the i18n, or null. */
+export function findProblem(x) {
+  if (x.comment !== undefined) return null;
+  const f = FIELD_INDEX[x.name];
+  if (!f) return ["filters.unknownField", { f: x.name }];
+  if (!x.rel) return ["filters.noRel", {}];
+  if (!f.rel.includes(x.rel)) return ["filters.badRel", { f: x.name, r: x.rel, ok: f.rel.join(" ") }];
+  if (f.k === "empty" && x.val !== "") return ["filters.needEmpty", {}];
+  if (f.k !== "empty" && x.val === "") return ["filters.needVal", {}];
+  const m = /^int:(\d+)-(\d+)$/.exec(f.k);
+  if (m && /^\d+$/.test(x.val) && (Number(x.val) < Number(m[1]) || Number(x.val) > Number(m[2]))) return ["filters.outOfRange", { a: m[1], b: m[2] }];
+  if (f.kw && f.k === "keyword" && !/^(0x[0-9a-f]+|\d+)$/i.test(x.val) && !f.kw.includes(x.val)) return ["filters.badKeyword", { kw: f.kw.join(" ") }];
+  return null;
+}
+
+/* A condition moved to another field: keep the relation and content when they still fit, else the field's own. */
+export function fieldChange(x, name) {
+  const f = FIELD_INDEX[name];
+  if (!f) return { name };
+  const old = FIELD_INDEX[x.name];
+  const rel = f.rel.includes(x.rel) ? x.rel : f.rel[0];
+  const val = f.k === "empty" ? "" : old && old.k === f.k && x.val !== "" ? x.val : f.ex || "";
+  return { name, rel, val };
+}
+
+/* Output items: what each kind takes (the GRISM-A docs, Element/run/output.md). */
+export const OUTPUT_KINDS = {
+  port: { k: "ports" }, pop: { k: "keyword", kw: ["vlan"] }, stripping: { k: "keyword", kw: ["vlan"] },
+  Q: { k: "int:0-4095", prio: true }, QinQ: { k: "int:0-4095", prio: true },
+};
+export function outputProblems(o) {
+  const tags = o.items.filter((x) => x.comment === undefined).map((x) => x.tag);
+  const out = [];
+  if (!tags.includes("port")) out.push(["outputs.noPort", {}]);
+  if (tags.includes("Q") && tags.includes("QinQ")) out.push(["outputs.qAndQinQ", {}]);
+  return out;
+}
+
 export function tokenize(line) {
   const out = [];
   let i = 0;
@@ -241,6 +289,64 @@ export function formatMacro(m) {
     out.push(INDENT + f.key + (v ? " " + v.split(/\s+/).map(quote).join(" ") : "") + attrsText(f.attrs));
   }
   return out;
+}
+
+/* A port list as the compiler reads it (gocompat.split_list): P1, P3-5 (P3 P4 P5), P49_all (P49_1..P49_4); drop / 0
+   left out. */
+export function expandPorts(spec) {
+  const out = [];
+  for (const w of splitList(spec)) {
+    if (w === "0" || w === "drop") continue;
+    if (/_all$/i.test(w)) { const b = w.slice(0, -4); for (let i = 1; i <= 4; i++) out.push(b + "_" + i); continue; }
+    const m = /^([A-Za-z])(\d+)-(\d+)$/.exec(w);
+    if (m && Number(m[2]) < Number(m[3])) { for (let i = Number(m[2]); i <= Number(m[3]); i++) out.push(m[1] + i); continue; }
+    out.push(w);
+  }
+  return [...new Set(out)];
+}
+
+/* What an extend_grism takes over: every rule group that starts on one of its `in` ports stops working there (its
+   matched first step still takes what it matches, before the macro; the rest never comes) -- and the out ports,
+   whose rules still see what does not carry the macro's VLANs. {taken: [{block, ports}], outs: [ports with rules]} */
+export function extendGrismConflicts(cfg, m) {
+  const f = (k) => (m.fields || []).find((x) => x.key === k)?.val || "";
+  const ins = new Set(expandPorts(f("in")));
+  const outs = new Set(expandPorts(f("out")));
+  const taken = [];
+  const outsWithRules = new Set();
+  for (const b of cfg.rules) {
+    const ingress = expandPorts(b.rules.ingress.join(","));
+    const hit = ingress.filter((p) => ins.has(p));
+    if (hit.length) taken.push({ block: b, ports: hit });
+    ingress.filter((p) => outs.has(p)).forEach((p) => outsWithRules.add(p));
+  }
+  return { taken, outs: [...outsWithRules], ins: [...ins] };
+}
+
+/* Which extend_grism takes a port over in the configuration ("" when none): the rules view marks those groups. */
+export function extendGrismPorts(cfg) {
+  const out = {};
+  for (const b of cfg.macros) {
+    if (b.macro !== "extend_grism" || !b.macroDef) continue;
+    for (const p of expandPorts((b.macroDef.fields.find((x) => x.key === "in") || {}).val || "")) out[p] = true;
+  }
+  return out;
+}
+
+/* The text with ports taken out of the rule groups that start on them; a group left with no port goes. */
+export function removePortsFromRules(text, ports) {
+  const drop = new Set(ports);
+  let out = text;
+  for (;;) {
+    const cfg = readConfig(out);
+    const b = cfg.rules.find((x) => expandPorts(x.rules.ingress.join(",")).some((p) => drop.has(p)));
+    if (!b) return out;
+    const keep = expandPorts(b.rules.ingress.join(",")).filter((p) => !drop.has(p));
+    if (!keep.length) { out = replaceBlock(out, b, null); continue; }
+    const lines = cfg.doc.lines.slice(b.start, b.end);
+    lines[0] = "rules " + keep.join(", ");
+    out = replaceBlock(out, b, lines);
+  }
 }
 
 /* What a macro form would write, checked against the agent's schema: the required fields that are empty. */

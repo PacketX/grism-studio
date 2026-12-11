@@ -235,3 +235,8 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-optlink{margin-left:12px; font-size:13px;}
 @keyframes ga-flash{from{background:rgba(var(--accent-rgb),.25);} to{background:transparent;}}
 .ga-flash{animation:ga-flash 1.6s ease-out;}
+.ga-eg ul{margin:6px 0 6px 18px; padding:0;}
+.ga-eg li{margin:2px 0;}
+.ga-fieldpick{max-width:100%; width:100%;}
+.ga-fhint{font-size:11.5px; color:var(--muted, #8a8f98); margin-top:3px; line-height:1.35;}
+.ga-fhint.warn{color:var(--warn, #c98a1b);}

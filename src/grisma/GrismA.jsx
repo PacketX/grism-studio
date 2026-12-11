@@ -1002,6 +1002,11 @@ function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
           onCommit={(v) => { const w = A.splitList(v); if (w.length) onWrite({ ...rb, ingress: w }); }} />
           : <b className="mono">{A.joinList(rb.ingress)}</b>}
         <span className="mgr-dim">{t("rules.count", { n: rb.rules.length })}</span>
+        {(() => {
+          const eg = A.extendGrismPorts(cfg);
+          const hit = A.expandPorts(rb.ingress.join(",")).filter((p) => eg[p]);
+          return hit.length ? <span className="ga-state bad" title={t("mac.egTakenTip")}>{t("mac.egTaken", { p: hit.join(", ") })}</span> : null;
+        })()}
         <span className="mgr-spacer" />
         {canEdit && <button className="copy-btn" onClick={() => setAskDel(true)} title={t("rules.delTable")}>✕</button>}
       </div>
@@ -1199,6 +1204,49 @@ function UsedBy({ t, uses }) {
   return <span className="mgr-dim ga-used">{t("common.usedBy")} {uses.map((u) => A.joinList(u.ingress) + " #" + (u.index + 1) * 10).join(" · ")}</span>;
 }
 
+function fieldDesc(ctx, name) {
+  const f = A.fieldInfo(name);
+  return f ? (ctx.lang === "en" ? f.en : f.zh) : "";
+}
+
+/* The field of a condition, picked from the catalogue by category (the GRISM-A docs' field table). */
+function FieldPick({ ctx, value, onChange }) {
+  const en = ctx.lang === "en";
+  const known = !!A.fieldInfo(value);
+  return (
+    <select className="ga-select mono ga-fieldpick" value={value} title={fieldDesc(ctx, value)} onChange={(e) => onChange(e.target.value)}>
+      {!known && <option value={value}>{value} ⚠</option>}
+      {A.FIELD_GROUPS.map((g) => (
+        <optgroup key={g.key} label={en ? g.en : g.zh}>
+          {g.fields.map((f) => <option key={f.n} value={f.n}>{f.n}{"  "}{en ? f.en : f.zh}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+/* A condition's content: the input as its field takes it, what the field means and takes, and what is wrong. */
+function FindValue({ ctx, x, canEdit, onCommit }) {
+  const { t } = ctx;
+  const f = A.fieldInfo(x.name);
+  const p = A.findProblem(x);
+  const kind = !f ? "" : f.k === "empty" ? t("filters.kind.empty") : f.k.startsWith("int:") ? t("filters.kind.int", { r: f.k.slice(4).replace("-", "–") })
+    : t("filters.kind." + f.k, { kw: (f.kw || []).join(" ") });
+  const listId = f?.kw ? "ga-kw-" + f.n.replace(/[^a-z0-9]/gi, "_") : undefined;
+  return (
+    <>
+      {f?.k === "empty" && !x.val ? <span className="mono mgr-dim">""</span>
+        : canEdit ? <CellInput value={x.val} list={listId} placeholder={f?.ex || ""} onCommit={(v) => onCommit(v)} />
+        : <span className="mono">{x.val}</span>}
+      {listId && <datalist id={listId}>{f.kw.map((k) => <option key={k} value={k} />)}</datalist>}
+      {canEdit && f && (
+        <div className="ga-fhint">{fieldDesc(ctx, x.name)} · {kind}{f.x ? " · " + t("filters.expands", { x: f.x }) : ""}</div>
+      )}
+      {p && <div className="ga-fhint warn">{t(p[0], p[1])}</div>}
+    </>
+  );
+}
+
 function FilterCard({ ctx, cfg, b, canEdit, onWrite }) {
   const { t } = ctx;
   const f = b.filter;
@@ -1226,14 +1274,14 @@ function FilterCard({ ctx, cfg, b, canEdit, onWrite }) {
             <tr key={i} className="ga-comment"><td colSpan={canEdit ? 4 : 3}># {x.comment}</td></tr>
           ) : (
             <tr key={i}>
-              <td className="ga-field">{canEdit ? <CellInput value={x.name} list="ga-fields" onCommit={(v) => v.trim() && setFind(i, { name: v.trim() })} />
-                : <span className="mono">{x.name}</span>}</td>
+              <td className="ga-field">{canEdit ? <FieldPick ctx={ctx} value={x.name} onChange={(n) => setFind(i, A.fieldChange(x, n))} />
+                : <span className="mono" title={fieldDesc(ctx, x.name)}>{x.name}</span>}</td>
               <td className="ga-rel">{canEdit ? (
-                <select className="ga-select mono" value={x.rel} onChange={(e) => setFind(i, { rel: e.target.value, val: e.target.value ? x.val : "" })}>
-                  <option value="">{t("filters.present")}</option>
-                  {A.RELATIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>) : <span className="mono">{x.rel || t("filters.present")}</span>}</td>
-              <td>{x.rel ? (canEdit ? <CellInput value={x.val} onCommit={(v) => setFind(i, { val: v })} /> : <span className="mono">{x.val}</span>) : null}
+                <select className="ga-select mono" value={x.rel} onChange={(e) => setFind(i, { rel: e.target.value })}>
+                  {[...new Set((x.rel ? [x.rel] : [""]).concat(A.fieldInfo(x.name)?.rel || A.RELATIONS))].map((r) =>
+                    <option key={r} value={r}>{r || "—"}</option>)}
+                </select>) : <span className="mono">{x.rel || "—"}</span>}</td>
+              <td><FindValue ctx={ctx} x={x} canEdit={canEdit} onCommit={(v) => setFind(i, { val: v })} />
                 {x.attrs.length > 0 && <span className="mono mgr-dim ga-attrs">{x.attrs.map(([k, v]) => k + "=" + v).join(" ")}</span>}</td>
               {canEdit && <td className="mgr-act"><button className="copy-btn" disabled={f.finds.filter((y) => y.comment === undefined).length === 1}
                 onClick={() => onWrite({ ...f, finds: f.finds.filter((_, k) => k !== i) })}>✕</button></td>}
@@ -1285,9 +1333,11 @@ function MacrosTab({ ctx, cfg, text, setText, canEdit, onText }) {
     for (const f of b.macroDef.fields) if (!f.key || !(s?.fields || []).some((x) => x.key === f.key)) fields.push(f);   // kept as they were
     setEdit({ block: b, m: { name: b.macro, fields } });
   };
-  const save = () => {
+  const save = (dropPorts) => {
     const lines = A.formatMacro(edit.m);
-    setText(edit.block ? A.replaceBlock(text, edit.block, lines) : A.insertBlock(text, "macro", lines));
+    let next = edit.block ? A.replaceBlock(text, edit.block, lines) : A.insertBlock(text, "macro", lines);
+    if (dropPorts?.length) next = A.removePortsFromRules(next, dropPorts);     // one change: one undo
+    setText(next);
     setEdit(null);
   };
   return (
@@ -1350,6 +1400,10 @@ function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
   const m = edit.m;
   const setField = (key, patch) => setEdit({ ...edit, m: { ...m, fields: m.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) } });
   const missing = A.macroMissing(schema, m);
+  // extend_grism takes its in ports' traffic whole: the rules there would stop working (the user: 看起來如果有
+  // extend_grism 原本規則就無效了 所以在設定時請幫我處理這件事)
+  const eg = m.name === "extend_grism" ? A.extendGrismConflicts(cfg, m) : null;
+  const [dropRules, setDropRules] = useState(true);
   const input = (f, spec) => {
     const v = f.val || "";
     if (spec.kind === "port") {
@@ -1387,10 +1441,23 @@ function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
           })}
         </div>
         {missing.length > 0 && <p className="set-hint warn">{t("mac.missing", { f: missing.map((k) => mtr(t, "mac.f." + k, k)).join("、") })}</p>}
+        {eg && eg.taken.length > 0 && (
+          <div className="ga-result bad ga-eg">
+            <b>{t("mac.egConflict")}</b>
+            <ul>{eg.taken.map(({ block, ports }) => (
+              <li key={block.start}>{t("mac.egGroup", { g: block.rules.ingress.join(", "), n: block.rules.rules.length, p: ports.join(", ") })}</li>
+            ))}</ul>
+            <label className="ga-check"><input type="checkbox" checked={dropRules} onChange={(e) => setDropRules(e.target.checked)} />
+              {t("mac.egDrop", { p: [...new Set(eg.taken.flatMap((x) => x.ports))].join(", ") })}</label>
+            {!dropRules && <p className="set-hint">{t("mac.egKeep")}</p>}
+          </div>
+        )}
+        {eg && eg.outs.length > 0 && <p className="set-hint">{t("mac.egOuts", { p: eg.outs.join(", ") })}</p>}
         <p className="set-hint">{t("mac.checkHint")}</p>
         <div className="mgr-buttons">
           <button className="copy-btn" onClick={() => setEdit(null)}>{t("common.cancel")}</button>
-          <button className="sys-refresh" disabled={missing.length > 0} onClick={onSave}>{t("mac.apply")}</button>
+          <button className="sys-refresh" disabled={missing.length > 0}
+            onClick={() => onSave(eg && dropRules ? [...new Set(eg.taken.flatMap((x) => x.ports))] : null)}>{t("mac.apply")}</button>
         </div>
       </div>
     </Modal>
@@ -1442,9 +1509,14 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
                 <select className="ga-select mono" value={x.tag} onChange={(e) => setItem(i, { tag: e.target.value })}>
                   {[...new Set(PORT_TAGS.concat([x.tag]))].map((g) => <option key={g} value={g}>{t("outputs.tag." + g) === "outputs.tag." + g ? g : t("outputs.tag." + g)}</option>)}
                 </select>) : <span className="mono">{x.tag}</span>}</td>
-              <td>{canEdit ? <CellInput value={x.val} list={x.tag === "port" ? "ga-ports" : undefined}
-                placeholder={x.tag === "port" ? "P5" : x.tag === "Q" || x.tag === "QinQ" ? "101" : "vlan"} onCommit={(v) => setItem(i, { val: v.trim() })} />
-                : <span className="mono">{x.val}</span>}</td>
+              <td>{canEdit ? (A.OUTPUT_KINDS[x.tag]?.kw ? (
+                <select className="ga-select mono" value={x.val} onChange={(e) => setItem(i, { val: e.target.value })}>
+                  {[...new Set(A.OUTPUT_KINDS[x.tag].kw.concat(x.val ? [x.val] : []))].map((k) => <option key={k} value={k}>{k}</option>)}
+                </select>
+              ) : <CellInput value={x.val} list={x.tag === "port" ? "ga-ports" : undefined}
+                placeholder={x.tag === "port" ? "P5, P10-15, P49_all" : x.tag === "Q" || x.tag === "QinQ" ? "0-4095" : ""} onCommit={(v) => setItem(i, { val: v.trim() })} />)
+                : <span className="mono">{x.val}</span>}
+                {canEdit && t("outputs.desc." + x.tag) !== "outputs.desc." + x.tag && <div className="ga-fhint">{t("outputs.desc." + x.tag)}</div>}</td>
               <td>{(x.tag === "Q" || x.tag === "QinQ") && (canEdit
                 ? <span className="ga-inline"><span className="mgr-dim">{t("outputs.priority")}</span>
                   <CellInput className="ga-short" value={prio(x)} placeholder="0-7" onCommit={(v) => setPrio(i, x, v.trim())} /></span>
@@ -1455,6 +1527,7 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
           ))}
         </tbody>
       </table>
+      {A.outputProblems(o).map(([k, p]) => <p key={k} className="set-hint warn">{t(k, p)}</p>)}
       {canEdit && <button className="copy-btn ga-add" onClick={() => onWrite({ ...o, items: o.items.concat([{ tag: "pop", val: "vlan", attrs: [] }]) })}>＋ {t("outputs.addItem")}</button>}
       {askDel && (
         <Modal title={t("outputs.del")} warn onClose={() => setAskDel(false)}>

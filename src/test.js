@@ -6955,6 +6955,36 @@ group("GRISM-A rule lines");
     check("macroMissing: the required fields left empty", GA.macroMissing({ fields: [{ key: "cell_port", required: true }, { key: "ngap_ports", required: false },
       { key: "core_port", required: true }] }, m).length === 0
       && GA.macroMissing({ fields: [{ key: "in", required: true }] }, { fields: [] }).join() === "in");
+    const allF = GA.FIELD_GROUPS.flatMap((g) => g.fields.map((f) => f.n));
+    check("FIELD_GROUPS: 149 fields in 14 categories, each once", allF.length === 149 && new Set(allF).size === 149 && GA.FIELD_GROUPS.length === 14);
+    check("FIELD_GROUPS: every field has both descriptions and its relations",
+      GA.FIELD_GROUPS.every((g) => g.en && g.zh && g.fields.every((f) => f.en && f.zh && f.rel.length && (f.k === "empty" || f.ex !== undefined))));
+    const fp = (n, rel, val) => (GA.findProblem({ name: n, rel, val, attrs: [] }) || [""])[0];
+    check("findProblem: a field alone, a relation the field does not take, content where none goes, none where it must",
+      fp("tcp", "", "") === "filters.noRel" && fp("tcp", "!=", "") === "filters.badRel" && fp("tcp", "==", "x") === "filters.needEmpty"
+      && fp("ip.src", "==", "") === "filters.needVal" && fp("vlan.id", "==", "5000") === "filters.outOfRange"
+      && fp("ip.proto", "==", "tcpx") === "filters.badKeyword" && fp("ip.proto", "==", "6") === "" && fp("eth.bcast", "!=", "") === ""
+      && fp("nosuch", "==", "1") === "filters.unknownField" && fp("ip.src", ">=", "10.0.0.0/8") === "");
+    const fc = GA.fieldChange({ name: "ip.src", rel: "!=", val: "10.0.0.1" }, "ip.dst");
+    const fc2 = GA.fieldChange({ name: "ip.src", rel: "!=", val: "10.0.0.1" }, "tcp");
+    const fc3 = GA.fieldChange({ name: "ip.src", rel: ">", val: "10.0.0.1" }, "tcp.dstport");
+    check("fieldChange: content kept within a kind, emptied for a present-type field, the field's example otherwise",
+      fc.rel === "!=" && fc.val === "10.0.0.1" && fc2.rel === "==" && fc2.val === "" && fc3.rel === ">" && fc3.val === "443");
+    check("outputProblems: no port, Q with QinQ",
+      GA.outputProblems({ items: [{ tag: "Q", val: "5", attrs: [] }, { tag: "QinQ", val: "6", attrs: [] }] }).map((x) => x[0]).join() === "outputs.noPort,outputs.qAndQinQ"
+      && GA.outputProblems({ items: [{ tag: "port", val: "P1", attrs: [] }, { tag: "QinQ", val: "6", attrs: [] }] }).length === 0);
+    check("expandPorts: ranges, _all and drop as the compiler reads them",
+      GA.expandPorts("P1-3, P7 drop P49_all").join() === "P1,P2,P3,P7,P49_1,P49_2,P49_3,P49_4" && GA.expandPorts("P5, P5").join() === "P5");
+    const eg = "filter F1\n  ip.src == 10.0.0.1\nrules P1, P5\n  match F1 to P20\n  to P21\nrules P2\n  to P4\nrules P11\n  to P22\nrules P9\n  to P8\n";
+    const egc = GA.readConfig(eg);
+    const cf = GA.extendGrismConflicts(egc, { fields: [{ key: "in", val: "P1-2" }, { key: "out", val: "P11" }] });
+    check("extendGrismConflicts: the groups on its in ports, the out ports with rules",
+      cf.taken.map((x) => x.block.rules.ingress.join("+") + ":" + x.ports.join("+")).join() === "P1+P5:P1,P2:P2" && cf.outs.join() === "P11");
+    const rm = GA.removePortsFromRules(eg, ["P1", "P2"]);
+    check("removePortsFromRules: P1 out of P1+P5 with its rules kept, P2's group gone, the rest as it was",
+      rm.includes("rules P5\n  match F1 to P20\n  to P21") && !/rules P2\b/.test(rm) && rm.includes("rules P11\n  to P22") && rm.includes("rules P9"), rm);
+    check("extendGrismPorts: the ports an extend_grism takes over",
+      Object.keys(GA.extendGrismPorts(GA.readConfig("macro extend_grism\n  in P1-2\n  out P11\n  vlan_id_start 101\n"))).join() === "P1,P2");
     check("readConfig: a macro with lines under a field is left to the text", GA.readConfig("macro fec\n  ports P1\n    deeper x\n").macros[0].macroDef === null);
   }
   const P = (s) => GA.ruleProblems(R(s)).join();
