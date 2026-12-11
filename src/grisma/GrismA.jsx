@@ -564,7 +564,7 @@ function PortsView({ ctx }) {
       </div>
       <div className="ga-legend mgr-dim"><i className="up" /> {t("ports.up")} <i /> {t("ports.down")} <i className="off" /> {t("ports.disabled")}
         <i className="mod" /> {t("opt.legend")}</div>
-      {sel && byName[sel] && <PortDetail t={t} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} mod={modOf(sel)} onClose={() => setSel(null)} />}
+      {sel && byName[sel] && <PortDetail t={t} call={call} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} mod={modOf(sel)} onClose={() => setSel(null)} />}
       <div className="mgr-toolbar ga-mt">
         <input className="mgr-search" placeholder={t("ports.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="ga-check"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {t("ports.onlyUp")}</label>
@@ -656,7 +656,57 @@ function OpticsTable({ t, list, onPick, sel }) {
   );
 }
 
-function PortDetail({ t, p, cap, mod, onClose }) {
+// the statistics Detail page's counters (dump-interfaces), Tx and Rx side by side; rows only one side has are "–"
+// on the other; an error row that is not zero is red
+const DETAIL_ROWS = [
+  ["unicast"], ["multicast"], ["broadcast"],
+  ["64", "size"], ["65-127", "size"], ["128-255", "size"], ["256-511", "size"], ["512-1023", "size"], ["1024-1518", "size"],
+  ["oversize", "bad"], ["undersize", "bad"], ["mtu_exceeded", "bad"],
+  ["good"], ["discarded", "bad"], ["errors", "bad"], ["fcs", "bad"], ["alignment", "bad"],
+  ["collisions", "bad"], ["single_collision", "bad"], ["multiple_collision", "bad"], ["late_collision", "bad"],
+  ["excessive_collision", "bad"], ["deferred", "bad"], ["pause"],
+];
+
+function PortCounters({ t, call, port }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    try { setD(await call(`/grisma/port_detail?port=${encodeURIComponent(port)}`)); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call, port]);
+  useEffect(() => { setD(null); load(); }, [load]);
+  useInterval(load, 5000);
+  if (err) return <p className="set-hint err">{err}</p>;
+  if (!d) return <p className="mgr-dim">{t("app.loading")}</p>;
+  const sizeTotal = (side) => ["64", "65-127", "128-255", "256-511", "512-1023", "1024-1518"].reduce((a, k) => a + (d[side][k] || 0), 0);
+  const tot = { tx: sizeTotal("tx"), rx: sizeTotal("rx") };
+  const cell = (side, key, kind) => {
+    const v = d[side][key];
+    if (v === undefined) return <td className="num mgr-dim">–</td>;
+    const r = d.rates?.[side]?.[key];
+    return (
+      <td className={"num mono" + (kind === "bad" && v ? " mgr-bad" : "")}>
+        {A.fmtCount(v)}
+        {kind === "size" && tot[side] ? <span className="mgr-dim ga-pct"> {Math.round((v / tot[side]) * 100)}%</span> : null}
+        {r ? <div className="mgr-dim ga-rate">{A.fmtCount(r)}/s</div> : null}
+      </td>
+    );
+  };
+  return (
+    <>
+      <div className="ga-opt-head">{t("pd.title")} <span className="mgr-dim">{d.interval ? t("pd.rates", { s: d.interval }) : t("pd.firstRead")}</span></div>
+      <table className="acct-table ga-pd">
+        <thead><tr><th /><th className="num">{t("pd.tx")}</th><th className="num">{t("pd.rx")}</th></tr></thead>
+        <tbody>
+          {DETAIL_ROWS.filter(([k]) => d.tx[k] !== undefined || d.rx[k] !== undefined).map(([k, kind]) => (
+            <tr key={k}><td>{kind === "size" ? t("pd.size", { n: k }) : t("pd." + k)}</td>{cell("tx", k, kind)}{cell("rx", k, kind)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function PortDetail({ t, call, p, cap, mod, onClose }) {
   return (
     <div className="sys-card ga-port-detail">
       <div className="sys-card-title">{p.name} <span className="mgr-dim mono">{p.physical} · OF {p.ofport}</span>
@@ -671,6 +721,7 @@ function PortDetail({ t, p, cap, mod, onClose }) {
         <dt>{t("ports.drops")}</dt><dd className="mono">in {p.inDrops} · out {p.outDrops}</dd>
         <dt>{t("ports.errors")}</dt><dd className="mono">in {p.inErrors} · out {p.outErrors}</dd>
       </dl>
+      {call && <PortCounters t={t} call={call} port={p.name} />}
       {mod && (
         <>
           <div className="ga-opt-head">{t("opt.module")} {mod.port !== p.name ? <span className="mgr-dim">({mod.port})</span> : null} <OptState t={t} m={mod} /></div>
