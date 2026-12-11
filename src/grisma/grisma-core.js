@@ -728,3 +728,27 @@ export function memPct(mem) {
   if (!Array.isArray(mem) || !mem[0]) return null;
   return Math.round(((mem[0] - mem[1]) / mem[0]) * 100);
 }
+
+/* A piece of a log on the switch as rows: the agent's ("time [LEVEL] ip who text", a traceback's lines joined to their
+   line) or the Go www's access log ("time ip:port METHOD url proto"; from the switch itself: local). */
+const AGENT_LINE = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[(\w+)\] (\S+) (\S+) ([\s\S]*)$/;
+const WWW_LINE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+Z (\S+?):\d+ (\S+) (\S+) (\S+)$/;
+
+export function parseLogText(kind, text) {
+  const rows = [];
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    if (kind === "agent") {
+      const m = AGENT_LINE.exec(line);
+      if (m) rows.push({ ts: m[1], level: m[2].toLowerCase(), ip: m[3] === "-" ? "" : m[3], who: m[4] === "-" ? "" : m[4], text: m[5] });
+      else if (rows.length) rows[rows.length - 1].text += "\n" + line;           // a traceback's lines belong to their line
+      else rows.push({ ts: "", level: "", ip: "", who: "", text: line });
+    } else {
+      const m = WWW_LINE.exec(line);
+      if (m) rows.push({ ts: m[1].replace("T", " ") + " UTC", level: "", ip: m[2], who: "", text: m[3] + " " + m[4], local: m[2] === "127.0.0.1" || m[2] === "[::1]" });
+      else rows.push({ ts: "", level: "", ip: "", who: "", text: line });
+    }
+  }
+  return rows;
+}
+

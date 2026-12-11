@@ -20,6 +20,8 @@ const CFG_PAGES = ["history", "saved"];
 // The Ports tab's transceivers are a page of their own, #optics, switched to under the tab like the 系統 pages (the
 // user: 光模組 放連結 可以點過去直接看, then 能否做成按鈕的感覺 就像系統內切換設定的感覺).
 const PORT_PAGES = ["optics"];
+// 告警與事件's second page: the logs on the switch (the user: 告警與事件是不是少了一些log -> 都做)
+const EVT_PAGES = ["logs"];
 let scrollToRow = null;                               // a port card's 在列表中查看: that module's row, once the page is drawn
 const pageOf = (id) => (id === "records" ? "events" : id);
 const scrollToId = (id) => {
@@ -224,7 +226,8 @@ export default function GrismA() {
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
                   <button key={id} className={"ws-btn" + ((id === "system" ? SYS_IDS.includes(tab)
                     : id === "config" ? tab === "config" || CFG_PAGES.includes(tab)
-                    : id === "ports" ? tab === "ports" || PORT_PAGES.includes(tab) : tab === id) ? " on" : "")}
+                    : id === "ports" ? tab === "ports" || PORT_PAGES.includes(tab)
+                    : id === "events" ? tab === "events" || EVT_PAGES.includes(tab) : tab === id) ? " on" : "")}
                     onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
@@ -239,7 +242,7 @@ export default function GrismA() {
               {(tab === "ports" || PORT_PAGES.includes(tab)) && <PortsView ctx={ctx} />}
               {(tab === "config" || CFG_PAGES.includes(tab)) && <ConfigView ctx={ctx} />}
               {tab === "openflow" && <OpenFlowView ctx={ctx} />}
-              {tab === "events" && <EventsView ctx={ctx} />}
+              {(tab === "events" || EVT_PAGES.includes(tab)) && <EventsTab ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
               {tab === "system" && <SystemView ctx={ctx} />}
               {SET_PAGES.includes(tab) && (
@@ -2192,6 +2195,27 @@ function OpenFlowView({ ctx }) {
 
 /* ================================================================== alerts and events */
 
+function EventsTab({ ctx }) {
+  const { t } = ctx;
+  const page = EVT_PAGES.includes(ctx.tab) ? ctx.tab : "events";
+  return (
+    <div className="ga-page">
+      <nav className="mgr-subnav ga-subnav ga-evnav">
+        <button type="button" className={page === "events" ? "on" : ""} onClick={() => ctx.setTab("events")}>{t("tab.events")}</button>
+        <button type="button" className={page === "logs" ? "on" : ""} onClick={() => ctx.setTab("logs")}>{t("lg.title")}</button>
+      </nav>
+      {page === "logs" ? <LogsView ctx={ctx} /> : <EventsView ctx={ctx} />}
+    </div>
+  );
+}
+
+/* Who did it, as an event says: a log line's who and address, or the account an event names. */
+function evWho(e) {
+  const d = e.data || {};
+  const who = d.who || d.by || d.user || "";
+  return [who, d.ip || ""].filter(Boolean).join(" · ");
+}
+
 function EventsView({ ctx }) {
   const { t, call } = ctx;
   const [alerts, setAlerts] = useState(null);
@@ -2207,9 +2231,10 @@ function EventsView({ ctx }) {
   useInterval(load, 10000);
   const act = A.sortAlerts(alerts?.active);
   const kinds = [...new Set((events || []).map((e) => e.kind))].sort();
-  const shown = (events || []).filter((e) => (!kind || e.kind === kind) && (!q || String(e.text).toLowerCase().includes(q.toLowerCase())));
+  const shown = (events || []).filter((e) => (!kind || e.kind === kind)
+    && (!q || (String(e.text) + " " + evWho(e)).toLowerCase().includes(q.toLowerCase())));
   return (
-    <div className="ga-page">
+    <>
       <h2 className="mgr-h2">{t("ev.alerts")}</h2>
       {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim ga-mt">{t("ev.noAlerts")}</p> : (
         <table className="acct-table mgr-table ga-mt">
@@ -2229,15 +2254,110 @@ function EventsView({ ctx }) {
       </div>
       {!events ? <p className="mgr-dim">{t("app.loading")}</p> : shown.length === 0 ? <p className="mgr-empty">{t("ev.none")}</p> : (
         <table className="acct-table mgr-table mgr-ev-table">
-          <thead><tr><th>{t("ev.time")}</th><th>{t("ev.kind")}</th><th>{t("ev.what")}</th></tr></thead>
+          <thead><tr><th>{t("ev.time")}</th><th>{t("ev.kind")}</th><th>{t("ev.who")}</th><th>{t("ev.what")}</th></tr></thead>
           <tbody>{shown.map((e) => (
-            <tr key={e.id}><td className="mono mgr-nowrap">{A.fmtTime(e.ts)}</td>
+            <tr key={e.id} className={e.data?.level === "error" ? "ga-ev-err" : e.data?.level === "warning" ? "ga-ev-warn" : ""}>
+              <td className="mono mgr-nowrap">{A.fmtTime(e.ts)}</td>
               <td><span className="mgr-tag">{t("ev.kind." + e.kind) === "ev.kind." + e.kind ? e.kind : t("ev.kind." + e.kind)}</span></td>
+              <td className="mgr-nowrap mgr-dim">{evWho(e) || "–"}</td>
               <td>{e.text}</td></tr>
           ))}</tbody>
         </table>
       )}
-    </div>
+    </>
+  );
+}
+
+/* 系統紀錄: the logs on the switch -- the agent's own, and the old web page's access log (what goes through it, the ICMP
+   check's switches among it) -- read from their end, earlier pieces on demand, what is new every 10 s. */
+const LOG_PIECE = 512 << 10;
+function LogsView({ ctx }) {
+  const { t, call } = ctx;
+  const [files, setFiles] = useState(null);
+  const [file, setFile] = useState(() => readPrefs().logFile || "agent.log");
+  const [view, setView] = useState(() => readPrefs().logView || "rows");
+  const [buf, setBuf] = useState(null);           // { file, start, end, size, text }
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  const [level, setLevel] = useState("");
+  const [shownN, setShownN] = useState(500);
+  const cur = (files || []).find((f) => f.name === file);
+  const kind = cur?.kind || (file.startsWith("agent") ? "agent" : "www");
+  useEffect(() => { call("/grisma/logs").then((r) => setFiles(r.files || [])).catch((e) => setErr(e.message)); }, [call]);
+  const readTail = useCallback(async () => {
+    try {
+      const r = await call(`/grisma/logs/read?file=${encodeURIComponent(file)}&size=${LOG_PIECE}`);
+      setBuf({ ...r }); setErr("");
+    } catch (e) { setErr(e.message); setBuf(null); }
+  }, [call, file]);
+  useEffect(() => { setBuf(null); setShownN(500); readTail(); writePrefs({ logFile: file }); }, [file, readTail]);
+  // what is new, every 10 s, on a live file
+  useInterval(async () => {
+    if (!buf || !cur?.live) return;
+    try {
+      const r = await call(`/grisma/logs/read?file=${encodeURIComponent(file)}&after=${buf.end}`);
+      if (r.reset) { readTail(); return; }
+      if (r.text) setBuf((b) => (b && b.file === r.file ? { ...b, text: b.text + r.text, end: r.end, size: r.size } : b));
+    } catch { /* the next try */ }
+  }, 10000);
+  const earlier = async () => {
+    try {
+      const r = await call(`/grisma/logs/read?file=${encodeURIComponent(file)}&size=${LOG_PIECE}&end=${buf.start}`);
+      setBuf((b) => ({ ...b, text: r.text + b.text, start: r.start }));
+    } catch (e) { setErr(e.message); }
+  };
+  const rows = useMemo(() => (buf ? A.parseLogText(kind, buf.text).reverse() : []), [buf, kind]);
+  const qq = q.trim().toLowerCase();
+  const shown = rows.filter((r) => (!level || (level === "warning" ? r.level === "warning" || r.level === "error" : r.level === level))
+    && (!qq || (r.ts + " " + r.ip + " " + r.who + " " + r.text).toLowerCase().includes(qq)));
+  const setV = (v) => { setView(v); writePrefs({ logView: v }); };
+  const label = (f) => (f.kind === "agent" ? t("lg.agent") : t("lg.www")) + (f.live ? "" : " · " + f.name.split(".log")[1].replace(".", "#"));
+  return (
+    <>
+      <p className="set-hint">{t("lg.lead")}</p>
+      <div className="mgr-toolbar">
+        <select className="ga-select" value={file} onChange={(e) => setFile(e.target.value)}>
+          {(files || [{ name: file, kind, live: true }]).map((f) => <option key={f.name} value={f.name}>{label(f)}{f.size != null ? ` (${A.fmtBytes(f.size)})` : ""}</option>)}
+        </select>
+        <span className="acct-seg ga-seg">
+          <button className={view === "rows" ? "on" : ""} onClick={() => setV("rows")}>{t("lg.rows")}</button>
+          <button className={view === "raw" ? "on" : ""} onClick={() => setV("raw")}>{t("lg.raw")}</button>
+        </span>
+        {view === "rows" && kind === "agent" && (
+          <select className="ga-select" value={level} onChange={(e) => setLevel(e.target.value)}>
+            <option value="">{t("lg.allLevels")}</option>
+            <option value="warning">{t("lg.warnUp")}</option>
+            <option value="error">{t("lg.errors")}</option>
+          </select>
+        )}
+        {view === "rows" && <input className="mgr-search" placeholder={t("ev.search")} value={q} onChange={(e) => setQ(e.target.value)} />}
+      </div>
+      {err && <p className="set-hint err">{err}</p>}
+      {buf && (
+        <p className="set-hint ga-lg-span">
+          {buf.start > 0 ? t("lg.partial", { got: A.fmtBytes(buf.end - buf.start), all: A.fmtBytes(buf.size) }) : t("lg.whole", { all: A.fmtBytes(buf.size) })}
+          {buf.start > 0 && <button className="copy-btn ga-eg-fix" onClick={earlier}>{t("lg.earlier")}</button>}
+        </p>
+      )}
+      {!buf ? (!err && <p className="mgr-dim">{t("app.loading")}</p>)
+        : view === "raw" ? <pre className="ga-pre mono ga-lg-raw">{buf.text || t("lg.empty")}</pre>
+        : shown.length === 0 ? <p className="mgr-empty">{rows.length ? t("ev.none") : t("lg.empty")}</p> : (
+          <>
+            <table className="acct-table mgr-table mgr-ev-table ga-lg-table">
+              <thead><tr><th>{t("ev.time")}</th>{kind === "agent" && <th>{t("lg.level")}</th>}<th>{t("ev.who")}</th><th>{t("ev.what")}</th></tr></thead>
+              <tbody>{shown.slice(0, shownN).map((r, i) => (
+                <tr key={i} className={r.level === "error" ? "ga-ev-err" : r.level === "warning" ? "ga-ev-warn" : ""}>
+                  <td className="mono mgr-nowrap">{r.ts}</td>
+                  {kind === "agent" && <td>{r.level ? <span className={"mgr-tag lv-" + r.level}>{t("lg.lv." + r.level) === "lg.lv." + r.level ? r.level : t("lg.lv." + r.level)}</span> : null}</td>}
+                  <td className="mgr-nowrap mgr-dim">{[r.who, r.ip].filter(Boolean).join(" · ") || "–"}{r.local ? <span className="mgr-tag ga-ml">{t("lg.local")}</span> : null}</td>
+                  <td className="ga-lg-text">{r.text}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {shown.length > shownN && <button className="copy-btn ga-add" onClick={() => setShownN((n) => n + 500)}>{t("lg.more", { n: shown.length - shownN })}</button>}
+          </>
+        )}
+    </>
   );
 }
 

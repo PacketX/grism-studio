@@ -6984,6 +6984,13 @@ group("GRISM-A rule lines");
       toQ.val === "" && GA.outputKindChange({ tag: "Q", val: "200", attrs: [["priority", "2"]] }, "QinQ").val === "200"
       && back.val === "vlan" && back.attrs.length === 0
       && GA.outputProblems({ items: [{ tag: "port", val: "P1", attrs: [] }, toQ] }).map((x) => x[0]).join() === "outputs.vlanNeeded");
+    const ag = GA.parseLogText("agent", "2022-08-07 21:41:39 [INFO] 192.168.1.56 packetx login (admin)\n2022-08-07 21:44:12 [ERROR] - - boom\nTraceback (most recent call last):\n  File x\n");
+    const ww = GA.parseLogText("www", "2022-08-07T21:34:07.569304Z 192.168.1.239:55112 POST /file_manager/mkdir HTTP/2.0\n2022-08-07T21:35:00.1Z 127.0.0.1:40000 GET /export_import/restore?file=a.zip HTTP/1.1\n");
+    check("parseLogText: the agent's lines (who, address, level, a traceback joined), the access log's (local marked)",
+      ag.length === 2 && ag[0].who === "packetx" && ag[0].ip === "192.168.1.56" && ag[0].text === "login (admin)" && ag[1].level === "error"
+      && ag[1].who === "" && ag[1].text.split("\n").length === 3
+      && ww.length === 2 && ww[0].text === "POST /file_manager/mkdir" && ww[0].ip === "192.168.1.239" && !ww[0].local && ww[1].local
+      && ww[0].ts === "2022-08-07 21:34:07 UTC");
     check("expandPorts: ranges, _all and drop as the compiler reads them",
       GA.expandPorts("P1-3, P7 drop P49_all").join() === "P1,P2,P3,P7,P49_1,P49_2,P49_3,P49_4" && GA.expandPorts("P5, P5").join() === "P5");
     const eg = "filter F1\n  ip.src == 10.0.0.1\nrules P1, P5\n  match F1 to P20\n  to P21\nrules P2\n  to P4\nrules P11\n  to P22\nrules P9\n  to P8\n";

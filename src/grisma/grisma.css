@@ -257,3 +257,12 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-textbar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:6px;}
 .ga-textbar .set-hint{margin:0; flex:1; min-width:280px;}
 .ga-textmode{flex:none;}
+.ga-ev-warn td:last-child{color:var(--warn, #b7791f);}
+.ga-ev-err td:last-child{color:var(--notmatch, #c0392b);}
+.mgr-tag.lv-warning{color:var(--warn, #b7791f); border-color:currentColor;}
+.mgr-tag.lv-error{color:var(--notmatch, #c0392b); border-color:currentColor;}
+.ga-lg-text{white-space:pre-wrap; word-break:break-word;}
+.ga-lg-raw{max-height:70vh; overflow:auto; white-space:pre;}
+.ga-lg-span{margin:4px 0 8px;}
+.ga-ml{margin-left:6px;}
+.ga-evnav{margin-bottom:10px;}
