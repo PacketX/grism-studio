@@ -215,6 +215,40 @@ function readRules(doc, b, toks) {
   return { ingress, rules, tail: pending };
 }
 
+/* A macro block: { name, fields: [{ key, val, attrs } | { comment }] }, or null when it holds what a form cannot
+   show (lines under a field, a head with more than the name): the page then leaves it to the text. */
+function readMacro(doc, b, toks) {
+  if (toks.length !== 2 || toks[1].attr || toks[1].q) return null;
+  const fields = [];
+  for (const l of childLines(doc, b)) {
+    if (l.indent !== 2) return null;
+    if (l.text.startsWith("#")) { fields.push({ comment: l.text.replace(/^#\s?/, "") }); continue; }
+    let t;
+    try { t = tokenize(l.text); } catch { return null; }
+    if (!t.length || t[0].attr || t[0].q) return null;
+    fields.push({ key: t[0].v, val: t.slice(1).filter((x) => !x.attr).map((x) => x.v).join(" "),
+      attrs: t.slice(1).filter((x) => x.attr).map((x) => [x.name, x.v]) });
+  }
+  return { name: toks[1].v, fields };
+}
+
+export function formatMacro(m) {
+  const out = ["macro " + m.name];
+  for (const f of m.fields) {
+    if (f.comment !== undefined) { out.push(INDENT + "# " + f.comment); continue; }
+    const v = String(f.val ?? "").trim();
+    if (!v && !(f.attrs || []).length) continue;               // an empty optional field is left out
+    out.push(INDENT + f.key + (v ? " " + v.split(/\s+/).map(quote).join(" ") : "") + attrsText(f.attrs));
+  }
+  return out;
+}
+
+/* What a macro form would write, checked against the agent's schema: the required fields that are empty. */
+export function macroMissing(schema, m) {
+  const have = Object.fromEntries((m.fields || []).filter((f) => f.key).map((f) => [f.key, String(f.val || "").trim()]));
+  return (schema?.fields || []).filter((f) => f.required && !have[f.key]).map((f) => f.key);
+}
+
 /* The configuration read for the structured views: { blocks: [{ ...block, word, filter|output|rules|... }],
    filters, outputs, rules (the rules blocks), macros, matchMode, other (blocks no view shows) }. */
 export function readConfig(text) {
@@ -229,7 +263,7 @@ export function readConfig(text) {
     if (w === "filter") { b.filter = readFilter(doc, b, toks); (b.filter ? res.filters : res.other).push(b); }
     else if (w === "output") { b.output = readOutput(doc, b, toks); (b.output ? res.outputs : res.other).push(b); }
     else if (w === "rules") { b.rules = readRules(doc, b, toks); (b.rules ? res.rules : res.other).push(b); }
-    else if (w === "macro") { b.macro = toks.length > 1 ? toks[1].v : ""; res.macros.push(b); }
+    else if (w === "macro") { b.macro = toks.length > 1 ? toks[1].v : ""; b.macroDef = readMacro(doc, b, toks); res.macros.push(b); }
     else if (w === "match-mode") res.matchMode = toks.length > 1 ? toks[1].v : "";
     else if (w === "low-level") { res.lowLevel = true; res.other.push(b); }
     else if (w !== "run") res.other.push(b);

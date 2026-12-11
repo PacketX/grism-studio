@@ -6943,6 +6943,20 @@ group("GRISM-A rule lines");
   check("ipCovers: an address, a network, not another", GA.ipCovers("192.168.1.56", "192.168.1.56") && GA.ipCovers("10.0.0.0/8", "10.9.8.7")
     && !GA.ipCovers("10.0.0.0/24", "10.0.1.1") && GA.ipCovers("0.0.0.0/0", "1.2.3.4") && !GA.ipCovers("nonsense", "1.2.3.4")
     && !GA.ipCovers("10.0.0.0/33", "10.0.0.1"));
+  {
+    const txt = "filter F1\n  ip.src == 10.0.0.1\nmacro mec\n  cell_port P1\n  core_port P2\n  s1ap_ports P5 active=mirror\n  cell_filter_id F1\nmacro normal_switch\n";
+    const c = GA.readConfig(txt);
+    const m = c.macros[0].macroDef;
+    check("readConfig: a macro's fields and attributes", c.macros.length === 2 && m.name === "mec" && m.fields.length === 4
+      && m.fields[2].key === "s1ap_ports" && m.fields[2].val === "P5" && m.fields[2].attrs[0][0] === "active" && c.macros[1].macroDef.fields.length === 0);
+    check("formatMacro: written back as read, an empty optional field left out",
+      GA.formatMacro(m).join("\n") === "macro mec\n  cell_port P1\n  core_port P2\n  s1ap_ports P5 active=mirror\n  cell_filter_id F1"
+      && GA.formatMacro({ name: "fec", fields: [{ key: "ports", val: "P1-4, P9", attrs: [] }, { key: "x", val: "", attrs: [] }] }).join("|") === "macro fec|  ports P1-4, P9");
+    check("macroMissing: the required fields left empty", GA.macroMissing({ fields: [{ key: "cell_port", required: true }, { key: "ngap_ports", required: false },
+      { key: "core_port", required: true }] }, m).length === 0
+      && GA.macroMissing({ fields: [{ key: "in", required: true }] }, { fields: [] }).join() === "in");
+    check("readConfig: a macro with lines under a field is left to the text", GA.readConfig("macro fec\n  ports P1\n    deeper x\n").macros[0].macroDef === null);
+  }
   const P = (s) => GA.ruleProblems(R(s)).join();
   check("ruleProblems: load-balancing over an output is what x2s refuses", P("match F1 to O1, P5 load-balance") === "lbPortsOnly");
   check("ruleProblems: ... over nine ports too", P("to P1 P2 P3 P4 P5 P6 P7 P8 P9 load-balance") === "lbMax8"

@@ -800,7 +800,7 @@ function ConfigView({ ctx }) {
       <datalist id="ga-fields">{(schema?.fields || []).map((f) => <option key={f} value={f} />)}</datalist>
     </>
   );
-  const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
+  const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["macros", cfg.macros.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
     ["history", null], ["saved", null]];
   return (
     <div className="ga-page ga-config">
@@ -838,6 +838,7 @@ function ConfigView({ ctx }) {
       {sub === "rules" && <RulesTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "filters" && <FiltersTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "outputs" && <OutputsTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
+      {sub === "macros" && <MacrosTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} onText={() => setSub("text")} />}
       {sub === "text" && <TextTab t={t} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
         errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
       {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
@@ -1243,6 +1244,146 @@ function FilterCard({ ctx, cfg, b, canEdit, onWrite }) {
 }
 
 /* ---------------------------------------------------------------- outputs */
+/* ------------------------------------------------------------------ macros
+   The compiler's macros (link_state, fec, ptp, normal_switch, extend_grism, mec, en_dc, ssli) as forms. The fields
+   come from the agent (/grisma/macros/schema, read off the compiler's own definitions); an edit changes the
+   candidate like any other, so it is checked and committed with the rest. The Go console's page replaced the
+   whole configuration with the macro it made; here a macro stands beside the rules. */
+const mtr = (t, key, fallback) => { const s = t(key); return s === key ? fallback : s; };
+
+function MacrosTab({ ctx, cfg, text, setText, canEdit, onText }) {
+  const { t, call } = ctx;
+  const [schema, setSchema] = useState(null);
+  const [err, setErr] = useState("");
+  const [edit, setEdit] = useState(null);           // { block|null, m }
+  const [pick, setPick] = useState(false);
+  useEffect(() => { call("/grisma/macros/schema").then((r) => setSchema(r.macros)).catch((e) => setErr(e.message)); }, [call]);
+  const sch = (n) => (schema || []).find((x) => x.name === n);
+  const count = (n) => cfg.macros.filter((b) => b.macro === n).length;
+  const startNew = (n) => {
+    const s = sch(n);
+    setPick(false);
+    setEdit({ block: null, m: { name: n, fields: (s?.fields || []).map((f) => ({ key: f.key, val: "", attrs: [] })) } });
+  };
+  const startEdit = (b) => {
+    const s = sch(b.macro);
+    const have = Object.fromEntries(b.macroDef.fields.filter((f) => f.key).map((f) => [f.key, f]));
+    const fields = (s?.fields || []).map((f) => have[f.key] || { key: f.key, val: "", attrs: [] });
+    for (const f of b.macroDef.fields) if (!f.key || !(s?.fields || []).some((x) => x.key === f.key)) fields.push(f);   // kept as they were
+    setEdit({ block: b, m: { name: b.macro, fields } });
+  };
+  const save = () => {
+    const lines = A.formatMacro(edit.m);
+    setText(edit.block ? A.replaceBlock(text, edit.block, lines) : A.insertBlock(text, "macro", lines));
+    setEdit(null);
+  };
+  return (
+    <div>
+      <div className="mgr-toolbar">
+        <span className="set-hint">{t("mac.lead")}</span>
+        <span className="mgr-spacer" />
+        {canEdit && <button className="sys-refresh" disabled={!schema} onClick={() => setPick(true)}>＋ {t("mac.add")}</button>}
+      </div>
+      {err && <p className="set-hint err">{err}</p>}
+      {cfg.macros.length === 0 && <p className="mgr-empty">{t("mac.none")}</p>}
+      <div className="ga-macros">
+        {cfg.macros.map((b) => {
+          const s = sch(b.macro);
+          return (
+            <div key={b.start} className="sys-card ga-macro">
+              <div className="sys-card-title">{mtr(t, "mac.n." + b.macro, b.macro)} <span className="mgr-dim mono">{b.macro}</span>
+                {canEdit && b.macroDef && <span className="ga-ml-auto">
+                  <button className="copy-btn" onClick={() => startEdit(b)}>{t("mac.edit")}</button>{" "}
+                  <button className="copy-btn ga-danger" onClick={() => setText(A.replaceBlock(text, b, null))}>{t("common.delete")}</button></span>}</div>
+              <p className="set-hint">{mtr(t, "mac.d." + b.macro, "")}</p>
+              {!b.macroDef ? <p className="set-hint warn">{t("mac.raw")} <button className="mgr-link" onClick={onText}>{t("cfg.toText")}</button></p> : (
+                <dl className="mgr-kv">
+                  {b.macroDef.fields.filter((f) => f.key).map((f) => (
+                    <Fragment key={f.key}><dt>{mtr(t, "mac.f." + f.key, f.key)}</dt>
+                      <dd className="mono">{f.val || "–"}{f.attrs.map(([k, v]) => <span key={k} className="mgr-dim"> · {k} {mtr(t, "mac.active." + v, v)}</span>)}</dd></Fragment>
+                  ))}
+                  {!b.macroDef.fields.some((f) => f.key) && <><dt /><dd className="mgr-dim">{t("mac.noFields")}</dd></>}
+                </dl>
+              )}
+              {(b.macro === "link_state" || b.macro === "fec") && <p className="set-hint">{t("mac.portsPage")}</p>}
+              {!s && schema && <p className="set-hint warn">{t("mac.unknown")}</p>}
+            </div>
+          );
+        })}
+      </div>
+      {pick && (
+        <Modal title={t("mac.add")} onClose={() => setPick(false)}>
+          <div className="ga-macro-pick">
+            {(schema || []).map((s) => {
+              const full = s.max && count(s.name) >= s.max;
+              return (
+                <button key={s.name} className="ga-macro-type" disabled={full} onClick={() => startNew(s.name)}>
+                  <b>{mtr(t, "mac.n." + s.name, s.name)}</b> <span className="mgr-dim mono">{s.name}</span>
+                  <span className="mgr-dim">{full ? t("mac.once") : mtr(t, "mac.d." + s.name, "")}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+      {edit && <MacroDialog ctx={ctx} cfg={cfg} schema={sch(edit.m.name)} edit={edit} setEdit={setEdit} onSave={save} />}
+    </div>
+  );
+}
+
+function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
+  const { t, caps } = ctx;
+  const ports = (caps?.ports || []).map((p) => p.name).sort(A.comparePorts);
+  const m = edit.m;
+  const setField = (key, patch) => setEdit({ ...edit, m: { ...m, fields: m.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) } });
+  const missing = A.macroMissing(schema, m);
+  const input = (f, spec) => {
+    const v = f.val || "";
+    if (spec.kind === "port") {
+      return <select value={v} onChange={(e) => setField(f.key, { val: e.target.value })}><option value="">–</option>
+        {ports.map((p) => <option key={p} value={p}>{p}</option>)}</select>;
+    }
+    if (spec.kind === "filter") {
+      return <select value={v} onChange={(e) => setField(f.key, { val: e.target.value })}><option value="">–</option>
+        {cfg.filters.map((b) => <option key={b.filter.id} value={"F" + b.filter.id}>F{b.filter.id}</option>)}</select>;
+    }
+    if (spec.kind === "vlan") return <input type="number" min={1} max={4094} value={v} onChange={(e) => setField(f.key, { val: e.target.value })} />;
+    return <input className="mono" value={v} list={spec.kind === "ip" ? undefined : "ga-ports"}
+      placeholder={spec.kind === "ip" ? "10.0.0.1" : "P1-3, P7"} onChange={(e) => setField(f.key, { val: e.target.value })} />;
+  };
+  return (
+    <Modal title={(edit.block ? t("mac.editTitle") : t("mac.addTitle")) + " · " + mtr(t, "mac.n." + m.name, m.name)} wide onClose={() => setEdit(null)}>
+      <div className="mgr-form">
+        <p className="set-hint">{mtr(t, "mac.d." + m.name, "")}</p>
+        {(schema?.fields || []).length === 0 && <p className="mgr-dim">{t("mac.noFields")}</p>}
+        <div className="mgr-row2">
+          {(schema?.fields || []).map((spec) => {
+            const f = m.fields.find((x) => x.key === spec.key) || { key: spec.key, val: "", attrs: [] };
+            const act = (f.attrs.find(([k]) => k === "active") || [])[1] ?? "";
+            return (
+              <label key={spec.key} className="ml"><span>{mtr(t, "mac.f." + spec.key, spec.key)}{spec.required ? " *" : ""}
+                {spec.kind === "ports" || spec.kind === "ports-no-drop" ? <span className="mgr-dim"> · {t("mac.list")}</span> : null}</span>
+                {input(f, spec)}
+                {spec.attrs?.active && (
+                  <select value={act} onChange={(e) => setField(spec.key, { attrs: e.target.value ? [["active", e.target.value]] : [] })}>
+                    {spec.attrs.active.map((a) => <option key={a} value={a}>{t("mac.active." + (a || "auto"))}</option>)}
+                  </select>
+                )}
+              </label>
+            );
+          })}
+        </div>
+        {missing.length > 0 && <p className="set-hint warn">{t("mac.missing", { f: missing.map((k) => mtr(t, "mac.f." + k, k)).join("、") })}</p>}
+        <p className="set-hint">{t("mac.checkHint")}</p>
+        <div className="mgr-buttons">
+          <button className="copy-btn" onClick={() => setEdit(null)}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={missing.length > 0} onClick={onSave}>{t("mac.apply")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function OutputsTab({ ctx, cfg, text, setText, canEdit }) {
   const { t } = ctx;
   const add = () => {
