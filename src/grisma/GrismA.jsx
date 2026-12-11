@@ -2049,8 +2049,10 @@ function PortCfgView({ ctx }) {
             <td className={p.link ? "mgr-ok" : "mgr-dim"}>{p.link ? t("pc.up") + (p.speed_bps ? " · " + A.fmtRate(p.speed_bps / 1e6) : "") : t("pc.down")}</td>
             <td><select className="ga-select" value={p.speed} disabled={!cfg || !!busy} onChange={(e) => change(p, { speed: e.target.value }, "s")}>
               <option value="auto">{t("pc.auto")}</option>{p.speeds.map((x) => <option key={x} value={x}>{x}</option>)}</select></td>
-            <td><label className="ga-switch"><input type="checkbox" checked={p.admin === "up"} disabled={!cfg || !!busy || !!running?.pending}
-              onChange={(e) => change(p, { admin: e.target.checked ? "up" : "down" }, "a")} /> {p.admin === "up" ? t("pc.enabled") : t("pc.disabled")}</label></td>
+            <td><label className="ga-switch" title={p.management ? t("pc.mgmtTip") : ""}><input type="checkbox" checked={p.admin === "up"}
+              disabled={!cfg || !!busy || !!running?.pending || (p.management && p.admin === "up")}
+              onChange={(e) => change(p, { admin: e.target.checked ? "up" : "down" }, "a")} /> {p.admin === "up" ? t("pc.enabled") : t("pc.disabled")}</label>
+              {p.management && <span className="mgr-dim"> · {t("pc.mgmt")}</span>}</td>
             <td>{p.fec_capable ? <label className="ga-switch"><input type="checkbox" checked={p.fec} disabled={!cfg || !!busy || !!running?.pending}
               onChange={(e) => change(p, { fec: e.target.checked }, "f")} /> {p.fec ? t("pc.on") : t("pc.off")}</label> : <span className="mgr-dim">–</span>}</td>
           </tr>
