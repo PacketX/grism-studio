@@ -270,7 +270,7 @@ export default function GrismA() {
 function Brand({ caps, onClick }) {
   return (
     <button className="brand mgr-brand" onClick={onClick} type="button">
-      <span className="logo">◇</span><span className="brand-name">GRISM-A</span>
+      <span className="logo">◇</span><span className="brand-name" title="GRISM-A Studio">GRISM-A</span>
       {caps?.device?.model && <span className="brand-sub">{caps.device.model.replace(/^GRISM-A/, "")}</span>}
     </button>
   );
@@ -521,7 +521,12 @@ function PortsView({ ctx }) {
   const { t, call, caps, priv } = ctx;
   const [stats, setStats] = useState(null);
   const [err, setErr] = useState("");
-  const [sel, setSel] = useState(null);
+  // the open port, and where its card is drawn: under the front panel (a tile clicked) or right under its own row
+  // (the user: 連接埠點開直接在下方展開細節 再點一下收回) -- a second click on the same tile or row folds it away
+  const [open, setOpen] = useState(null);           // { name, at: "panel" | "row" }
+  const sel = open?.name || null;
+  const toggle = (name, at) => setOpen(open && open.name === name && open.at === at ? null : { name, at });
+  const setSel = (name) => setOpen(name ? { name, at: "panel" } : null);
   const [q, setQ] = useState("");
   const [onlyUp, setOnlyUp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -540,6 +545,8 @@ function PortsView({ ctx }) {
   useInterval(load, 5000);
   useInterval(loadOptics, 30000);
   const byName = useMemo(() => Object.fromEntries((stats?.statistics || []).map((p) => [p.name, p])), [stats]);
+  const detailOf = (name) => <PortDetail t={t} call={call} p={byName[name]} cap={(caps?.ports || []).find((x) => x.name === name)} mod={modOf(name)}
+    onClose={() => setOpen(null)} onOptics={(port) => { scrollToRow = "ga-opt-" + port; setOpen(null); ctx.setTab("optics"); }} />;
   const optBad = (optics || []).filter((m) => m.plugged && !m.no_light && (m.state === "alarm" || m.state === "warning")).length;
   // a module is the front port's: P49_1..4 share P49's
   const modOf = (name) => (optics || []).find((m) => m.port === String(name).replace(/_\d+$/, "") && m.plugged);
@@ -557,7 +564,7 @@ function PortsView({ ctx }) {
     const cls = "ga-port" + (s.linkStatus ? " up" : "") + (s.enable === false || p.enable === false ? " off" : "") + (sel === p.name ? " sel" : "")
       + ((s.inMbps || s.outMbps) ? " busy" : "") + (m ? " mod" : "") + (m && !m.no_light && (m.state === "alarm" || m.state === "warning") ? " mod-" + m.state : "");
     return (
-      <button key={p.name} className={cls} onClick={() => setSel(sel === p.name ? null : p.name)}
+      <button key={p.name} className={cls} onClick={() => toggle(p.name, "panel")}
         title={`${p.name} · ${p.physical || ""} · ${s.linkStatus ? t("ports.up") + " " + A.fmtSpeed(s.speed) : t("ports.down")}${m ? " · " + [m.standard || m.type, m.vendor, m.part].filter(Boolean).join(" ") : ""}`}>
         <span>{p.name.replace(/^P/, "")}</span>
       </button>
@@ -579,11 +586,9 @@ function PortsView({ ctx }) {
       </nav>
       {err && <p className="set-hint err">{err}</p>}
       {page === "optics" ? (
-        <>
-          {sel && byName[sel] && <PortDetail t={t} call={call} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} mod={modOf(sel)}
-            onClose={() => setSel(null)} />}
-          <OpticsTable t={t} list={optics} onPick={(n) => setSel(sel === n ? null : n)} sel={sel} />
-        </>
+        <OpticsTable t={t} list={optics} sel={sel} onPick={(n) => toggle(n, "row")}
+          detail={(n) => byName[n] && <PortDetail t={t} call={call} p={byName[n]} cap={(caps?.ports || []).find((x) => x.name === n)} mod={modOf(n)}
+            onClose={() => setOpen(null)} />} />
       ) : (<>
       <div className="ga-panel">
         {groups.map((g) => (
@@ -596,8 +601,7 @@ function PortsView({ ctx }) {
       </div>
       <div className="ga-legend mgr-dim"><i className="up" /> {t("ports.up")} <i /> {t("ports.down")} <i className="off" /> {t("ports.disabled")}
         <i className="mod" /> {t("opt.legend")}</div>
-      {sel && byName[sel] && <PortDetail t={t} call={call} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} mod={modOf(sel)}
-        onClose={() => setSel(null)} onOptics={(port) => { scrollToRow = "ga-opt-" + port; ctx.setTab("optics"); }} />}
+      {open?.at === "panel" && byName[sel] && detailOf(sel)}
       <div className="mgr-toolbar ga-mt">
         <input className="mgr-search" placeholder={t("ports.search")} value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="ga-check"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {t("ports.onlyUp")}</label>
@@ -612,7 +616,8 @@ function PortsView({ ctx }) {
           </tr></thead>
           <tbody>
             {rows.map((p) => (
-              <tr key={p.name} className={sel === p.name ? "on" : ""} onClick={() => setSel(p.name)}>
+              <Fragment key={p.name}>
+              <tr className={"ga-clickrow" + (sel === p.name ? " on" : "")} onClick={() => toggle(p.name, "row")}>
                 <td className="mgr-name">{p.name}</td>
                 <td className="mono mgr-dim">{p.physical}</td>
                 <td>{p.enable === false ? <span className="mgr-dim">{t("ports.disabled")}</span>
@@ -622,6 +627,8 @@ function PortsView({ ctx }) {
                 <td className={"num mono" + (p.inDrops + p.outDrops ? " mgr-bad" : "")}>{A.fmtCount((p.inDrops || 0) + (p.outDrops || 0))}</td>
                 <td className={"num mono" + (p.inErrors + p.outErrors ? " mgr-bad" : "")}>{A.fmtCount((p.inErrors || 0) + (p.outErrors || 0))}</td>
               </tr>
+              {open?.at === "row" && sel === p.name && <tr className="ga-detail-row"><td colSpan={9}>{detailOf(p.name)}</td></tr>}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -651,7 +658,7 @@ function OptState({ t, m }) {
   return <span className={"ga-state " + (m.state === "ok" ? "current" : "bad")}>{t("opt.st." + m.state)}</span>;
 }
 
-function OpticsTable({ t, list, onPick, sel }) {
+function OpticsTable({ t, list, onPick, sel, detail }) {
   if (list === null) return null;
   const mods = list.filter((m) => m.plugged);
   return (
@@ -667,7 +674,8 @@ function OpticsTable({ t, list, onPick, sel }) {
             <tbody>{mods.map((m) => {
               const th = m.thresholds || {};
               return (
-                <tr key={m.port} id={"ga-opt-" + m.port} className={"ga-clickrow" + (sel === m.port ? " on" : "")} onClick={() => onPick(m.port)}>
+                <Fragment key={m.port}>
+                <tr id={"ga-opt-" + m.port} className={"ga-clickrow" + (sel === m.port ? " on" : "")} onClick={() => onPick(m.port)}>
                   <td className="mgr-name">{m.port}{m.link ? <span className="mgr-ok"> ●</span> : null}</td>
                   <td>{m.standard || m.type}<div className="mgr-dim ga-note">{m.type} · {m.connector}</div></td>
                   <td>{m.vendor}<div className="mgr-dim ga-note mono">{m.part} · {m.serial}</div></td>
@@ -679,6 +687,8 @@ function OpticsTable({ t, list, onPick, sel }) {
                   <td className="num mono"><OptLanes t={t} list={m.rx} dbm thr={th.rx_mw} /></td>
                   <td><OptState t={t} m={m} /></td>
                 </tr>
+                {sel === m.port && detail && <tr className="ga-detail-row"><td colSpan={10}>{detail(m.port)}</td></tr>}
+                </Fragment>
               );
             })}</tbody>
           </table>

@@ -5,8 +5,8 @@
    ============================================================ */
 export const AI18N = {
   en: {
-    "app.title": "GRISM-A", "app.loading": "Loading…",
-    "login.lead": "Sign in with an account of this switch's web console.", "login.user": "Account", "login.password": "Password",
+    "app.title": "GRISM-A Studio", "app.loading": "Loading…",
+    "login.lead": "GRISM-A Studio: sign in with an account of this switch.", "login.user": "Account", "login.password": "Password",
     "login.go": "Sign in", "login.busy": "Signing in…", "login.bad": "Wrong account name or password.",
     "login.held": "Too many failed sign-ins from this address: try again in a few minutes.",
     "login.expired": "The session ended. Sign in again.", "login.signedOut": "Signed out.",
@@ -273,8 +273,8 @@ export const AI18N = {
     "bk.make": "Make a backup", "bk.download": "Download ({n} files, {size})",
   },
   "zh-TW": {
-    "app.title": "GRISM-A", "app.loading": "載入中…",
-    "login.lead": "以這台交換器網頁主控台的帳號登入。", "login.user": "帳號", "login.password": "密碼",
+    "app.title": "GRISM-A Studio", "app.loading": "載入中…",
+    "login.lead": "GRISM-A Studio:以這台交換器的帳號登入。", "login.user": "帳號", "login.password": "密碼",
     "login.go": "登入", "login.busy": "登入中…", "login.bad": "帳號或密碼錯誤。",
     "login.held": "這個位址登入失敗太多次,請過幾分鐘再試。",
     "login.expired": "工作階段已結束,請重新登入。", "login.signedOut": "已登出。",
