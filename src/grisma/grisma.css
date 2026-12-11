@@ -232,3 +232,6 @@ tr:hover .ga-rowops{opacity:1;}
   color:var(--txt); cursor:pointer; display:flex; flex-direction:column; gap:2px; font-family:inherit;}
 .ga-macro-type:hover:not(:disabled){border-color:var(--accent);}
 .ga-macro-type:disabled{opacity:.5; cursor:default;}
+.ga-optlink{margin-left:12px; font-size:13px;}
+@keyframes ga-flash{from{background:rgba(var(--accent-rgb),.25);} to{background:transparent;}}
+.ga-flash{animation:ga-flash 1.6s ease-out;}

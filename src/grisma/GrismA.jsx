@@ -17,7 +17,21 @@ const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify
 // tab (the user, 2026-12-11: 匯入/匯出應該是指設定檔的部分, 版本記錄感覺跟設定檔比較有關); the alerts & events are a
 // tab of their own again. #records, an address of the Records tab they shared for a while, opens the events.
 const CFG_PAGES = ["history", "saved"];
-const pageOf = (id) => (id === "records" ? "events" : id);
+// #optics is the Ports tab scrolled to its transceivers (the user: 光模組 放連結 可以點過去直接看)
+let scrollToOptics = false;
+const pageOf = (id) => {
+  if (id === "optics") { scrollToOptics = true; return "ports"; }
+  return id === "records" ? "events" : id;
+};
+const scrollToId = (id) => {
+  const el = document.getElementById(id);
+  if (!el) return false;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("ga-flash");
+  void el.offsetWidth;                                // restart the highlight
+  el.classList.add("ga-flash");
+  return true;
+};
 // the System tab's pages: the status and the switch's settings (the Go console's Configuration pages, read by
 // everyone, changed at config) for everyone, then accounts, sign-in, tokens and backup for an administrator
 // (the user, 2026-12-11: accounts and TACACS+ too; the switch's settings in System, not a tab of their own);
@@ -519,6 +533,9 @@ function PortsView({ ctx }) {
     try { setOptics((await call("/grisma/optics")).ports); } catch { setOptics([]); }
   }, [call]);
   useEffect(() => { load(); loadOptics(); }, [load, loadOptics]);
+  useEffect(() => {
+    if (optics && scrollToOptics) { scrollToOptics = false; setTimeout(() => scrollToId("ga-optics"), 300); }
+  }, [optics]);
   useInterval(load, 5000);
   useInterval(loadOptics, 30000);
   const byName = useMemo(() => Object.fromEntries((stats?.statistics || []).map((p) => [p.name, p])), [stats]);
@@ -548,6 +565,12 @@ function PortsView({ ctx }) {
     <div className="ga-page">
       <div className="mgr-toolbar">
         <h2 className="mgr-h2">{t("tab.ports")}</h2>
+        {optics && optics.some((m) => m.plugged) && (() => {
+          const mods = optics.filter((m) => m.plugged);
+          const bad = mods.filter((m) => !m.no_light && (m.state === "alarm" || m.state === "warning")).length;
+          return <a className="mgr-link ga-optlink" href="#optics" onClick={(e) => { e.preventDefault(); scrollToId("ga-optics"); }}>
+            {t("opt.jump", { n: mods.length })}{bad ? <span className="mgr-bad"> · {t("opt.jumpBad", { n: bad })}</span> : null} ↓</a>;
+        })()}
         <span className="mgr-spacer" />
         {stats && <span className="mgr-dim">{t("ports.sample", { s: stats.sample_seconds || 5 })}</span>}
         {priv >= A.PRIV.operator && <button className="copy-btn" disabled={busy} onClick={clear}>{t("ports.clear")}</button>}
@@ -622,7 +645,7 @@ function OpticsTable({ t, list, onPick, sel }) {
   if (list === null) return null;
   const mods = list.filter((m) => m.plugged);
   return (
-    <div className="ga-mt2">
+    <div className="ga-mt2" id="ga-optics">
       <div className="mgr-toolbar"><h2 className="mgr-h2">{t("opt.title")}</h2><span className="mgr-spacer" />
         <span className="mgr-dim">{t("opt.count", { n: mods.length, cages: list.length })}</span></div>
       {mods.length === 0 ? <p className="mgr-empty">{t("opt.none")}</p> : (
@@ -634,7 +657,7 @@ function OpticsTable({ t, list, onPick, sel }) {
             <tbody>{mods.map((m) => {
               const th = m.thresholds || {};
               return (
-                <tr key={m.port} className={"ga-clickrow" + (sel === m.port ? " on" : "")} onClick={() => onPick(m.port)}>
+                <tr key={m.port} id={"ga-opt-" + m.port} className={"ga-clickrow" + (sel === m.port ? " on" : "")} onClick={() => onPick(m.port)}>
                   <td className="mgr-name">{m.port}{m.link ? <span className="mgr-ok"> ●</span> : null}</td>
                   <td>{m.standard || m.type}<div className="mgr-dim ga-note">{m.type} · {m.connector}</div></td>
                   <td>{m.vendor}<div className="mgr-dim ga-note mono">{m.part} · {m.serial}</div></td>
@@ -713,7 +736,8 @@ function PortDetail({ t, call, p, cap, mod, onClose }) {
       {call && <PortCounters t={t} call={call} port={p.name} />}
       {mod && (
         <>
-          <div className="ga-opt-head">{t("opt.module")} {mod.port !== p.name ? <span className="mgr-dim">({mod.port})</span> : null} <OptState t={t} m={mod} /></div>
+          <div className="ga-opt-head">{t("opt.module")} {mod.port !== p.name ? <span className="mgr-dim">({mod.port})</span> : null} <OptState t={t} m={mod} />
+            <a className="mgr-link ga-ml-auto" href="#optics" onClick={(e) => { e.preventDefault(); scrollToId("ga-opt-" + mod.port); }}>{t("opt.inTable")} ↓</a></div>
           <dl className="mgr-kv ga-kv2">
             <dt>{t("opt.module")}</dt><dd>{mod.standard || "–"} · {mod.type} · {mod.connector}</dd>
             <dt>{t("opt.vendor")}</dt><dd>{mod.vendor} <span className="mono">{mod.part}</span></dd>

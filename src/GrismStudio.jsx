@@ -7436,6 +7436,9 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   const [showP, setShowP] = React.useState(() => readPrefs().tfShowP ?? true);
   React.useEffect(() => { writePref("tfShowV", showV); }, [showV]);
   React.useEffect(() => { writePref("tfShowP", showP); }, [showP]);
+  // only the ports with a link (the user: 介面流量好像也可以放一個 只看連線中 的過濾條件); remembered too
+  const [onlyUp, setOnlyUp] = React.useState(() => readPrefs().tfOnlyUp ?? false);
+  React.useEffect(() => { writePref("tfOnlyUp", onlyUp); }, [onlyUp]);
   // ports switched off in the configuration (interfaces > ports > enable)
   const [disabled, setDisabled] = React.useState(new Set());
   /* Which ports sit behind a closed bypass relay. Read once when the page opens
@@ -7566,13 +7569,14 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   // every render — the table re-renders on each poll and can hold many rows.
   // Only a device with both kinds gets the two ticks; with one kind there is
   // nothing to choose.
-  const { vRows, physRows, both, shownRows } = React.useMemo(() => {
+  const { vRows, physRows, both, shownRows, upCount } = React.useMemo(() => {
     const isV = (r) => /^V/i.test(r.name || "");
     const v = rows.filter(isV), p = rows.filter((r) => !isV(r));
     const both = v.length > 0 && p.length > 0;
-    return { vRows: v, physRows: p, both,
-      shownRows: !both ? rows : [...(showV ? v : []), ...(showP ? p : [])] };
-  }, [rows, showV, showP]);
+    const kinds = !both ? rows : [...(showV ? v : []), ...(showP ? p : [])];
+    return { vRows: v, physRows: p, both, upCount: kinds.filter((r) => r.linkStatus === 1).length,
+      shownRows: onlyUp ? kinds.filter((r) => r.linkStatus === 1) : kinds };
+  }, [rows, showV, showP, onlyUp]);
 
   if (!loggedIn) return <div className="sys-wrap"><div className="sys-need-login">{tr("tf.needLogin")}</div></div>;
 
@@ -7608,13 +7612,16 @@ function TrafficTab({ loggedIn, t, model = "" }) {
         </div>
       )}
 
-      {both && (
+      {rows.length > 0 && (
         <div className="tf-portfilter">
-          <label className="tf-portfilter-toggle"><input type="checkbox" checked={showV} onChange={(e) => setShowV(e.target.checked)} /> {tr("tf.vports")} ({vRows.length})</label>
-          <label className="tf-portfilter-toggle"><input type="checkbox" checked={showP} onChange={(e) => setShowP(e.target.checked)} /> {tr("tf.physPorts")} ({physRows.length})</label>
+          {both && <>
+            <label className="tf-portfilter-toggle"><input type="checkbox" checked={showV} onChange={(e) => setShowV(e.target.checked)} /> {tr("tf.vports")} ({vRows.length})</label>
+            <label className="tf-portfilter-toggle"><input type="checkbox" checked={showP} onChange={(e) => setShowP(e.target.checked)} /> {tr("tf.physPorts")} ({physRows.length})</label>
+          </>}
+          <label className="tf-portfilter-toggle"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {tr("tf.onlyUp")} ({upCount})</label>
         </div>
       )}
-      {both && shownRows.length === 0 && <p className="sys-note dim">{tr("tf.noneShown")}</p>}
+      {(both || onlyUp) && shownRows.length === 0 && <p className="sys-note dim">{onlyUp && upCount === 0 ? tr("tf.noneUp") : tr("tf.noneShown")}</p>}
 
       {shownRows.length > 0 && (
         <div className="tf-table-wrap">
