@@ -254,3 +254,6 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-actrow .mgr-buttons{margin:0;}
 .ga-dl-right{margin-left:auto;}
 .ga-fixedkind{display:inline-block; padding:4px 2px; font-size:13px;}
+.ga-textbar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:6px;}
+.ga-textbar .set-hint{margin:0; flex:1; min-width:280px;}
+.ga-textmode{flex:none;}

@@ -871,7 +871,7 @@ function ConfigView({ ctx }) {
       {sub === "filters" && <FiltersTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "outputs" && <OutputsTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "macros" && <MacrosTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} onText={() => setSub("text")} />}
-      {sub === "text" && <TextTab t={t} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
+      {sub === "text" && <TextTab t={t} call={call} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
         errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
       {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
       {sub === "history" && <HistoryView ctx={ctx} />}
@@ -1610,10 +1610,55 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
 }
 
 /* ---------------------------------------------------------------- the whole text */
-function TextTab({ t, text, setText, canEdit, errLine, errMsg, jump }) {
+/* A text with line numbers, Tab for two spaces. */
+function CodeEditor({ v, setV, onBlur, canEdit, errLine, taRef }) {
+  const gut = useRef(null);
+  const n = v.split("\n").length;
+  return (
+    <div className="ga-editor">
+      <div className="ga-gutter" ref={gut} aria-hidden="true">
+        {Array.from({ length: n }, (_, i) => <div key={i} className={i + 1 === errLine ? "err" : ""}>{i + 1}</div>)}
+      </div>
+      <textarea ref={taRef} className="ga-textarea mono" value={v} readOnly={!canEdit} spellCheck={false}
+        onChange={(e) => setV(e.target.value)} onBlur={onBlur}
+        onScroll={(e) => { if (gut.current) gut.current.scrollTop = e.currentTarget.scrollTop; }}
+        onKeyDown={(e) => {
+          if (e.key === "Tab" && canEdit) {
+            e.preventDefault();
+            const s = e.currentTarget.selectionStart;
+            const nv = v.slice(0, s) + "  " + v.slice(e.currentTarget.selectionEnd);
+            setV(nv);
+            requestAnimationFrame(() => taRef.current?.setSelectionRange(s + 2, s + 2));
+          }
+        }} />
+    </div>
+  );
+}
+
+/* 文字: the configuration as the CLI writes it, or as its run.xml (the user: 文字裡面也提供xml) -- one configuration either
+   way; the choice is remembered. */
+function TextTab({ t, call, text, setText, canEdit, errLine, errMsg, jump }) {
+  const [mode, setMode0] = useState(() => (readPrefs().textView === "xml" ? "xml" : "cli"));
+  const setMode = (m) => { setMode0(m); writePrefs({ textView: m }); };
+  useEffect(() => { if (jump) setMode0("cli"); }, [jump]);       // a check's line is a line of the text
+  return (
+    <div className="ga-text">
+      <div className="ga-textbar">
+        <span className="acct-seg ga-seg ga-textmode">
+          <button className={mode === "cli" ? "on" : ""} onClick={() => setMode("cli")}>{t("text.cli")}</button>
+          <button className={mode === "xml" ? "on" : ""} onClick={() => setMode("xml")}>XML</button>
+        </span>
+        <span className="set-hint">{mode === "xml" ? t("text.xmlLead") : t("text.lead")}</span>
+      </div>
+      {mode === "xml" ? <XmlText t={t} call={call} text={text} setText={setText} canEdit={canEdit} />
+        : <CliText t={t} text={text} setText={setText} canEdit={canEdit} errLine={errLine} errMsg={errMsg} jump={jump} />}
+    </div>
+  );
+}
+
+function CliText({ text, setText, canEdit, errLine, errMsg, jump }) {
   const [v, setV] = useState(text);
   const ta = useRef(null);
-  const gut = useRef(null);
   useEffect(() => { setV(text); }, [text]);
   // one undo step for a stretch of typing: the text goes to the candidate a moment after the last key
   useEffect(() => {
@@ -1629,29 +1674,53 @@ function TextTab({ t, text, setText, canEdit, errLine, errMsg, jump }) {
     ta.current.setSelectionRange(start, start + (lines[jump - 1] || "").length);
     ta.current.scrollTop = Math.max(0, (jump - 5) * 19.5);
   }, [jump]);   // only a new jump moves the caret, not every keystroke
-  const n = v.split("\n").length;
   return (
-    <div className="ga-text">
-      <p className="set-hint">{t("text.lead")}</p>
+    <>
       {errMsg && <p className="set-hint err">{errMsg}</p>}
-      <div className="ga-editor">
-        <div className="ga-gutter" ref={gut} aria-hidden="true">
-          {Array.from({ length: n }, (_, i) => <div key={i} className={i + 1 === errLine ? "err" : ""}>{i + 1}</div>)}
-        </div>
-        <textarea ref={ta} className="ga-textarea mono" value={v} readOnly={!canEdit} spellCheck={false}
-          onChange={(e) => setV(e.target.value)} onBlur={() => { if (v !== text) setText(v); }}
-          onScroll={(e) => { if (gut.current) gut.current.scrollTop = e.currentTarget.scrollTop; }}
-          onKeyDown={(e) => {
-            if (e.key === "Tab" && canEdit) {
-              e.preventDefault();
-              const s = e.currentTarget.selectionStart;
-              const nv = v.slice(0, s) + "  " + v.slice(e.currentTarget.selectionEnd);
-              setV(nv);
-              requestAnimationFrame(() => ta.current?.setSelectionRange(s + 2, s + 2));
-            }
-          }} />
-      </div>
-    </div>
+      <CodeEditor v={v} setV={setV} onBlur={() => { if (v !== text) setText(v); }} canEdit={canEdit} errLine={errLine} taRef={ta} />
+    </>
+  );
+}
+
+/* The run.xml of the configuration being edited, made by the agent's own parser (/grisma/config/convert). An edit goes
+   back through the same parser a moment after the last key: the text the agent makes of it becomes the candidate;
+   XML it cannot read is said, with its line, and changes nothing. */
+function XmlText({ t, call, text, setText, canEdit }) {
+  const [v, setV] = useState(null);          // what is in the box
+  const [base, setBase] = useState(null);    // the XML the agent made of the candidate, or of the last edit taken
+  const [err, setErr] = useState(null);      // { msg, line }
+  const mine = useRef(null);                 // the text our own last edit became: no need to convert it back again
+  const ta = useRef(null);
+  useEffect(() => {
+    if (text === mine.current) return undefined;
+    let live = true;
+    call("/grisma/config/convert", { method: "POST", body: { cli: text } })
+      .then((r) => { if (live) { setBase(r.xml); setV(r.xml); setErr(null); } })
+      .catch((e) => { if (live) setErr({ msg: t("text.xmlNoText", { e: e.message }) }); });
+    return () => { live = false; };
+  }, [text, call, t]);
+  useEffect(() => {
+    if (v === null || v === base || !canEdit) return undefined;
+    const h = setTimeout(async () => {
+      try {
+        const r = await call("/grisma/config/convert", { method: "POST", body: { xml: v } });
+        mine.current = r.cli;
+        setBase(v);
+        setErr(null);
+        if (r.cli !== text) setText(r.cli);
+      } catch (e) {
+        setErr({ msg: e.body?.error || e.message, line: e.body?.line || 0 });
+      }
+    }, 700);
+    return () => clearTimeout(h);
+  }, [v, base, canEdit, call, setText, text]);
+  if (v === null) return err ? <p className="set-hint err">{err.msg}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
+  return (
+    <>
+      {err && <p className="set-hint err">{err.line ? t("text.xmlErrLine", { n: err.line, e: err.msg }) : err.msg}</p>}
+      {!err && v !== base && <p className="set-hint">{t("text.xmlPending")}</p>}
+      <CodeEditor v={v} setV={setV} canEdit={canEdit} errLine={err?.line || 0} taRef={ta} />
+    </>
   );
 }
 
