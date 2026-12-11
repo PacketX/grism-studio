@@ -245,3 +245,6 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-eg-fix{margin-left:8px; vertical-align:baseline;}
 .ga-detail-row > td{padding:4px 6px 12px; background:transparent;}
 .ga-detail-row .ga-port-detail{margin:0;}
+.ga-actrow{display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
+.ga-actrow .mgr-buttons{margin:0;}
+.ga-dl-right{margin-left:auto;}

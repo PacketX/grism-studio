@@ -1884,16 +1884,19 @@ function SavedView({ ctx, embedded }) {
               <dt>{t("sv.size")}</dt><dd>{A.fmtBytes(it.size)}</dd>
             </dl>
             {it.error && <p className="set-hint err">{it.error}</p>}
-            <div className="mgr-buttons left">
-              {op && !it.running && !it.error && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAsk({ kind: "restore", it })}>{t("sv.restore")}</button>}
-              {op && item?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(item.cli)}>{t("hist.load")}</button>}
-              {op && <button className="copy-btn" onClick={() => setAsk({ kind: "rename", it })}>{t("sv.rename")}</button>}
-              {op && <button className="copy-btn ga-danger" disabled={!!it.triggers} title={it.triggers ? t("sv.trigTip") : ""} onClick={() => setAsk({ kind: "delete", it })}>{t("sv.delete")}</button>}
+            {/* the actions on the left, the downloads at the far right of the same line (the user: 把下載放到靠最右邊) */}
+            <div className="ga-actrow">
+              <div className="mgr-buttons left">
+                {op && !it.running && !it.error && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAsk({ kind: "restore", it })}>{t("sv.restore")}</button>}
+                {op && item?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(item.cli)}>{t("hist.load")}</button>}
+                {op && <button className="copy-btn" onClick={() => setAsk({ kind: "rename", it })}>{t("sv.rename")}</button>}
+                {op && <button className="copy-btn ga-danger" disabled={!!it.triggers} title={it.triggers ? t("sv.trigTip") : ""} onClick={() => setAsk({ kind: "delete", it })}>{t("sv.delete")}</button>}
+              </div>
+              <div className="ga-dl ga-dl-right">{t("sv.download")}
+                <a className="mgr-link" href={dl(it.name, "zip")} download>ZIP</a>
+                <a className="mgr-link" href={dl(it.name, "xml")} download>XML</a>
+                <a className="mgr-link" href={dl(it.name, "cli")} download>{t("sv.fmt.cli")}</a></div>
             </div>
-            <div className="ga-dl">{t("sv.download")}
-              <a className="mgr-link" href={dl(it.name, "zip")} download>ZIP</a>
-              <a className="mgr-link" href={dl(it.name, "xml")} download>XML</a>
-              <a className="mgr-link" href={dl(it.name, "cli")} download>{t("sv.fmt.cli")}</a></div>
             <span className="acct-seg ga-seg">
               <button className={view === "now" ? "on" : ""} onClick={() => setView("now")}>{t("hist.vsNow")}</button>
               <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>{t("hist.text")}</button>
