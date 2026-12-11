@@ -858,7 +858,7 @@ function ConfigView({ ctx }) {
       {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
       <nav className="mgr-subnav ga-subnav">
         {SUBS.map(([id, n]) => (
-          <button key={id} type="button" className={(sub === id ? "on" : "") + (id === "history" ? " ga-subnav-apart" : "")} onClick={() => setSub(id)}>
+          <button key={id} type="button" className={sub === id ? "on" : ""} onClick={() => setSub(id)}>
             {t("cfg." + id)}{n ? <span className="ga-count">{n}</span> : null}</button>
         ))}
       </nav>

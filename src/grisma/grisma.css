@@ -190,7 +190,6 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-portcfg td{vertical-align:middle;}
 .ga-syslog td{vertical-align:middle; padding:4px 8px;}
 .ga-syslog input.mono{width:180px;}
-.mgr-subnav button.ga-subnav-apart{margin-left:auto;}
 /* optics */
 .ga-port.mod{box-shadow:inset 0 -3px 0 var(--accent);}
 .ga-port.mod-warning{box-shadow:inset 0 -3px 0 var(--warn);}
