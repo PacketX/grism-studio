@@ -74,6 +74,22 @@ const attrsText = (attrs) => (attrs || []).map(([k, v]) => " " + k + "=" + quote
 
 /* A list of ports, outputs or filters as written in a rule: words split on commas and spaces. */
 export const splitList = (s) => String(s || "").split(/[\s,]+/).filter(Boolean);
+
+// whether an IPv4 address or network (a.b.c.d, a.b.c.d/n) covers an address, as the agent's local-login hosts do
+export function ipCovers(spec, ip) {
+  const v4 = (a) => {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(a || "").trim());
+    if (!m || m.slice(1).some((x) => Number(x) > 255)) return null;
+    return m.slice(1).reduce((n, x) => n * 256 + Number(x), 0);
+  };
+  const [net, bits] = String(spec || "").trim().split("/");
+  const a = v4(net), b = v4(ip);
+  if (a === null || b === null) return false;
+  const n = bits === undefined ? 32 : Number(bits);
+  if (!Number.isInteger(n) || n < 0 || n > 32) return false;
+  const size = 2 ** (32 - n);
+  return Math.floor(a / size) === Math.floor(b / size);
+}
 export const joinList = (xs) => (xs || []).filter(Boolean).join(", ");
 
 /* ---------- the text as blocks ---------- */

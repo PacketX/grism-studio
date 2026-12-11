@@ -6940,6 +6940,9 @@ group("GRISM-A rule lines");
   let open = false;
   try { GA.tokenize('"abc'); } catch { open = true; }
   check("tokenize: an open quote throws", open);
+  check("ipCovers: an address, a network, not another", GA.ipCovers("192.168.1.56", "192.168.1.56") && GA.ipCovers("10.0.0.0/8", "10.9.8.7")
+    && !GA.ipCovers("10.0.0.0/24", "10.0.1.1") && GA.ipCovers("0.0.0.0/0", "1.2.3.4") && !GA.ipCovers("nonsense", "1.2.3.4")
+    && !GA.ipCovers("10.0.0.0/33", "10.0.0.1"));
   const P = (s) => GA.ruleProblems(R(s)).join();
   check("ruleProblems: load-balancing over an output is what x2s refuses", P("match F1 to O1, P5 load-balance") === "lbPortsOnly");
   check("ruleProblems: ... over nine ports too", P("to P1 P2 P3 P4 P5 P6 P7 P8 P9 load-balance") === "lbMax8"

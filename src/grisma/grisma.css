@@ -176,3 +176,12 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-core{flex:1; height:100%; background:var(--bg); border:1px solid var(--line); border-radius:3px; display:flex; align-items:flex-end; overflow:hidden;}
 .ga-core > div{width:100%; background:var(--accent);}
 .ga-token{word-break:break-all; background:var(--bg); padding:2px 6px; border-radius:5px; border:1px solid var(--line-2);}
+
+/* System: accounts and sign-in */
+.ga-switch{display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:400; color:var(--txt);}
+.ga-accounts td{vertical-align:middle;}
+.ga-accounts td .ga-state + .ga-state{margin-left:4px;}
+.ga-acc-name{font-weight:500;}
+.ga-si-test{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; padding-top:10px; border-top:1px solid var(--line);}
+.ga-si-test input{width:160px;}
+.ga-hosts{width:100%; max-width:420px; box-sizing:border-box; font-size:12.5px;}

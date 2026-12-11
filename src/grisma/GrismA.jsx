@@ -18,6 +18,15 @@ const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify
 // each keeps its own address (#history, #events), and #records opens the one last used
 const REC_PAGES = ["history", "saved", "events"];
 const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTab) ? readPrefs().recTab : "history") : id);
+// the System tab's pages: the status for everyone, the rest an administrator's (the user, 2026-12-11: accounts
+// and TACACS+ too); the tab opens the page last used there
+const SYS_PAGES = [["system", 1], ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15]];
+const SYS_IDS = SYS_PAGES.map(([id]) => id);
+const sysPageFor = (priv) => {
+  const last = readPrefs().sysTab;
+  const p = SYS_PAGES.find(([id]) => id === last);
+  return p && priv >= p[1] ? last : "system";
+};
 const PORT_TAGS = ["port", "pop", "stripping", "Q", "QinQ"];
 
 class ApiError extends Error {
@@ -83,6 +92,7 @@ export default function GrismA() {
     if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab);
     if (tab === "terminal") setTermOpen(true);
     if (REC_PAGES.includes(tab)) writePrefs({ recTab: tab });
+    if (SYS_IDS.includes(tab)) writePrefs({ sysTab: tab });
   }, [tab]);
   useEffect(() => { api("/grism/task/get_current_user").then(setMe).catch(() => setMe(null)); }, []);
   // a link to a page (#history) works while the page is open, not only when it loads
@@ -176,14 +186,14 @@ export default function GrismA() {
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : tab === id) ? " on" : "")}
-                    onClick={() => setTab(pageOf(id))}>
+                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab) : tab === id) ? " on" : "")}
+                    onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
               <span className="mgr-spacer" />
               {running?.pending && <PendingPill ctx={ctx} p={running.pending} />}
-              <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} />
+              <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} call={call} />
             </header>
             <main className="mgr-main">
               {runErr && <p className="set-hint err">{runErr}</p>}
@@ -196,6 +206,14 @@ export default function GrismA() {
               {tab === "events" && <EventsView ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
               {tab === "system" && <SystemView ctx={ctx} />}
+              {SYS_IDS.includes(tab) && tab !== "system" && (priv >= A.PRIV.admin ? (
+                <div className="ga-page">
+                  <SysNav ctx={ctx} />
+                  {tab === "accounts" && <AccountsView ctx={ctx} />}
+                  {tab === "signin" && <SigninView ctx={ctx} />}
+                  {tab === "tokens" && <TokensCard ctx={ctx} />}
+                  {tab === "backup" && <BackupCard ctx={ctx} />}
+                </div>) : <SystemView ctx={ctx} />)}
             </main>
           </>
         )}
@@ -260,8 +278,10 @@ function LoginView({ t, notice, onDone }) {
   );
 }
 
-function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout }) {
+function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout, call }) {
   const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState(false);
+  const [pwDone, setPwDone] = useState(false);
   const goUrl = `https://${location.hostname.includes(":") ? "[" + location.hostname + "]" : location.hostname}/`;
   return (
     <div className="mgr-user">
@@ -276,6 +296,7 @@ function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout }) {
           <div className="mgr-menu">
             <div className="mgr-menu-who"><span className="mgr-dim">{t("menu.signedIn")}</span> <b>{me.username}</b>
               <span className="mgr-role">{t("role." + A.roleOf(me.priv))}</span></div>
+            {me.source !== "tacacs" && me.auth === "session" && <button className="mgr-menu-item" onClick={() => { setOpen(false); setPw(true); }}>{t("acc.myPassword")}</button>}
             <a className="mgr-menu-item ga-menu-link" href={goUrl} target="_blank" rel="noopener noreferrer">{t("menu.goConsole")}</a>
             <div className="mgr-menu-row"><span>{t("menu.language")}</span>
               <span className="acct-seg">
@@ -291,6 +312,9 @@ function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout }) {
           </div>
         </>
       )}
+      {pw && <PasswordDialog ctx={{ t, call }} name={me.username} own onClose={() => setPw(false)} onDone={() => { setPw(false); setPwDone(true); }} />}
+      {pwDone && <Modal title={t("acc.myPassword")} onClose={() => setPwDone(false)}><div className="mgr-form"><p className="set-hint ok">{t("acc.myPasswordDone")}</p>
+        <div className="mgr-buttons"><button className="sys-refresh" onClick={() => setPwDone(false)}>{t("common.ok")}</button></div></div></Modal>}
     </div>
   );
 }
@@ -1799,6 +1823,7 @@ function SystemView({ ctx }) {
   const mem = A.memPct(sys?.mem_usage);
   return (
     <div className="ga-page">
+      <SysNav ctx={ctx} />
       <div className="sys-grid">
         <div className="sys-card">
           <div className="sys-card-title">{t("ov.device")}</div>
@@ -1845,9 +1870,252 @@ function SystemView({ ctx }) {
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
         </div>
       </div>
-      {priv >= A.PRIV.admin && <TokensCard ctx={ctx} />}
-      {priv >= A.PRIV.admin && <BackupCard ctx={ctx} />}
     </div>
+  );
+}
+
+function SysNav({ ctx }) {
+  const { t, tab, setTab, priv } = ctx;
+  const pages = SYS_PAGES.filter(([, p]) => priv >= p);
+  if (pages.length < 2) return null;
+  return (
+    <nav className="mgr-subnav ga-subnav">
+      {pages.map(([id]) => <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("sysp." + id)}</button>)}
+    </nav>
+  );
+}
+
+/* ------------------------------------------------------------------ accounts */
+function AccountsView({ ctx }) {
+  const { t, call, me } = ctx;
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [ask, setAsk] = useState(null);          // {kind: new|password|delete, u}
+  const [msg, setMsg] = useState("");
+  const load = useCallback(async () => {
+    try { setData(await call("/list_user")); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const users = data?.users || [];
+  const factory = users.filter((u) => u.factory_password);
+  const setLevel = async (u, priv) => {
+    setErr(""); setMsg("");
+    try { await call("/set_user_priv", { method: "POST", body: { Username: u.username, Priv: Number(priv) } }); setMsg(t("acc.levelSet", { name: u.username, role: t("role." + A.roleOf(Number(priv))) })); }
+    catch (e) { setErr(e.message); }
+    load();
+  };
+  return (
+    <>
+      <div className="mgr-toolbar">
+        <button className="sys-refresh" onClick={() => setAsk({ kind: "new" })}>＋ {t("acc.new")}</button>
+        <span className="mgr-spacer" />
+        <span className="mgr-dim">{t("acc.lead")}</span>
+      </div>
+      {factory.length > 0 && <p className="set-hint warn">{t("acc.factoryWarn", { names: factory.map((u) => u.username).join(", ") })}</p>}
+      {err && <p className="set-hint err">{err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      <table className="acct-table mgr-table ga-accounts">
+        <thead><tr><th>{t("acc.name")}</th><th>{t("acc.level")}</th><th>{t("acc.notes")}</th><th>{t("acc.sessions")}</th><th /></tr></thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.username}>
+              <td className="ga-acc-name">{u.username}{u.username === me?.username ? <span className="mgr-dim"> · {t("acc.you")}</span> : null}</td>
+              <td><select className="ga-select" value={u.priv} onChange={(e) => setLevel(u, e.target.value)}>
+                {[1, 5, 10, 15].map((p) => <option key={p} value={p}>{t("role." + A.roleOf(p))}</option>)}</select></td>
+              <td>
+                {u.factory_password && <span className="ga-state bad" title={t("acc.factoryTip")}>{t("acc.factory")}</span>}
+                {u.protected && <span className="ga-state" title={t("acc.protectedTip")}>{t("acc.protected")}</span>}
+                {u.service && <span className="ga-state trig" title={u.service}>{t("acc.service")}</span>}
+              </td>
+              <td className="mono">{u.sessions || ""}</td>
+              <td className="mgr-act">
+                <button className="copy-btn" onClick={() => setAsk({ kind: "password", u })}>{t("acc.setPassword")}</button>
+                <button className="copy-btn ga-danger" disabled={u.protected || u.username === me?.username}
+                  title={u.protected ? t("acc.protectedTip") : u.username === me?.username ? t("acc.notSelf") : ""}
+                  onClick={() => setAsk({ kind: "delete", u })}>{t("common.delete")}</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="set-hint ga-mt">{t("acc.levelsHint")}</p>
+      {ask?.kind === "new" && <AccountDialog ctx={ctx} onClose={() => setAsk(null)} onDone={(n) => { setAsk(null); setMsg(t("acc.created", { name: n })); load(); }} />}
+      {ask?.kind === "password" && <PasswordDialog ctx={ctx} name={ask.u.username} own={ask.u.username === me?.username}
+        onClose={() => setAsk(null)} onDone={() => { setAsk(null); setMsg(t("acc.passwordSet", { name: ask.u.username })); load(); }} />}
+      {ask?.kind === "delete" && (
+        <ConfirmDialog ctx={ctx} title={t("acc.deleteTitle", { name: ask.u.username })} warn action={t("common.delete")}
+          text={ask.u.service ? t("acc.deleteService", { why: ask.u.service }) : t("acc.deleteHint")}
+          run={() => call("/delete_user2", { method: "POST", body: { Username: ask.u.username } })}
+          onClose={() => setAsk(null)} onDone={() => { setAsk(null); setMsg(t("acc.deleted", { name: ask.u.username })); load(); }} />
+      )}
+    </>
+  );
+}
+
+function AccountDialog({ ctx, onClose, onDone }) {
+  const { t, call } = ctx;
+  const [name, setName] = useState("");
+  const [priv, setPriv] = useState(1);
+  const [p1, setP1] = useState("");
+  const [p2, setP2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const problem = !name.trim() ? "" : p1.length < 8 ? t("acc.pwShort") : p1 !== p2 ? t("acc.pwDiffer") : p1 === name.trim() ? t("acc.pwIsName") : "";
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      await call("/create_user", { method: "POST", body: { Username: name.trim(), PasswordHash: await sha256Hex(p1), Priv: Number(priv) } });
+      onDone(name.trim());
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={t("acc.new")} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        <label className="ml"><span>{t("acc.name")}</span><input value={name} autoFocus autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
+        <label className="ml"><span>{t("acc.level")}</span><select value={priv} onChange={(e) => setPriv(e.target.value)}>
+          {[1, 5, 10, 15].map((p) => <option key={p} value={p}>{t("role." + A.roleOf(p))}</option>)}</select></label>
+        <p className="set-hint">{t("acc.levelHint." + A.roleOf(Number(priv)))}</p>
+        <label className="ml"><span>{t("acc.password")}</span><input type="password" autoComplete="new-password" value={p1} onChange={(e) => setP1(e.target.value)} /></label>
+        <label className="ml"><span>{t("acc.password2")}</span><input type="password" autoComplete="new-password" value={p2} onChange={(e) => setP2(e.target.value)} /></label>
+        {(problem || err) && <p className="set-hint err">{err || problem}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy || !name.trim() || !!problem} onClick={go}>{t("acc.create")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// a password of one's own (with the old one) or, for an administrator, another account's
+function PasswordDialog({ ctx, name, own, onClose, onDone }) {
+  const { t, call } = ctx;
+  const [old, setOld] = useState("");
+  const [p1, setP1] = useState("");
+  const [p2, setP2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const problem = !p1 ? "" : p1.length < 8 ? t("acc.pwShort") : p1 !== p2 ? t("acc.pwDiffer") : p1 === name ? t("acc.pwIsName") : own && p1 === old ? t("acc.pwSame") : "";
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const body = { Username: name, NewPasswordHash: await sha256Hex(p1) };
+      if (own) body.OldPasswordHash = await sha256Hex(old);
+      await call("/change_password", { method: "POST", body });
+      onDone();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={own ? t("acc.myPassword") : t("acc.passwordOf", { name })} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        {!own && <p className="set-hint">{t("acc.adminSets")}</p>}
+        {own && <label className="ml"><span>{t("acc.oldPassword")}</span><input type="password" autoComplete="current-password" autoFocus value={old} onChange={(e) => setOld(e.target.value)} /></label>}
+        <label className="ml"><span>{t("acc.newPassword")}</span><input type="password" autoComplete="new-password" autoFocus={!own} value={p1} onChange={(e) => setP1(e.target.value)} /></label>
+        <label className="ml"><span>{t("acc.password2")}</span><input type="password" autoComplete="new-password" value={p2} onChange={(e) => setP2(e.target.value)} /></label>
+        <p className="set-hint">{t("acc.othersEnd")}</p>
+        {(problem || err) && <p className="set-hint err">{err || problem}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy || !p1 || !!problem || (own && !old)} onClick={go}>{t("acc.change")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ sign-in: TACACS+ and the local-login hosts */
+function SigninView({ ctx }) {
+  const { t, call } = ctx;
+  const [cur, setCur] = useState(null);
+  const [f, setF] = useState(null);                 // the form
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [test, setTest] = useState({ user: "", pass: "", r: null, busy: false });
+  const load = useCallback(async () => {
+    try {
+      const c = await call("/grisma/signin");
+      setCur(c);
+      setF({ enabled: c.tacacs.enabled, host: c.tacacs.host, port: c.tacacs.port, secret: "", clearSecret: false,
+        timeout: c.tacacs.timeout, no_priv: c.tacacs.no_priv, hosts: c.local_hosts.join("\n") });
+      setErr("");
+    } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  if (!f) return err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
+  const hosts = A.splitList(f.hosts.replace(/\n/g, ","));
+  const covers = (ip) => hosts.some((h) => A.ipCovers(h, ip));
+  const missingMgr = (cur.manager_hosts || []).filter((h) => !hosts.includes(h));
+  const body = () => {
+    const tac = { enabled: f.enabled, host: f.host.trim(), port: Number(f.port) || 49, timeout: Number(f.timeout) || 5, no_priv: f.no_priv };
+    if (f.clearSecret) tac.secret = "";
+    else if (f.secret) tac.secret = f.secret;
+    return { tacacs: tac, local_hosts: hosts };
+  };
+  const save = async () => {
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const r = await call("/grisma/signin", { method: "POST", body: body() });
+      setMsg(r.tacacs.enabled ? (r.your_next_signin === "tacacs" ? t("si.savedOnTac") : t("si.savedOnLocal")) : t("si.savedOff"));
+      load();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const tryIt = async () => {
+    setTest({ ...test, busy: true, r: null });
+    try {
+      const r = await call("/grisma/signin/test", { method: "POST", body: { ...body(), username: test.user.trim(), password: test.pass } });
+      setTest((x) => ({ ...x, busy: false, r }));
+    } catch (e) { setTest((x) => ({ ...x, busy: false, r: { ok: false, error: e.message } })); }
+  };
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  const dirty = cur && (f.enabled !== cur.tacacs.enabled || f.host !== cur.tacacs.host || Number(f.port) !== cur.tacacs.port
+    || f.secret || f.clearSecret || Number(f.timeout) !== cur.tacacs.timeout || f.no_priv !== cur.tacacs.no_priv
+    || hosts.join(",") !== cur.local_hosts.join(","));
+  return (
+    <>
+      <div className="sys-card">
+        <div className="sys-card-title">TACACS+
+          <label className="ga-switch ga-ml-auto"><input type="checkbox" checked={f.enabled} onChange={set("enabled")} /> {t("si.enable")}</label></div>
+        <p className="set-hint">{t("si.lead")}</p>
+        <div className="mgr-row2">
+          <label className="ml"><span>{t("si.host")}</span><input value={f.host} placeholder="192.168.1.10" onChange={set("host")} /></label>
+          <label className="ml"><span>{t("si.port")}</span><input type="number" min={1} max={65535} value={f.port} onChange={set("port")} /></label>
+          <label className="ml"><span>{t("si.secret")}</span><input type="password" autoComplete="new-password" value={f.secret} disabled={f.clearSecret}
+            placeholder={cur.tacacs.secret_set ? t("si.secretKept") : t("si.secretNone")} onChange={set("secret")} /></label>
+          <label className="ml"><span>{t("si.timeout")}</span><input type="number" min={1} max={30} value={f.timeout} onChange={set("timeout")} /></label>
+        </div>
+        {cur.tacacs.secret_set && <label className="ga-check"><input type="checkbox" checked={f.clearSecret} onChange={set("clearSecret")} /> {t("si.clearSecret")}</label>}
+        <label className="ml ga-mt"><span>{t("si.noPriv")}</span><select value={f.no_priv} onChange={set("no_priv")}>
+          <option value="view">{t("si.noPriv.view")}</option><option value="refuse">{t("si.noPriv.refuse")}</option></select></label>
+        <p className="set-hint">{t("si.levels")}</p>
+        <div className="ga-si-test">
+          <b>{t("si.test")}</b>
+          <input placeholder={t("acc.name")} autoComplete="off" value={test.user} onChange={(e) => setTest({ ...test, user: e.target.value })} />
+          <input type="password" placeholder={t("acc.password")} autoComplete="new-password" value={test.pass} onChange={(e) => setTest({ ...test, pass: e.target.value })} />
+          <button className="copy-btn" disabled={test.busy || !f.host.trim() || !test.user.trim() || !test.pass} onClick={tryIt}>{test.busy ? t("common.working") : t("si.tryBtn")}</button>
+          {test.r && (test.r.ok
+            ? <span className="ga-state current">{t("si.testOk", { role: t("role." + test.r.role), lvl: test.r.priv_lvl ?? "–", s: test.r.seconds })}</span>
+            : <span className="ga-state bad" title={test.r.error}>{test.r.kind === "unreachable" ? t("si.testUnreach") : t("si.testRefused")}: {test.r.error}</span>)}
+        </div>
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">{t("si.localTitle")}</div>
+        <p className="set-hint">{t("si.localLead")}</p>
+        <textarea className="ga-hosts mono" rows={4} value={f.hosts} placeholder={"192.168.1.56\n10.0.0.0/24"} onChange={set("hosts")} />
+        <p className="set-hint">{t("si.you", { ip: cur.client_ip })} {covers(cur.client_ip) ? t("si.youLocal") : f.enabled ? t("si.youTac") : ""}
+          {!covers(cur.client_ip) && <> <button className="mgr-link" onClick={() => setF({ ...f, hosts: (f.hosts.trim() ? f.hosts.trim() + "\n" : "") + cur.client_ip })}>{t("si.addMe")}</button></>}</p>
+        {f.enabled && missingMgr.length > 0 && (
+          <p className="set-hint warn">{t("si.mgrMissing", { hosts: missingMgr.join(", ") })}{" "}
+            <button className="mgr-link" onClick={() => setF({ ...f, hosts: [f.hosts.trim(), ...missingMgr].filter(Boolean).join("\n") })}>{t("si.addMgr")}</button></p>
+        )}
+      </div>
+      {err && <p className="set-hint err">{err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      <div className="mgr-buttons left ga-mt">
+        <button className="sys-refresh" disabled={busy || !dirty} onClick={save}>{busy ? t("common.working") : t("si.save")}</button>
+        <button className="copy-btn" disabled={busy || !dirty} onClick={load}>{t("common.cancel")}</button>
+      </div>
+    </>
   );
 }
 
