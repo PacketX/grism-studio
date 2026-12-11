@@ -6983,6 +6983,11 @@ group("GRISM-A rule lines");
     const rm = GA.removePortsFromRules(eg, ["P1", "P2"]);
     check("removePortsFromRules: P1 out of P1+P5 with its rules kept, P2's group gone, the rest as it was",
       rm.includes("rules P5\n  match F1 to P20\n  to P21") && !/rules P2\b/.test(rm) && rm.includes("rules P11\n  to P22") && rm.includes("rules P9"), rm);
+    const tkc = GA.readConfig("filter F1\n  ip.src == 10.0.0.1\nrules P1, P5\n  match F1 to P20\n  to P21\nrules P2\n  to P4\nmacro extend_grism\n  in P1-2\n  out P11\n  vlan_id_start 101\n");
+    const tk1 = GA.extendGrismTakeover(tkc, tkc.rules[0]), tk2 = GA.extendGrismTakeover(tkc, tkc.rules[1]);
+    check("extendGrismTakeover: a group partly taken (its rest named, its filtered first rule noted), a group wholly taken",
+      tk1.ports.join() === "P1" && tk1.rest.join() === "P5" && !tk1.all && tk1.firstWins && tk2.all && !tk2.firstWins
+      && GA.extendGrismTakeover(GA.readConfig("rules P9\n  to P8\n"), GA.readConfig("rules P9\n  to P8\n").rules[0]) === null);
     check("extendGrismPorts: the ports an extend_grism takes over",
       Object.keys(GA.extendGrismPorts(GA.readConfig("macro extend_grism\n  in P1-2\n  out P11\n  vlan_id_start 101\n"))).join() === "P1,P2");
     check("readConfig: a macro with lines under a field is left to the text", GA.readConfig("macro fec\n  ports P1\n    deeper x\n").macros[0].macroDef === null);

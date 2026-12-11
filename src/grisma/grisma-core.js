@@ -317,10 +317,27 @@ export function extendGrismConflicts(cfg, m) {
   for (const b of cfg.rules) {
     const ingress = expandPorts(b.rules.ingress.join(","));
     const hit = ingress.filter((p) => ins.has(p));
-    if (hit.length) taken.push({ block: b, ports: hit });
+    if (hit.length) taken.push({ block: b, ports: hit, rest: ingress.filter((p) => !ins.has(p)), firstWins: firstRuleFiltered(b) });
     ingress.filter((p) => outs.has(p)).forEach((p) => outsWithRules.add(p));
   }
   return { taken, outs: [...outsWithRules], ins: [...ins] };
+}
+
+/* The one exception to an extend_grism taking its input ports whole: a rule group's first rule, when it has a filter,
+   is compiled one priority above the macro (Go x2s and ours alike), so what it matches still goes its way. */
+function firstRuleFiltered(b) {
+  const r = b.rules.rules[0];
+  return !!(r && r.match && r.match.length);
+}
+
+/* How an extend_grism holds a rule group: {ports taken, rest still its own, all, firstWins}, or null. */
+export function extendGrismTakeover(cfg, b) {
+  const eg = extendGrismPorts(cfg);
+  const ingress = expandPorts(b.rules.ingress.join(","));
+  const ports = ingress.filter((p) => eg[p]);
+  if (!ports.length) return null;
+  const rest = ingress.filter((p) => !eg[p]);
+  return { ports, rest, all: rest.length === 0, firstWins: firstRuleFiltered(b) };
 }
 
 /* Which extend_grism takes a port over in the configuration ("" when none): the rules view marks those groups. */

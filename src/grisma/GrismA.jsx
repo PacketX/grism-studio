@@ -994,6 +994,9 @@ function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
   const [askDel, setAskDel] = useState(false);
   const set = (rules) => onWrite({ ...rb, rules });
   const move = (i, d) => { const r = rb.rules.slice(); const [x] = r.splice(i, 1); r.splice(i + d, 0, x); set(r); setEditing(null); };
+  // an extend_grism on this group's ingress takes all its traffic (the user: 應該是整個規則的入口都接管)
+  const tk = A.extendGrismTakeover(cfg, b);
+  const dead = (i) => tk && tk.all && !(i === 0 && tk.firstWins);
   return (
     <div className="sys-card ga-rtable">
       <div className="ga-rtable-head">
@@ -1002,14 +1005,19 @@ function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
           onCommit={(v) => { const w = A.splitList(v); if (w.length) onWrite({ ...rb, ingress: w }); }} />
           : <b className="mono">{A.joinList(rb.ingress)}</b>}
         <span className="mgr-dim">{t("rules.count", { n: rb.rules.length })}</span>
-        {(() => {
-          const eg = A.extendGrismPorts(cfg);
-          const hit = A.expandPorts(rb.ingress.join(",")).filter((p) => eg[p]);
-          return hit.length ? <span className="ga-state bad" title={t("mac.egTakenTip")}>{t("mac.egTaken", { p: hit.join(", ") })}</span> : null;
-        })()}
+        {tk && <span className="ga-state bad">{tk.all ? t("mac.egTakenAll") : t("mac.egTakenSome", { p: tk.ports.join(", ") })}</span>}
         <span className="mgr-spacer" />
         {canEdit && <button className="copy-btn" onClick={() => setAskDel(true)} title={t("rules.delTable")}>✕</button>}
       </div>
+      {tk && (
+        <p className="set-hint warn ga-eg-note">
+          {tk.all ? t("mac.egNoteAll", { p: tk.ports.join(", ") }) : t("mac.egNoteSome", { p: tk.ports.join(", "), rest: tk.rest.join(", ") })}
+          {tk.all && tk.firstWins ? " " + t("mac.egNoteFirst") : ""}
+          {canEdit && (tk.all
+            ? <button className="copy-btn ga-eg-fix" onClick={() => onWrite(null)}>{t("mac.egDelGroup")}</button>
+            : <button className="copy-btn ga-eg-fix" onClick={() => onWrite({ ...rb, ingress: tk.rest })}>{t("mac.egDropPorts", { p: tk.ports.join(", ") })}</button>)}
+        </p>
+      )}
       <table className="acct-table ga-rule-table">
         <thead><tr><th className="ga-n">#</th><th>{t("rules.when")}</th><th>{t("rules.then")}</th><th>{t("rules.note")}</th>{canEdit && <th />}</tr></thead>
         <tbody>
@@ -1017,7 +1025,8 @@ function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
             <RuleEditor key={i} ctx={ctx} cfg={cfg} r={r} n={i + 1} onCancel={() => setEditing(null)}
               onSave={(nr) => { const rs = rb.rules.slice(); rs[i] = nr; set(rs); setEditing(null); }} />
           ) : (
-            <tr key={i} className={canEdit ? "ga-clickrow" : ""} onClick={() => canEdit && setEditing(ruleKey(b, i))}>
+            <tr key={i} className={(canEdit ? "ga-clickrow" : "") + (dead(i) ? " ga-taken" : "")} title={dead(i) ? t("mac.egRowDead") : undefined}
+              onClick={() => canEdit && setEditing(ruleKey(b, i))}>
               <td className="ga-n mono">{(i + 1) * 10}</td>
               <td><RuleConds t={t} cfg={cfg} r={r} /></td>
               <td><RuleOuts t={t} cfg={cfg} r={r} /></td>
@@ -1403,7 +1412,6 @@ function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
   // extend_grism takes its in ports' traffic whole: the rules there would stop working (the user: 看起來如果有
   // extend_grism 原本規則就無效了 所以在設定時請幫我處理這件事)
   const eg = m.name === "extend_grism" ? A.extendGrismConflicts(cfg, m) : null;
-  const [dropRules, setDropRules] = useState(true);
   const input = (f, spec) => {
     const v = f.val || "";
     if (spec.kind === "port") {
@@ -1444,12 +1452,12 @@ function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
         {eg && eg.taken.length > 0 && (
           <div className="ga-result bad ga-eg">
             <b>{t("mac.egConflict")}</b>
-            <ul>{eg.taken.map(({ block, ports }) => (
-              <li key={block.start}>{t("mac.egGroup", { g: block.rules.ingress.join(", "), n: block.rules.rules.length, p: ports.join(", ") })}</li>
+            <ul>{eg.taken.map(({ block, ports, rest }) => (
+              <li key={block.start}>{rest.length === 0
+                ? t("mac.egGroupAll", { g: block.rules.ingress.join(", "), n: block.rules.rules.length })
+                : t("mac.egGroupSome", { g: block.rules.ingress.join(", "), n: block.rules.rules.length, p: ports.join(", "), rest: rest.join(", ") })}</li>
             ))}</ul>
-            <label className="ga-check"><input type="checkbox" checked={dropRules} onChange={(e) => setDropRules(e.target.checked)} />
-              {t("mac.egDrop", { p: [...new Set(eg.taken.flatMap((x) => x.ports))].join(", ") })}</label>
-            {!dropRules && <p className="set-hint">{t("mac.egKeep")}</p>}
+            <p className="set-hint">{t("mac.egHistory")}</p>
           </div>
         )}
         {eg && eg.outs.length > 0 && <p className="set-hint">{t("mac.egOuts", { p: eg.outs.join(", ") })}</p>}
@@ -1457,7 +1465,7 @@ function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
         <div className="mgr-buttons">
           <button className="copy-btn" onClick={() => setEdit(null)}>{t("common.cancel")}</button>
           <button className="sys-refresh" disabled={missing.length > 0}
-            onClick={() => onSave(eg && dropRules ? [...new Set(eg.taken.flatMap((x) => x.ports))] : null)}>{t("mac.apply")}</button>
+            onClick={() => onSave(eg?.taken.length ? [...new Set(eg.taken.flatMap((x) => x.ports))] : null)}>{t("mac.apply")}</button>
         </div>
       </div>
     </Modal>
