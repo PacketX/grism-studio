@@ -2077,7 +2077,9 @@ function BreakoutView({ ctx }) {
   return (
     <>
       <p className="set-hint">{t("bo.lead")}</p>
-      {bo.data?.pending && <p className="set-hint warn">{t("bo.pending", { port: "P" + bo.data.pending.front })}</p>}
+      {bo.data?.pending && (bo.data.pending.failed
+        ? <p className="set-hint err">{t("bo.failed", { port: "P" + bo.data.pending.front, err: bo.data.pending.failed })}</p>
+        : <p className="set-hint warn">{t("bo.pending", { port: "P" + bo.data.pending.front })}</p>)}
       {done && !done.nothing && <p className="set-hint warn">{t("bo.rebooting", { port: "P" + done.front })}</p>}
       {bo.err && <p className="set-hint err">{bo.err}</p>}
       <table className="acct-table mgr-table">
