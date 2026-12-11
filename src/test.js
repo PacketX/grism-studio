@@ -6087,6 +6087,7 @@ group("manager: node list");
     const ga = { id: 9, line: "grism-a", firmware: "5.4.250909", address: "192.168.1.140", state: { status: "online" } };
     check("a GRISM-A switch: its line, no Studio, its own console", MG.lineName(ga) === "GRISM-A" && MG.isGrismA(ga)
       && !MG.canOpenStudio(ga) && MG.deviceConsoleUrl(ga) === "https://192.168.1.140/"
+      && MG.studioOf({ ...ga, studio: { source: "manager", version: "2.388.3", reason: "unchecked" } }) === null
       && MG.deviceConsoleUrl({ address: "fd00::5" }) === "https://[fd00::5]/");
   }
   check("search: every word somewhere", MG.filterNodes(list, "g8s site-a").length === 1

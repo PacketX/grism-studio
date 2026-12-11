@@ -79,7 +79,7 @@ export function restoreProblem(b, node) {
    null for a manager that does not say. */
 export function studioOf(n) {
   const s = n && n.studio;
-  if (!s || typeof s !== "object") return null;
+  if (!s || typeof s !== "object" || isGrismA(n)) return null;     // a GRISM-A switch is opened by no Studio
   if (s.source === "node") return { version: s.version || "", own: true, why: "", v: s.version || "" };
   const reason = ["setting", "unchecked", "unreachable", "unsigned", "signature", "older"].includes(s.reason) ? s.reason : "error";
   return { version: s.version || "", own: false, why: "node.studioWhy." + reason, v: s.node_version || "" };
