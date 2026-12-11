@@ -13,10 +13,10 @@ import * as A from "./grisma-core.js";
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
 const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* private mode */ } };
-// the version history, the saved configurations (Export / Import) and the alerts & events are the pages of one
-// tab, "records" (the user, 2026-12-11);
-// each keeps its own address (#history, #events), and #records opens the one last used
-const REC_PAGES = ["history", "saved", "events"];
+// the version history and the alerts & events are the pages of one tab, "records" (the user, 2026-12-11);
+// each keeps its own address (#history, #events), and #records opens the one last used. Export / Import (#saved)
+// is the configuration's: a page of the Configuration tab (the user: 匯入/匯出應該是指設定檔的部分 不應該放在紀錄)
+const REC_PAGES = ["history", "events"];
 const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTab) ? readPrefs().recTab : "history") : id);
 // the System tab's pages: the status and the switch's settings (the Go console's Configuration pages, read by
 // everyone, changed at config) for everyone, then accounts, sign-in, tokens and backup for an administrator
@@ -189,7 +189,8 @@ export default function GrismA() {
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab) : tab === id) ? " on" : "")}
+                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab)
+                    : id === "config" ? tab === "config" || tab === "saved" : tab === id) ? " on" : "")}
                     onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
@@ -202,10 +203,9 @@ export default function GrismA() {
               {runErr && <p className="set-hint err">{runErr}</p>}
               {tab === "overview" && <Overview ctx={ctx} />}
               {tab === "ports" && <PortsView ctx={ctx} />}
-              {tab === "config" && <ConfigView ctx={ctx} />}
+              {(tab === "config" || tab === "saved") && <ConfigView ctx={ctx} />}
               {tab === "history" && <HistoryView ctx={ctx} />}
               {tab === "openflow" && <OpenFlowView ctx={ctx} />}
-              {tab === "saved" && <SavedView ctx={ctx} />}
               {tab === "events" && <EventsView ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
               {tab === "system" && <SystemView ctx={ctx} />}
@@ -605,7 +605,13 @@ function CellInput({ value, onCommit, className = "", list, placeholder, disable
 
 function ConfigView({ ctx }) {
   const { t, call, running, cand, setCand, discard, dirty, stale, priv, undo, doUndo, doRedo, caps } = ctx;
-  const [sub, setSub] = useState("rules");
+  const [sub0, setSub0] = useState("rules");
+  const sub = ctx.tab === "saved" ? "saved" : sub0;
+  const setSub = (id) => {
+    if (id === "saved") { ctx.setTab("saved"); return; }
+    if (ctx.tab === "saved") ctx.setTab("config");
+    setSub0(id);
+  };
   const [check, setCheck] = useState(null);      // { busy } | result | { error, line }
   const [commitOpen, setCommitOpen] = useState(false);
   const [result, setResult] = useState(null);
@@ -640,7 +646,8 @@ function ConfigView({ ctx }) {
       <datalist id="ga-fields">{(schema?.fields || []).map((f) => <option key={f} value={f} />)}</datalist>
     </>
   );
-  const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null]];
+  const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
+    ["saved", null]];
   return (
     <div className="ga-page ga-config">
       {lists}
@@ -666,11 +673,11 @@ function ConfigView({ ctx }) {
       {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
       <nav className="mgr-subnav ga-subnav">
         {SUBS.map(([id, n]) => (
-          <button key={id} type="button" className={sub === id ? "on" : ""} onClick={() => setSub(id)}>
+          <button key={id} type="button" className={(sub === id ? "on" : "") + (id === "saved" ? " ga-subnav-apart" : "")} onClick={() => setSub(id)}>
             {t("cfg." + id)}{n ? <span className="ga-count">{n}</span> : null}</button>
         ))}
       </nav>
-      {sub !== "text" && sub !== "compare" && cfg.other.length > 0 && (
+      {sub !== "text" && sub !== "compare" && sub !== "saved" && cfg.other.length > 0 && (
         <p className="set-hint">{t("cfg.otherBlocks", { n: cfg.other.length, words: [...new Set(cfg.other.map((b) => b.word || "?"))].join(", ") })}
           {" "}<button className="mgr-link" onClick={() => setSub("text")}>{t("cfg.toText")}</button></p>
       )}
@@ -680,6 +687,7 @@ function ConfigView({ ctx }) {
       {sub === "text" && <TextTab t={t} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
         errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
       {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
+      {sub === "saved" && <SavedView ctx={ctx} embedded />}
       {commitOpen && <CommitDialog ctx={ctx} text={text} onClose={() => setCommitOpen(false)}
         onDone={(r) => { setCommitOpen(false); setResult(r); }} />}
     </div>
@@ -1351,7 +1359,7 @@ function RollbackDialog({ ctx, h, onClose, onDone }) {
 // Saved configurations: the Go console's snapshots (a zip holding run.xml each), so both consoles and the Go
 // event triggers see the same list. Save the running one, a revision or the editor's text; import a zip, a
 // run.xml or the CLI's text; download as any of the three; restore = a commit like any other.
-function SavedView({ ctx }) {
+function SavedView({ ctx, embedded }) {
   const { t, call, running, priv, loadRunning, loadIntoEditor } = ctx;
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
@@ -1378,9 +1386,8 @@ function SavedView({ ctx }) {
   const dl = (name, fmt) => `/grisma/saved/download?name=${encodeURIComponent(name)}&format=${fmt}`;
   const done = (name) => { setAsk(null); load(); if (name !== undefined) setSel(name); };
   return (
-    <div className="ga-page">
-      <RecNav ctx={ctx}>{data ? t("sv.count", { n: data.items.length, max: data.max }) : ""}</RecNav>
-      <PendingBanner ctx={ctx} />
+    <div className={embedded ? "" : "ga-page"}>
+      {!embedded && <PendingBanner ctx={ctx} />}
       <div className="mgr-toolbar">
         {op && <button className="sys-refresh" onClick={() => setAsk({ kind: "save" })}>{t("sv.save")}</button>}
         {op && <button className="copy-btn" onClick={() => setAsk({ kind: "import" })}>{t("sv.import")}</button>}
@@ -1389,6 +1396,7 @@ function SavedView({ ctx }) {
           <a className="mgr-link" href="/grisma/config/download?format=xml" download>XML</a>
           <a className="mgr-link" href="/grisma/config/download?format=zip" download>ZIP</a></span>
         <span className="mgr-spacer" />
+        {data && <span className="mgr-dim">{t("sv.count", { n: data.items.length, max: data.max })}</span>}
         <input className="mgr-search" placeholder={t("sv.search")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <p className="set-hint">{t("sv.hint")}</p>
