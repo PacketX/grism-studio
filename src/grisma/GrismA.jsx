@@ -809,8 +809,6 @@ function ConfigView({ ctx }) {
   const ports = (caps?.ports || []).map((p) => p.name).sort(A.comparePorts);
   const lists = (
     <>
-      <datalist id="ga-ports">{ports.map((p) => <option key={p} value={p} />)}</datalist>
-      <datalist id="ga-fields">{(schema?.fields || []).map((f) => <option key={f} value={f} />)}</datalist>
     </>
   );
   const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["macros", cfg.macros.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
@@ -980,12 +978,21 @@ function RulesTab({ ctx, cfg, text, setText, canEdit }) {
       {canEdit && (adding ? (
         <div className="ga-addrow">
           <span>{t("rules.ingress")}</span>
-          <CellInput value="" list="ga-ports" placeholder="P1, P2" autoFocus onCommit={addTable} />
+          <select className="ga-select" value="" autoFocus onChange={(e) => e.target.value && addTable(e.target.value)}>
+            <option value="">{t("rules.pickIngress")}</option>
+            {freePorts(ctx, cfg, null).map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
           <button className="copy-btn" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
         </div>
       ) : <button className="copy-btn ga-add" onClick={() => setAdding(true)}>＋ {t("rules.addTable")}</button>)}
     </div>
   );
+}
+
+/* The ports no rule group starts on yet (b: the group being edited, whose own ports are its chips). */
+function freePorts(ctx, cfg, b) {
+  const used = new Set(cfg.rules.filter((x) => x !== b).flatMap((x) => A.expandPorts(x.rules.ingress.join(","))));
+  return (ctx.caps?.ports || []).map((p) => p.name).sort(A.comparePorts).filter((p) => !used.has(p));
 }
 
 function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
@@ -1001,8 +1008,8 @@ function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
     <div className="sys-card ga-rtable">
       <div className="ga-rtable-head">
         <span className="ga-label">{t("rules.ingress")}</span>
-        {canEdit ? <CellInput className="ga-ingress" value={A.joinList(rb.ingress)} list="ga-ports"
-          onCommit={(v) => { const w = A.splitList(v); if (w.length) onWrite({ ...rb, ingress: w }); }} />
+        {canEdit ? <ChipPicker t={t} items={rb.ingress} minOne placeholder={t("rules.pickIngress")} options={freePorts(ctx, cfg, b)}
+          setItems={(w) => w.length && onWrite({ ...rb, ingress: w })} />
           : <b className="mono">{A.joinList(rb.ingress)}</b>}
         <span className="mgr-dim">{t("rules.count", { n: rb.rules.length })}</span>
         {tk && <span className="ga-state bad">{tk.all ? t("mac.egTakenAll") : t("mac.egTakenSome", { p: tk.ports.join(", ") })}</span>}
@@ -1128,7 +1135,7 @@ function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
     <tr className="ga-editrow">
       <td className="ga-n mono">{n * 10}</td>
       <td>
-        <ChipPicker t={t} items={match} setItems={setMatch} options={filters} listId="ga-pick-filters" placeholder={t("rules.pickFilter")}
+        <ChipPicker t={t} items={match} setItems={setMatch} options={filters} placeholder={t("rules.pickFilter")}
           allowNeg emptyText={t("rules.any")} />
         {match.length > 1 && (
           <span className="acct-seg ga-seg">
@@ -1139,7 +1146,8 @@ function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
       </td>
       <td>
         <label className="ga-check"><input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} /> {t("rules.drop")}</label>
-        {!drop && <ChipPicker t={t} items={outs} setItems={setOuts} options={outputs.concat(ports)} listId="ga-pick-outs" placeholder={t("rules.pickOut")} />}
+        {!drop && <ChipPicker t={t} items={outs} setItems={setOuts} placeholder={t("rules.pickOut")}
+          groups={[{ label: t("rules.grpOutputs"), values: outputs }, { label: t("rules.grpPorts"), values: ports }]} />}
         {!drop && outs.length > 1 && (
           <select className="ga-select" value={otype} onChange={(e) => setOtype(e.target.value)}>
             <option value="">{t("rules.dup")}</option>
@@ -1162,13 +1170,15 @@ function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
 
 /* Values as chips, added from a picker or typed (a port, an output, a filter), removed by their ×; a filter chip
    can be negated (!F1). */
-function ChipPicker({ t, items, setItems, options, listId, placeholder, allowNeg, emptyText }) {
-  const [typed, setTyped] = useState("");
-  const add = (v) => {
-    const w = A.splitList(v);
-    if (w.length) setItems(items.concat(w.filter((x) => !items.includes(x))));
-    setTyped("");
-  };
+/* Chosen values as chips, and a dropdown that always lists every value not chosen yet (the user, 2026-12-11: 規則入口的
+   下拉有點怪 設定後就不能再改其他 送往也是 -- a text box with a datalist lists only what matches the text already in it).
+   groups: [{label, values}] or options: [values]; minOne: the last chip cannot be taken away. */
+function ChipPicker({ t, items, setItems, options, groups, placeholder, allowNeg, emptyText, minOne, labelOf }) {
+  const bare = (x) => x.replace(/^!/, "");
+  const chosen = new Set(items.map(bare));
+  const gs = (groups || [{ label: "", values: options || [] }]).map((g) => ({ ...g, values: g.values.filter((v) => !chosen.has(v)) }))
+    .filter((g) => g.values.length);
+  const opt = (v) => <option key={v} value={v}>{labelOf ? labelOf(v) : v}</option>;
   return (
     <span className="ga-picker">
       {items.length === 0 && emptyText && <span className="mgr-dim">{emptyText}</span>}
@@ -1176,14 +1186,16 @@ function ChipPicker({ t, items, setItems, options, listId, placeholder, allowNeg
         <span key={x + i} className="ga-chip edit">
           {allowNeg && <button className={"ga-negbtn" + (x.startsWith("!") ? " on" : "")} title={t("rules.negate")}
             onClick={() => setItems(items.map((y, k) => (k === i ? (y.startsWith("!") ? y.slice(1) : "!" + y) : y)))}>{t("rules.not")}</button>}
-          {x.replace(/^!/, "")}
-          <button className="ga-x" onClick={() => setItems(items.filter((_, k) => k !== i))} aria-label={t("common.delete")}>×</button>
+          <span className="mono">{bare(x)}</span>
+          {!(minOne && items.length === 1) && <button className="ga-x" onClick={() => setItems(items.filter((_, k) => k !== i))} aria-label={t("common.delete")}>×</button>}
         </span>
       ))}
-      <input className="mono ga-cell ga-pick" value={typed} list={listId} placeholder={placeholder}
-        onChange={(e) => setTyped(e.target.value)} onBlur={() => typed && add(typed)}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(typed); } }} />
-      <datalist id={listId}>{options.filter((o) => !items.includes(o)).map((o) => <option key={o} value={o} />)}</datalist>
+      {gs.length > 0 && (
+        <select className="ga-select ga-pick" value="" onChange={(e) => e.target.value && setItems(items.concat([e.target.value]))}>
+          <option value="">{placeholder}</option>
+          {gs.map((g) => (g.label ? <optgroup key={g.label} label={g.label}>{g.values.map(opt)}</optgroup> : g.values.map(opt)))}
+        </select>
+      )}
     </span>
   );
 }
@@ -1234,6 +1246,24 @@ function FieldPick({ ctx, value, onChange }) {
   );
 }
 
+/* A keyword field's content: its keywords in a dropdown, or a number typed (ip.proto 6, eth.type 0x0800). */
+function KeywordValue({ t, f, val, onCommit }) {
+  const [num, setNum] = useState(val !== "" && !f.kw.includes(val));
+  return (
+    <span className="ga-inline">
+      <select className="ga-select mono ga-kw" value={num ? "#" : val} onChange={(e) => {
+        if (e.target.value === "#") { setNum(true); return; }
+        setNum(false); onCommit(e.target.value);
+      }}>
+        {!num && !f.kw.includes(val) && <option value={val}>{val || "—"}</option>}
+        {f.kw.map((k) => <option key={k} value={k}>{k}</option>)}
+        <option value="#">{t("filters.kwNumber")}</option>
+      </select>
+      {num && <CellInput className="ga-short" value={f.kw.includes(val) ? "" : val} placeholder="6, 0x0800" autoFocus onCommit={(v) => onCommit(v.trim())} />}
+    </span>
+  );
+}
+
 /* A condition's content: the input as its field takes it, what the field means and takes, and what is wrong. */
 function FindValue({ ctx, x, canEdit, onCommit }) {
   const { t } = ctx;
@@ -1241,13 +1271,12 @@ function FindValue({ ctx, x, canEdit, onCommit }) {
   const p = A.findProblem(x);
   const kind = !f ? "" : f.k === "empty" ? t("filters.kind.empty") : f.k.startsWith("int:") ? t("filters.kind.int", { r: f.k.slice(4).replace("-", "–") })
     : t("filters.kind." + f.k, { kw: (f.kw || []).join(" ") });
-  const listId = f?.kw ? "ga-kw-" + f.n.replace(/[^a-z0-9]/gi, "_") : undefined;
   return (
     <>
       {f?.k === "empty" && !x.val ? <span className="mono mgr-dim">""</span>
-        : canEdit ? <CellInput value={x.val} list={listId} placeholder={f?.ex || ""} onCommit={(v) => onCommit(v)} />
+        : canEdit && f?.kw ? <KeywordValue t={t} f={f} val={x.val} onCommit={onCommit} />
+        : canEdit ? <CellInput value={x.val} placeholder={f?.ex || ""} onCommit={(v) => onCommit(v)} />
         : <span className="mono">{x.val}</span>}
-      {listId && <datalist id={listId}>{f.kw.map((k) => <option key={k} value={k} />)}</datalist>}
       {canEdit && f && (
         <div className="ga-fhint">{fieldDesc(ctx, x.name)} · {kind}{f.x ? " · " + t("filters.expands", { x: f.x }) : ""}</div>
       )}
@@ -1423,8 +1452,9 @@ function MacroDialog({ ctx, cfg, schema, edit, setEdit, onSave }) {
         {cfg.filters.map((b) => <option key={b.filter.id} value={"F" + b.filter.id}>F{b.filter.id}</option>)}</select>;
     }
     if (spec.kind === "vlan") return <input type="number" min={1} max={4094} value={v} onChange={(e) => setField(f.key, { val: e.target.value })} />;
-    return <input className="mono" value={v} list={spec.kind === "ip" ? undefined : "ga-ports"}
-      placeholder={spec.kind === "ip" ? "10.0.0.1" : "P1-3, P7"} onChange={(e) => setField(f.key, { val: e.target.value })} />;
+    if (spec.kind === "ip") return <input className="mono" value={v} placeholder="10.0.0.1" onChange={(e) => setField(f.key, { val: e.target.value })} />;
+    return <span className="ga-macro-ports"><ChipPicker t={t} items={A.splitList(v)} options={ports} placeholder={t("rules.pickIngress")}
+      setItems={(w) => setField(f.key, { val: A.joinList(w) })} /></span>;
   };
   return (
     <Modal title={(edit.block ? t("mac.editTitle") : t("mac.addTitle")) + " · " + mtr(t, "mac.n." + m.name, m.name)} wide onClose={() => setEdit(null)}>
@@ -1521,8 +1551,9 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
                 <select className="ga-select mono" value={x.val} onChange={(e) => setItem(i, { val: e.target.value })}>
                   {[...new Set(A.OUTPUT_KINDS[x.tag].kw.concat(x.val ? [x.val] : []))].map((k) => <option key={k} value={k}>{k}</option>)}
                 </select>
-              ) : <CellInput value={x.val} list={x.tag === "port" ? "ga-ports" : undefined}
-                placeholder={x.tag === "port" ? "P5, P10-15, P49_all" : x.tag === "Q" || x.tag === "QinQ" ? "0-4095" : ""} onCommit={(v) => setItem(i, { val: v.trim() })} />)
+              ) : x.tag === "port" ? <ChipPicker t={t} items={A.splitList(x.val)} minOne placeholder={t("rules.pickIngress")}
+                options={(ctx.caps?.ports || []).map((p) => p.name).sort(A.comparePorts)} setItems={(w) => w.length && setItem(i, { val: A.joinList(w) })} />
+              : <CellInput value={x.val} placeholder={x.tag === "Q" || x.tag === "QinQ" ? "0-4095" : ""} onCommit={(v) => setItem(i, { val: v.trim() })} />)
                 : <span className="mono">{x.val}</span>}
                 {canEdit && t("outputs.desc." + x.tag) !== "outputs.desc." + x.tag && <div className="ga-fhint">{t("outputs.desc." + x.tag)}</div>}</td>
               <td>{(x.tag === "Q" || x.tag === "QinQ") && (canEdit
@@ -1794,12 +1825,14 @@ function SavedView({ ctx, embedded }) {
         <div className="mgr-pane">
           <div className="mgr-table-wrap">
             <table className="acct-table mgr-table ga-saved">
-              <thead><tr><th>{t("sv.name")}</th><th>{t("sv.saved")}</th><th>{t("hist.who")}</th><th>{t("sv.source")}</th><th>{t("cfg.rules")}</th><th>{t("hist.state")}</th></tr></thead>
+              <thead><tr><th>{t("sv.name")}</th><th>{t("sv.saved")}</th><th>{t("sv.lastRestored")}</th><th>{t("hist.who")}</th><th>{t("sv.source")}</th><th>{t("cfg.rules")}</th><th>{t("hist.state")}</th></tr></thead>
               <tbody>
                 {list.map((x) => (
                   <tr key={x.file} className={(sel === x.name ? "on " : "") + "ga-clickrow"} onClick={() => setSel(sel === x.name ? null : x.name)}>
                     <td className="ga-sv-name">{x.name}{x.comment ? <div className="mgr-dim ga-note">{x.comment}</div> : null}</td>
                     <td className="mono mgr-nowrap">{A.fmtTime(x.saved || x.mtime)}</td>
+                    <td className="mono mgr-nowrap" title={x.restored ? restoredBy(t, x.restored) : undefined}>
+                      {x.restored ? A.fmtTime(x.restored.ts) : <span className="mgr-dim">{t("sv.never")}</span>}</td>
                     <td className="mgr-nowrap">{x.by || "–"} {x.via ? <span className="mgr-dim">{viaText(t, x.via)}</span> : null}</td>
                     <td className="mgr-dim">{svSource(t, x.source)}</td>
                     <td className="mgr-dim mgr-nowrap">{x.summary ? t("ov.rulesSum", { blocks: x.summary.rules_blocks, rules: x.summary.rules }) : "–"}</td>
@@ -1826,7 +1859,7 @@ function SavedView({ ctx, embedded }) {
             <dl className="mgr-kv">
               <dt>{t("sv.source")}</dt><dd>{svSource(t, it.source) || t("sv.goConsole")}</dd>
               <dt>{t("cfg.rules")}</dt><dd>{it.summary ? t("ov.rulesSum", { blocks: it.summary.rules_blocks, rules: it.summary.rules }) + " · " + t("hist.fo", { f: it.summary.filters, o: it.summary.outputs }) : "–"}</dd>
-              <dt>{t("sv.lastRestored")}</dt><dd>{it.restored ? `${A.fmtTime(it.restored.ts)} · ${it.restored.who || "–"} · ${t("hist.rev", { rev: it.restored.rev })}` : t("sv.never")}</dd>
+              <dt>{t("sv.lastRestored")}</dt><dd>{it.restored ? `${A.fmtTime(it.restored.ts)} · ${restoredBy(t, it.restored)}` : t("sv.never")}</dd>
               {it.triggers && <><dt>{t("sv.triggers")}</dt><dd>{it.triggers.map((g) => `#${g.trigger} ${g.active ? t("sv.on") : t("sv.off")}`).join(", ")}</dd></>}
               <dt>{t("sv.size")}</dt><dd>{A.fmtBytes(it.size)}</dd>
             </dl>
@@ -1863,6 +1896,13 @@ function SavedView({ ctx, embedded }) {
       {ask?.kind === "restore" && <RestoreDialog ctx={ctx} it={ask.it} onClose={() => setAsk(null)} onDone={() => { done(ask.it.name); loadRunning(); }} />}
     </div>
   );
+}
+
+/* Who restored a saved configuration: the agent's own record (account, revision), or the Go console's restore time --
+   its page, or the ICMP daemon switching through it -- which says neither and is good to the minute. */
+function restoredBy(t, r) {
+  if (r.via === "go") return t("sv.restoredGo");
+  return [r.who || "–", r.rev ? t("hist.rev", { rev: r.rev }) : ""].filter(Boolean).join(" · ");
 }
 
 function svSource(t, s) {
