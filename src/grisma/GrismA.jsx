@@ -22,6 +22,8 @@ const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTa
 // and TACACS+ too); the tab opens the page last used there
 const SYS_PAGES = [["system", 1], ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15]];
 const SYS_IDS = SYS_PAGES.map(([id]) => id);
+// the switch's settings, the Go console's Configuration pages (the user, 2026-12-11)
+const SET_PAGES = ["network", "portcfg", "breakout", "snmp", "icmp"];
 const sysPageFor = (priv) => {
   const last = readPrefs().sysTab;
   const p = SYS_PAGES.find(([id]) => id === last);
@@ -93,6 +95,7 @@ export default function GrismA() {
     if (tab === "terminal") setTermOpen(true);
     if (REC_PAGES.includes(tab)) writePrefs({ recTab: tab });
     if (SYS_IDS.includes(tab)) writePrefs({ sysTab: tab });
+    if (SET_PAGES.includes(tab)) writePrefs({ setTab: tab });
   }, [tab]);
   useEffect(() => { api("/grism/task/get_current_user").then(setMe).catch(() => setMe(null)); }, []);
   // a link to a page (#history) works while the page is open, not only when it loads
@@ -172,7 +175,7 @@ export default function GrismA() {
   const priv = me?.priv || 0;
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["records", 1], ["openflow", 1], ["terminal", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["records", 1], ["openflow", 1], ["terminal", 1], ["settings", 1], ["system", 1]];
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
@@ -186,8 +189,9 @@ export default function GrismA() {
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab) : tab === id) ? " on" : "")}
-                    onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
+                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab)
+                    : id === "settings" ? SET_PAGES.includes(tab) : tab === id) ? " on" : "")}
+                    onClick={() => setTab(id === "system" ? sysPageFor(priv) : id === "settings" ? (SET_PAGES.includes(readPrefs().setTab) ? readPrefs().setTab : "network") : pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
@@ -205,6 +209,18 @@ export default function GrismA() {
               {tab === "saved" && <SavedView ctx={ctx} />}
               {tab === "events" && <EventsView ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
+              {SET_PAGES.includes(tab) && (
+                <div className="ga-page">
+                  <nav className="mgr-subnav ga-subnav">
+                    {SET_PAGES.map((id) => <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("setp." + id)}</button>)}
+                  </nav>
+                  {tab === "network" && <NetworkView ctx={ctx} />}
+                  {tab === "portcfg" && <PortCfgView ctx={ctx} />}
+                  {tab === "breakout" && <BreakoutView ctx={ctx} />}
+                  {tab === "snmp" && <SnmpSyslogView ctx={ctx} />}
+                  {tab === "icmp" && <IcmpView ctx={ctx} />}
+                </div>
+              )}
               {tab === "system" && <SystemView ctx={ctx} />}
               {SYS_IDS.includes(tab) && tab !== "system" && (priv >= A.PRIV.admin ? (
                 <div className="ga-page">
@@ -1882,6 +1898,314 @@ function SysNav({ ctx }) {
     <nav className="mgr-subnav ga-subnav">
       {pages.map(([id]) => <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("sysp." + id)}</button>)}
     </nav>
+  );
+}
+
+/* ------------------------------------------------------------------ the switch's settings */
+function useSetting(ctx, name) {
+  const { call } = ctx;
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    try { setData(await call("/grisma/settings/" + name)); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call, name]);
+  useEffect(() => { load(); }, [load]);
+  const save = async (body, path = "") => call("/grisma/settings/" + name + path, { method: "POST", body });
+  return { data, setData, err, setErr, load, save };
+}
+
+function Saver({ t, busy, msg, err, disabled, onSave, label }) {
+  return (
+    <>
+      {err && <p className="set-hint err">{err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      <div className="mgr-buttons left"><button className="sys-refresh" disabled={busy || disabled} onClick={onSave}>{busy ? t("common.working") : label || t("si.save")}</button></div>
+    </>
+  );
+}
+
+function NetworkView({ ctx }) {
+  const { t, priv } = ctx;
+  const net = useSetting(ctx, "network");
+  const ntp = useSetting(ctx, "ntp");
+  const [f, setF] = useState(null);
+  const [hold, setHold] = useState(120);
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const [server, setServer] = useState(null);
+  const [probe, setProbe] = useState(null);
+  const left = useCountdown(net.data?.pending?.deadline);
+  useEffect(() => { if (net.data && !f) setF({ ip: net.data.ip, netmask: net.data.netmask, gateway: net.data.gateway }); }, [net.data, f]);
+  useEffect(() => { if (ntp.data && server === null) setServer(ntp.data.server); }, [ntp.data, server]);
+  useInterval(net.load, 3000, !!net.data?.pending);
+  const admin = priv >= A.PRIV.admin, cfg = priv >= A.PRIV.config;
+  const changed = f && net.data && (f.ip !== net.data.ip || f.netmask !== net.data.netmask || f.gateway !== net.data.gateway);
+  const apply = async () => {
+    setBusy("net"); net.setErr(""); setMsg("");
+    try {
+      const r = await net.save({ ...f, confirm: Number(hold) || 0 });
+      setAsk(false);
+      setMsg(r.nothing ? t("net.nothing") : r.confirm_by ? t("net.moved", { ip: r.new.ip, s: hold, old: r.old.ip }) : t("net.movedNoHold", { ip: r.new.ip }));
+      if (!r.nothing) setTimeout(() => net.load(), 4000);
+    } catch (e) { net.setErr(e.message); setAsk(false); } finally { setBusy(""); }
+  };
+  const act = async (what) => {
+    setBusy(what); net.setErr("");
+    try { await net.save({}, "/" + what); setMsg(what === "confirm" ? t("net.confirmed") : t("net.reverted")); net.load(); }
+    catch (e) { net.setErr(e.message); } finally { setBusy(""); }
+  };
+  const saveNtp = async (test) => {
+    setBusy(test ? "ntptest" : "ntp"); ntp.setErr(""); setProbe(null);
+    try {
+      const r = await ntp.save({ server: server.trim() }, test ? "/test" : "");
+      setProbe(test ? r : r.probe);
+      if (!test) ntp.load();
+    } catch (e) { ntp.setErr(e.message); } finally { setBusy(""); }
+  };
+  const p = net.data?.pending;
+  const here = p && location.hostname === p.ip;
+  return (
+    <>
+      {p && (
+        <div className="ga-pending">
+          <b>{t("net.pending", { ip: p.ip, old: p.old, s: left })}</b>
+          {admin && <><button className="sys-refresh" disabled={!!busy} onClick={() => act("confirm")}>{t("net.confirm")}</button>
+            <button className="copy-btn" disabled={!!busy} onClick={() => act("revert")}>{t("net.revert")}</button></>}
+          {!here && <span className="mgr-dim">{t("net.goThere")} <a className="mgr-link" href={`https://${p.ip}:${location.port || 443}/#network`}>{`https://${p.ip}:${location.port || 443}/`}</a></span>}
+        </div>
+      )}
+      <div className="sys-card">
+        <div className="sys-card-title">{t("net.title")} <span className="mgr-dim ga-ml-auto">{net.data?.interface}{net.data?.dhcp ? " · DHCP" : ""}</span></div>
+        <p className="set-hint">{t("net.lead")}</p>
+        {f && (
+          <fieldset disabled={!admin || !!p} className="ga-fieldset">
+            <div className="mgr-row2">
+              <label className="ml"><span>{t("net.ip")}</span><input value={f.ip} onChange={(e) => setF({ ...f, ip: e.target.value.trim() })} /></label>
+              <label className="ml"><span>{t("net.mask")}</span><input value={f.netmask} onChange={(e) => setF({ ...f, netmask: e.target.value.trim() })} /></label>
+              <label className="ml"><span>{t("net.gw")}</span><input value={f.gateway} onChange={(e) => setF({ ...f, gateway: e.target.value.trim() })} /></label>
+              <label className="ml"><span>{t("net.hold")}</span><input type="number" min={0} max={600} value={hold} onChange={(e) => setHold(e.target.value)} /></label>
+            </div>
+          </fieldset>
+        )}
+        {net.err && <p className="set-hint err">{net.err}</p>}
+        {msg && <p className="set-hint ok">{msg}</p>}
+        {admin && !p && <div className="mgr-buttons left"><button className="sys-refresh" disabled={!changed} onClick={() => setAsk(true)}>{t("net.apply")}</button></div>}
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">NTP <span className="mgr-dim ga-ml-auto">{ntp.data ? A.fmtTime(ntp.data.now) : ""}{ntp.data?.synced != null ? " · " + (ntp.data.synced ? t("ntp.synced") : t("ntp.notSynced")) : ""}</span></div>
+        <p className="set-hint">{t("ntp.lead")}</p>
+        <div className="ga-si-test">
+          <input value={server || ""} placeholder="time.stdtime.gov.tw" disabled={!cfg} onChange={(e) => setServer(e.target.value)} />
+          <button className="copy-btn" disabled={!cfg || !!busy || !String(server || "").trim()} onClick={() => saveNtp(true)}>{busy === "ntptest" ? t("common.working") : t("ntp.test")}</button>
+          {cfg && <button className="sys-refresh" disabled={!!busy || !String(server || "").trim() || server === ntp.data?.server} onClick={() => saveNtp(false)}>{busy === "ntp" ? t("common.working") : t("si.save")}</button>}
+          {probe && <span className="ga-state current">{t("ntp.probe", { off: probe.offset, st: probe.stratum, rtt: Math.round(probe.rtt * 1000) })}</span>}
+        </div>
+        {ntp.err && <p className="set-hint err">{ntp.err}</p>}
+        {ntp.data?.peers?.length > 0 && <pre className="ga-pre mono ga-mt">{ntp.data.peers.join("\n")}</pre>}
+      </div>
+      {ask && (
+        <Modal title={t("net.askTitle")} warn onClose={busy ? undefined : () => setAsk(false)}>
+          <div className="mgr-form">
+            <p className="set-hint">{Number(hold) ? t("net.askHold", { ip: f.ip, s: hold, old: net.data.ip }) : t("net.askNoHold", { ip: f.ip })}</p>
+            <p className="set-hint warn">{t("net.askManager")}</p>
+            <div className="mgr-buttons">
+              <button className="copy-btn" disabled={!!busy} onClick={() => setAsk(false)}>{t("common.cancel")}</button>
+              <button className="sys-refresh" disabled={!!busy} onClick={apply}>{busy ? t("common.working") : t("net.apply")}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function PortCfgView({ ctx }) {
+  const { t, priv, running, loadRunning } = ctx;
+  const ps = useSetting(ctx, "ports");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const cfg = priv >= A.PRIV.config;
+  const change = async (port, body, what) => {
+    setBusy(port.name + what); ps.setErr(""); setMsg("");
+    try {
+      const r = await ps.save({ port: port.name, ...body, base: running?.sha });
+      setMsg(r.commit ? (r.commit.nothing ? t("pc.nothing") : t("pc.committed", { port: port.name, rev: r.commit.rev })) : t("pc.speedSet", { port: port.name, speed: body.speed }));
+      ps.load(); if (r.commit) loadRunning();
+    } catch (e) { ps.setErr(e.message); } finally { setBusy(""); }
+  };
+  const list = ps.data?.ports || [];
+  return (
+    <>
+      <p className="set-hint">{t("pc.lead")}</p>
+      {running?.pending && <p className="set-hint warn">{t("pc.pending")}</p>}
+      {ps.err && <p className="set-hint err">{ps.err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      <table className="acct-table mgr-table ga-portcfg">
+        <thead><tr><th>{t("pc.port")}</th><th>{t("pc.link")}</th><th>{t("pc.speed")}</th><th>{t("pc.admin")}</th><th>FEC</th></tr></thead>
+        <tbody>{list.map((p) => (
+          <tr key={p.name}>
+            <td><b>{p.name}</b> <span className="mgr-dim mono">{p.phy}</span></td>
+            <td className={p.link ? "mgr-ok" : "mgr-dim"}>{p.link ? t("pc.up") + (p.speed_bps ? " · " + A.fmtRate(p.speed_bps / 1e6) : "") : t("pc.down")}</td>
+            <td><select className="ga-select" value={p.speed} disabled={!cfg || !!busy} onChange={(e) => change(p, { speed: e.target.value }, "s")}>
+              <option value="auto">{t("pc.auto")}</option>{p.speeds.map((x) => <option key={x} value={x}>{x}</option>)}</select></td>
+            <td><label className="ga-switch"><input type="checkbox" checked={p.admin === "up"} disabled={!cfg || !!busy || !!running?.pending}
+              onChange={(e) => change(p, { admin: e.target.checked ? "up" : "down" }, "a")} /> {p.admin === "up" ? t("pc.enabled") : t("pc.disabled")}</label></td>
+            <td>{p.fec_capable ? <label className="ga-switch"><input type="checkbox" checked={p.fec} disabled={!cfg || !!busy || !!running?.pending}
+              onChange={(e) => change(p, { fec: e.target.checked }, "f")} /> {p.fec ? t("pc.on") : t("pc.off")}</label> : <span className="mgr-dim">–</span>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </>
+  );
+}
+
+function BreakoutView({ ctx }) {
+  const { t, priv } = ctx;
+  const bo = useSetting(ctx, "breakout");
+  const [ask, setAsk] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const go = async () => {
+    setBusy(true); bo.setErr("");
+    try { const r = await bo.save({ front: ask.front, breakout: !ask.broken }); setDone(r); setAsk(null); }
+    catch (e) { bo.setErr(e.message); setAsk(null); } finally { setBusy(false); }
+  };
+  const admin = priv >= A.PRIV.admin;
+  return (
+    <>
+      <p className="set-hint">{t("bo.lead")}</p>
+      {bo.data?.pending && <p className="set-hint warn">{t("bo.pending", { port: "P" + bo.data.pending.front })}</p>}
+      {done && !done.nothing && <p className="set-hint warn">{t("bo.rebooting", { port: "P" + done.front })}</p>}
+      {bo.err && <p className="set-hint err">{bo.err}</p>}
+      <table className="acct-table mgr-table">
+        <thead><tr><th>{t("pc.port")}</th><th>{t("bo.now")}</th><th>{t("pc.speed")}</th><th /></tr></thead>
+        <tbody>{(bo.data?.ports || []).map((p) => (
+          <tr key={p.front}>
+            <td><b>{p.name}</b> <span className="mgr-dim mono">{p.phy}</span></td>
+            <td>{p.broken ? t("bo.split", { a: p.name + "_1", b: p.name + "_4" }) : t("bo.whole")}</td>
+            <td className="mgr-dim">{(p.speeds || []).join(", ")}</td>
+            <td className="mgr-act">{admin && <button className="copy-btn" disabled={busy || !!done} onClick={() => setAsk(p)}>{p.broken ? t("bo.join") : t("bo.splitBtn")}</button>}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+      {bo.data && !(bo.data.ports || []).length && <p className="mgr-empty">{t("bo.none")}</p>}
+      {ask && (
+        <Modal title={ask.broken ? t("bo.joinTitle", { port: ask.name }) : t("bo.splitTitle", { port: ask.name })} warn onClose={busy ? undefined : () => setAsk(null)}>
+          <div className="mgr-form">
+            <p className="set-hint">{ask.broken ? t("bo.askJoin", { port: ask.name }) : t("bo.askSplit", { port: ask.name })}</p>
+            <p className="set-hint warn">{t("bo.askReboot")}</p>
+            <div className="mgr-buttons">
+              <button className="copy-btn" disabled={busy} onClick={() => setAsk(null)}>{t("common.cancel")}</button>
+              <button className="sys-refresh ga-danger" disabled={busy} onClick={go}>{busy ? t("common.working") : t("bo.doIt")}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function SnmpSyslogView({ ctx }) {
+  const { t, priv } = ctx;
+  const sn = useSetting(ctx, "snmp");
+  const sl = useSetting(ctx, "syslog");
+  const [f, setF] = useState(null);
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState({});
+  const cfg = priv >= A.PRIV.config;
+  useEffect(() => { if (sn.data && !f) setF({ enabled: sn.data.enabled, community: sn.data.community, traps: (sn.data.traps || []).join("\n") }); }, [sn.data, f]);
+  useEffect(() => { if (sl.data && !rows) setRows(sl.data.targets.map((x) => ({ ...x }))); }, [sl.data, rows]);
+  const saveSnmp = async () => {
+    setBusy("snmp"); sn.setErr(""); setMsg({});
+    try { await sn.save({ enabled: f.enabled, community: f.community.trim(), traps: A.splitList(f.traps.replace(/\n/g, ",")) }); setMsg({ snmp: t("common.saved") }); sn.load(); }
+    catch (e) { sn.setErr(e.message); } finally { setBusy(""); }
+  };
+  const saveSyslog = async () => {
+    setBusy("syslog"); sl.setErr(""); setMsg({});
+    try { const r = await sl.save({ targets: rows }); setRows(r.targets); setMsg({ syslog: t("common.saved") }); }
+    catch (e) { sl.setErr(e.message); } finally { setBusy(""); }
+  };
+  const test = async (x, i) => {
+    setBusy("t" + i); sl.setErr("");
+    try { await sl.save({ ip: x.ip, port: x.port }, "/test"); setMsg({ syslog: t("sl.sent", { to: `${x.ip}:${x.port}` }) }); }
+    catch (e) { sl.setErr(e.message); } finally { setBusy(""); }
+  };
+  const setRow = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  return (
+    <>
+      <div className="sys-card">
+        <div className="sys-card-title">SNMP</div>
+        <p className="set-hint">{t("snmp.lead")}</p>
+        {f && (
+          <fieldset disabled={!cfg} className="ga-fieldset">
+            <label className="ga-switch"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> {t("snmp.enabled")}</label>
+            <div className="mgr-row2 ga-mt">
+              <label className="ml"><span>{t("snmp.community")}</span><input value={f.community} onChange={(e) => setF({ ...f, community: e.target.value })} /></label>
+              <label className="ml"><span>{t("snmp.traps")}</span><textarea className="ga-hosts mono" rows={3} value={f.traps} placeholder="192.168.1.56" onChange={(e) => setF({ ...f, traps: e.target.value })} /></label>
+            </div>
+          </fieldset>
+        )}
+        {cfg && <Saver t={t} busy={busy === "snmp"} err={sn.err} msg={msg.snmp} onSave={saveSnmp} />}
+        {!cfg && sn.err && <p className="set-hint err">{sn.err}</p>}
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">Syslog</div>
+        <p className="set-hint">{t("sl.lead")}</p>
+        {rows && (
+          <table className="acct-table ga-syslog"><tbody>{rows.map((x, i) => (
+            <tr key={i}>
+              <td><label className="ga-switch"><input type="checkbox" disabled={!cfg} checked={x.enable} onChange={(e) => setRow(i, "enable", e.target.checked)} /> {t("sl.target", { n: i + 1 })}</label></td>
+              <td><input className="mono" disabled={!cfg} value={x.ip} placeholder="192.168.1.56" onChange={(e) => setRow(i, "ip", e.target.value.trim())} /></td>
+              <td><input className="mono ga-num" type="number" disabled={!cfg} min={1} max={65535} value={x.port} onChange={(e) => setRow(i, "port", Number(e.target.value))} /></td>
+              <td>{cfg && x.ip && <button className="copy-btn" disabled={!!busy} onClick={() => test(x, i)}>{t("sl.test")}</button>}</td>
+            </tr>
+          ))}</tbody></table>
+        )}
+        {cfg && <Saver t={t} busy={busy === "syslog"} err={sl.err} msg={msg.syslog} onSave={saveSyslog} />}
+      </div>
+    </>
+  );
+}
+
+function IcmpView({ ctx }) {
+  const { t, priv } = ctx;
+  const ic = useSetting(ctx, "icmp");
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const cfg = priv >= A.PRIV.config;
+  useEffect(() => { if (ic.data && !f) setF({ enable: ic.data.enable, sip: ic.data.sip, netmask: ic.data.netmask, target: ic.data.target, normal: ic.data.normal, fail: ic.data.fail }); }, [ic.data, f]);
+  const save = async () => {
+    setBusy(true); ic.setErr(""); setMsg("");
+    try { await ic.save(f); setMsg(t("common.saved")); ic.load(); } catch (e) { ic.setErr(e.message); } finally { setBusy(false); }
+  };
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  const sv = ic.data?.saved || [];
+  return (
+    <div className="sys-card">
+      <div className="sys-card-title">{t("icmp.title")}
+        <span className={"ga-ml-auto " + (ic.data?.daemon ? "mgr-ok" : "mgr-bad")}>{ic.data ? (ic.data.daemon ? t("icmp.running") : t("icmp.notRunning")) : ""}</span></div>
+      <p className="set-hint">{t("icmp.lead")}</p>
+      {ic.data && !ic.data.heartbeat && <p className="set-hint warn">{t("icmp.noHeartbeat")}</p>}
+      {f && (
+        <fieldset disabled={!cfg} className="ga-fieldset">
+          <label className="ga-switch"><input type="checkbox" checked={f.enable} onChange={set("enable")} /> {t("icmp.enable")}</label>
+          <div className="mgr-row2 ga-mt">
+            <label className="ml"><span>{t("icmp.sip")}</span><input className="mono" value={f.sip} onChange={set("sip")} /></label>
+            <label className="ml"><span>{t("net.mask")}</span><input className="mono" value={f.netmask} onChange={set("netmask")} /></label>
+            <label className="ml"><span>{t("icmp.target")}</span><input className="mono" value={f.target} onChange={set("target")} /></label>
+          </div>
+          <div className="mgr-row2">
+            <label className="ml"><span>{t("icmp.normal")}</span><select value={f.normal} onChange={set("normal")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
+            <label className="ml"><span>{t("icmp.fail")}</span><select value={f.fail} onChange={set("fail")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
+          </div>
+        </fieldset>
+      )}
+      {cfg && <Saver t={t} busy={busy} err={ic.err} msg={msg} onSave={save} />}
+      {!cfg && ic.err && <p className="set-hint err">{ic.err}</p>}
+    </div>
   );
 }
 

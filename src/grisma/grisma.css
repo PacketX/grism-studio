@@ -185,3 +185,8 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-si-test{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; padding-top:10px; border-top:1px solid var(--line);}
 .ga-si-test input{width:160px;}
 .ga-hosts{width:100%; max-width:420px; box-sizing:border-box; font-size:12.5px;}
+/* the switch's settings */
+.ga-fieldset{border:0; padding:0; margin:0; min-width:0;}
+.ga-portcfg td{vertical-align:middle;}
+.ga-syslog td{vertical-align:middle; padding:4px 8px;}
+.ga-syslog input.mono{width:180px;}
