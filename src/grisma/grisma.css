@@ -209,3 +209,13 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-overlay{position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:50;}
 .ga-overlay-box{background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:22px 28px; min-width:320px; max-width:480px; text-align:center;}
 .ga-overlay-box b{font-size:15px;}
+/* disks on the status page */
+.ga-disks{display:flex; flex-direction:column; gap:12px;}
+.ga-disk-head{display:flex; gap:8px; align-items:baseline;}
+.ga-disk-pct{margin-left:auto; font-weight:600;}
+.ga-disk-pct.warn, .ga-bar.warn i{color:var(--warn);}
+.ga-disk-pct.bad{color:var(--notmatch);}
+.ga-bar{height:8px; border-radius:4px; background:var(--line); overflow:hidden; margin:4px 0 2px;}
+.ga-bar i{display:block; height:100%; background:var(--match);}
+.ga-bar.warn i{background:var(--warn);}
+.ga-bar.bad i{background:var(--notmatch);}

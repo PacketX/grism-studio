@@ -13,11 +13,11 @@ import * as A from "./grisma-core.js";
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
 const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* private mode */ } };
-// the version history and the alerts & events are the pages of one tab, "records" (the user, 2026-12-11);
-// each keeps its own address (#history, #events), and #records opens the one last used. Export / Import (#saved)
-// is the configuration's: a page of the Configuration tab (the user: 匯入/匯出應該是指設定檔的部分 不應該放在紀錄)
-const REC_PAGES = ["history", "events"];
-const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTab) ? readPrefs().recTab : "history") : id);
+// the version history (#history) and Export / Import (#saved) are the configuration's, pages of the Configuration
+// tab (the user, 2026-12-11: 匯入/匯出應該是指設定檔的部分, 版本記錄感覺跟設定檔比較有關); the alerts & events are a
+// tab of their own again. #records, an address of the Records tab they shared for a while, opens the events.
+const CFG_PAGES = ["history", "saved"];
+const pageOf = (id) => (id === "records" ? "events" : id);
 // the System tab's pages: the status and the switch's settings (the Go console's Configuration pages, read by
 // everyone, changed at config) for everyone, then accounts, sign-in, tokens and backup for an administrator
 // (the user, 2026-12-11: accounts and TACACS+ too; the switch's settings in System, not a tab of their own);
@@ -114,7 +114,6 @@ export default function GrismA() {
   useEffect(() => {
     if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab);
     if (tab === "terminal") setTermOpen(true);
-    if (REC_PAGES.includes(tab)) writePrefs({ recTab: tab });
     if (SYS_IDS.includes(tab)) writePrefs({ sysTab: tab });
   }, [tab]);
   useEffect(() => { api("/grism/task/get_current_user").then(setMe).catch(() => setMe(null)); }, []);
@@ -195,7 +194,7 @@ export default function GrismA() {
   const priv = me?.priv || 0;
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["records", 1], ["openflow", 1], ["terminal", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["events", 1], ["openflow", 1], ["terminal", 1], ["system", 1]];
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
@@ -209,8 +208,8 @@ export default function GrismA() {
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab)
-                    : id === "config" ? tab === "config" || tab === "saved" : tab === id) ? " on" : "")}
+                  <button key={id} className={"ws-btn" + ((id === "system" ? SYS_IDS.includes(tab)
+                    : id === "config" ? tab === "config" || CFG_PAGES.includes(tab) : tab === id) ? " on" : "")}
                     onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
@@ -223,8 +222,7 @@ export default function GrismA() {
               {runErr && <p className="set-hint err">{runErr}</p>}
               {tab === "overview" && <Overview ctx={ctx} />}
               {tab === "ports" && <PortsView ctx={ctx} />}
-              {(tab === "config" || tab === "saved") && <ConfigView ctx={ctx} />}
-              {tab === "history" && <HistoryView ctx={ctx} />}
+              {(tab === "config" || CFG_PAGES.includes(tab)) && <ConfigView ctx={ctx} />}
               {tab === "openflow" && <OpenFlowView ctx={ctx} />}
               {tab === "events" && <EventsView ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
@@ -711,10 +709,10 @@ function CellInput({ value, onCommit, className = "", list, placeholder, disable
 function ConfigView({ ctx }) {
   const { t, call, running, cand, setCand, discard, dirty, stale, priv, undo, doUndo, doRedo, caps } = ctx;
   const [sub0, setSub0] = useState("rules");
-  const sub = ctx.tab === "saved" ? "saved" : sub0;
+  const sub = CFG_PAGES.includes(ctx.tab) ? ctx.tab : sub0;
   const setSub = (id) => {
-    if (id === "saved") { ctx.setTab("saved"); return; }
-    if (ctx.tab === "saved") ctx.setTab("config");
+    if (CFG_PAGES.includes(id)) { ctx.setTab(id); return; }
+    if (CFG_PAGES.includes(ctx.tab)) ctx.setTab("config");
     setSub0(id);
   };
   const [check, setCheck] = useState(null);      // { busy } | result | { error, line }
@@ -752,7 +750,7 @@ function ConfigView({ ctx }) {
     </>
   );
   const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
-    ["saved", null]];
+    ["history", null], ["saved", null]];
   return (
     <div className="ga-page ga-config">
       {lists}
@@ -778,11 +776,11 @@ function ConfigView({ ctx }) {
       {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
       <nav className="mgr-subnav ga-subnav">
         {SUBS.map(([id, n]) => (
-          <button key={id} type="button" className={(sub === id ? "on" : "") + (id === "saved" ? " ga-subnav-apart" : "")} onClick={() => setSub(id)}>
+          <button key={id} type="button" className={(sub === id ? "on" : "") + (id === "history" ? " ga-subnav-apart" : "")} onClick={() => setSub(id)}>
             {t("cfg." + id)}{n ? <span className="ga-count">{n}</span> : null}</button>
         ))}
       </nav>
-      {sub !== "text" && sub !== "compare" && sub !== "saved" && cfg.other.length > 0 && (
+      {sub !== "text" && sub !== "compare" && !CFG_PAGES.includes(sub) && cfg.other.length > 0 && (
         <p className="set-hint">{t("cfg.otherBlocks", { n: cfg.other.length, words: [...new Set(cfg.other.map((b) => b.word || "?"))].join(", ") })}
           {" "}<button className="mgr-link" onClick={() => setSub("text")}>{t("cfg.toText")}</button></p>
       )}
@@ -792,6 +790,7 @@ function ConfigView({ ctx }) {
       {sub === "text" && <TextTab t={t} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
         errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
       {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
+      {sub === "history" && <HistoryView ctx={ctx} />}
       {sub === "saved" && <SavedView ctx={ctx} embedded />}
       {commitOpen && <CommitDialog ctx={ctx} text={text} onClose={() => setCommitOpen(false)}
         onDone={(r) => { setCommitOpen(false); setResult(r); }} />}
@@ -1359,9 +1358,8 @@ function HistoryView({ ctx }) {
   const h = list.find((x) => x.rev === sel);
   const prev = list.find((x) => x.rev < sel);
   return (
-    <div className="ga-page">
-      <RecNav ctx={ctx}>{t("hist.kept")}</RecNav>
-      <PendingBanner ctx={ctx} />
+    <div>
+      <p className="set-hint">{t("hist.kept")}</p>
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-split">
         <div className="mgr-pane">
@@ -1785,18 +1783,6 @@ function OpenFlowView({ ctx }) {
 }
 
 /* ================================================================== alerts and events */
-// the "records" tab's two pages
-function RecNav({ ctx, children }) {
-  const { t, tab, setTab } = ctx;
-  return (
-    <nav className="mgr-subnav ga-subnav">
-      {REC_PAGES.map((id) => (
-        <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("tab." + id)}</button>
-      ))}
-      {children ? <span className="ga-subnav-side">{children}</span> : null}
-    </nav>
-  );
-}
 
 function EventsView({ ctx }) {
   const { t, call } = ctx;
@@ -1816,7 +1802,6 @@ function EventsView({ ctx }) {
   const shown = (events || []).filter((e) => (!kind || e.kind === kind) && (!q || String(e.text).toLowerCase().includes(q.toLowerCase())));
   return (
     <div className="ga-page">
-      <RecNav ctx={ctx} />
       <h2 className="mgr-h2">{t("ev.alerts")}</h2>
       {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim ga-mt">{t("ev.noAlerts")}</p> : (
         <table className="acct-table mgr-table ga-mt">
@@ -1978,10 +1963,27 @@ function SystemView({ ctx }) {
               <div className="ga-cores">{(sys.cpu_usage || []).map((c, i) => (
                 <div key={i} className="ga-core" title={`CPU ${i}: ${c}%`}><div style={{ height: Math.min(100, c) + "%" }} /></div>
               ))}</div>
-              <table className="acct-table ga-mt"><tbody>
-                {(sys.disk_usage || []).map((d) => <tr key={d[1]}><td className="mono">{d[1]}</td><td className="mono mgr-dim">{d[0]}</td><td className="num mono">{d[4] ?? ""}</td></tr>)}
-              </tbody></table>
             </>
+          ) : <p className="mgr-dim">{t("app.loading")}</p>}
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("sys.disks")}</div>
+          {sys ? (
+            <div className="ga-disks">
+              {(sys.disk_usage || []).map((d) => {
+                const [dev, mnt, size, used, avail] = d;
+                const pct = size ? Math.round((used / size) * 100) : 0;
+                const tone = pct >= 90 ? "bad" : pct >= 80 ? "warn" : "ok";
+                return (
+                  <div key={mnt} className="ga-disk">
+                    <div className="ga-disk-head"><b className="mono">{mnt}</b> <span className="mgr-dim mono">{dev}</span>
+                      <span className={"ga-disk-pct " + tone}>{pct}%</span></div>
+                    <div className={"ga-bar " + tone}><i style={{ width: Math.min(100, pct) + "%" }} /></div>
+                    <div className="mgr-dim ga-note">{t("sys.diskUse", { used: A.fmtBytes(used * 1024), size: A.fmtBytes(size * 1024), free: A.fmtBytes(avail * 1024) })}</div>
+                  </div>
+                );
+              })}
+            </div>
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
         </div>
         <div className="sys-card">
@@ -2750,6 +2752,7 @@ function FirmwareView({ ctx }) {
         <div className="sys-card-title">{t("fw.current")}</div>
         <dl className="mgr-kv">
           <dt>{t("fw.version")}</dt><dd className="mono">{st.current.version} <span className="mgr-dim">({st.current.revision})</span></dd>
+          {st.current.agent && <><dt>{t("fw.agent")}</dt><dd className="mono">{st.current.agent}</dd></>}
           <dt>{t("fw.arch")}</dt><dd className="mono">{st.arch}</dd>
           <dt>{t("fw.previous")}</dt><dd className="mono">{st.previous ? `${st.previous.version} (${st.previous.revision})` : t("fw.noPrevious")}
             {st.previous && <button className="copy-btn ga-ml" disabled={!!busy || !!wait} onClick={() => setAsk("rollback")}>{t("fw.rollback", { v: st.previous.version })}</button>}</dd>
