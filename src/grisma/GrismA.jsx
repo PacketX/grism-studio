@@ -18,12 +18,13 @@ const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify
 // each keeps its own address (#history, #events), and #records opens the one last used
 const REC_PAGES = ["history", "saved", "events"];
 const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTab) ? readPrefs().recTab : "history") : id);
-// the System tab's pages: the status for everyone, the rest an administrator's (the user, 2026-12-11: accounts
-// and TACACS+ too); the tab opens the page last used there
-const SYS_PAGES = [["system", 1], ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15]];
-const SYS_IDS = SYS_PAGES.map(([id]) => id);
-// the switch's settings, the Go console's Configuration pages (the user, 2026-12-11)
+// the System tab's pages: the status and the switch's settings (the Go console's Configuration pages, read by
+// everyone, changed at config) for everyone, then accounts, sign-in, tokens and backup for an administrator
+// (the user, 2026-12-11: accounts and TACACS+ too; the switch's settings in System, not a tab of their own);
+// the tab opens the page last used there
 const SET_PAGES = ["network", "portcfg", "breakout", "snmp", "icmp"];
+const SYS_PAGES = [["system", 1], ...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15]];
+const SYS_IDS = SYS_PAGES.map(([id]) => id);
 const sysPageFor = (priv) => {
   const last = readPrefs().sysTab;
   const p = SYS_PAGES.find(([id]) => id === last);
@@ -95,7 +96,6 @@ export default function GrismA() {
     if (tab === "terminal") setTermOpen(true);
     if (REC_PAGES.includes(tab)) writePrefs({ recTab: tab });
     if (SYS_IDS.includes(tab)) writePrefs({ sysTab: tab });
-    if (SET_PAGES.includes(tab)) writePrefs({ setTab: tab });
   }, [tab]);
   useEffect(() => { api("/grism/task/get_current_user").then(setMe).catch(() => setMe(null)); }, []);
   // a link to a page (#history) works while the page is open, not only when it loads
@@ -175,7 +175,7 @@ export default function GrismA() {
   const priv = me?.priv || 0;
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["records", 1], ["openflow", 1], ["terminal", 1], ["settings", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["records", 1], ["openflow", 1], ["terminal", 1], ["system", 1]];
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
@@ -189,9 +189,8 @@ export default function GrismA() {
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab)
-                    : id === "settings" ? SET_PAGES.includes(tab) : tab === id) ? " on" : "")}
-                    onClick={() => setTab(id === "system" ? sysPageFor(priv) : id === "settings" ? (SET_PAGES.includes(readPrefs().setTab) ? readPrefs().setTab : "network") : pageOf(id))}>
+                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : id === "system" ? SYS_IDS.includes(tab) : tab === id) ? " on" : "")}
+                    onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
@@ -209,11 +208,10 @@ export default function GrismA() {
               {tab === "saved" && <SavedView ctx={ctx} />}
               {tab === "events" && <EventsView ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
+              {tab === "system" && <SystemView ctx={ctx} />}
               {SET_PAGES.includes(tab) && (
                 <div className="ga-page">
-                  <nav className="mgr-subnav ga-subnav">
-                    {SET_PAGES.map((id) => <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("setp." + id)}</button>)}
-                  </nav>
+                  <SysNav ctx={ctx} />
                   {tab === "network" && <NetworkView ctx={ctx} />}
                   {tab === "portcfg" && <PortCfgView ctx={ctx} />}
                   {tab === "breakout" && <BreakoutView ctx={ctx} />}
@@ -221,8 +219,7 @@ export default function GrismA() {
                   {tab === "icmp" && <IcmpView ctx={ctx} />}
                 </div>
               )}
-              {tab === "system" && <SystemView ctx={ctx} />}
-              {SYS_IDS.includes(tab) && tab !== "system" && (priv >= A.PRIV.admin ? (
+              {SYS_IDS.includes(tab) && tab !== "system" && !SET_PAGES.includes(tab) && (priv >= A.PRIV.admin ? (
                 <div className="ga-page">
                   <SysNav ctx={ctx} />
                   {tab === "accounts" && <AccountsView ctx={ctx} />}
@@ -1896,7 +1893,7 @@ function SysNav({ ctx }) {
   if (pages.length < 2) return null;
   return (
     <nav className="mgr-subnav ga-subnav">
-      {pages.map(([id]) => <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("sysp." + id)}</button>)}
+      {pages.map(([id]) => <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t((SET_PAGES.includes(id) ? "setp." : "sysp.") + id)}</button>)}
     </nav>
   );
 }
