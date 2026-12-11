@@ -1635,8 +1635,8 @@ function CodeEditor({ v, setV, onBlur, canEdit, errLine, taRef }) {
   );
 }
 
-/* 文字: the configuration as the CLI writes it, or as its run.xml (the user: 文字裡面也提供xml) -- one configuration either
-   way; the choice is remembered. */
+/* 文字: the configuration as the CLI writes it, or as its run.xml to read (the user: 文字裡面也提供xml, then 或是提供檢視即可)
+   -- one configuration either way; the choice is remembered. */
 function TextTab({ t, call, text, setText, canEdit, errLine, errMsg, jump }) {
   const [mode, setMode0] = useState(() => (readPrefs().textView === "xml" ? "xml" : "cli"));
   const setMode = (m) => { setMode0(m); writePrefs({ textView: m }); };
@@ -1650,7 +1650,7 @@ function TextTab({ t, call, text, setText, canEdit, errLine, errMsg, jump }) {
         </span>
         <span className="set-hint">{mode === "xml" ? t("text.xmlLead") : t("text.lead")}</span>
       </div>
-      {mode === "xml" ? <XmlText t={t} call={call} text={text} setText={setText} canEdit={canEdit} />
+      {mode === "xml" ? <XmlText t={t} call={call} text={text} />
         : <CliText t={t} text={text} setText={setText} canEdit={canEdit} errLine={errLine} errMsg={errMsg} jump={jump} />}
     </div>
   );
@@ -1682,44 +1682,26 @@ function CliText({ text, setText, canEdit, errLine, errMsg, jump }) {
   );
 }
 
-/* The run.xml of the configuration being edited, made by the agent's own parser (/grisma/config/convert). An edit goes
-   back through the same parser a moment after the last key: the text the agent makes of it becomes the candidate;
-   XML it cannot read is said, with its line, and changes nothing. */
-function XmlText({ t, call, text, setText, canEdit }) {
-  const [v, setV] = useState(null);          // what is in the box
-  const [base, setBase] = useState(null);    // the XML the agent made of the candidate, or of the last edit taken
-  const [err, setErr] = useState(null);      // { msg, line }
-  const mine = useRef(null);                 // the text our own last edit became: no need to convert it back again
+/* The run.xml of the configuration being edited, made by the agent's own parser (/grisma/config/convert), to read only
+   (the user: 或是提供檢視即可): the text and the tables stay the one place it is edited. */
+function XmlText({ t, call, text }) {
+  const [v, setV] = useState(null);
+  const [err, setErr] = useState("");
   const ta = useRef(null);
   useEffect(() => {
-    if (text === mine.current) return undefined;
     let live = true;
-    call("/grisma/config/convert", { method: "POST", body: { cli: text } })
-      .then((r) => { if (live) { setBase(r.xml); setV(r.xml); setErr(null); } })
-      .catch((e) => { if (live) setErr({ msg: t("text.xmlNoText", { e: e.message }) }); });
-    return () => { live = false; };
+    const h = setTimeout(() => {
+      call("/grisma/config/convert", { method: "POST", body: { cli: text } })
+        .then((r) => { if (live) { setV(r.xml); setErr(""); } })
+        .catch((e) => { if (live) setErr(t("text.xmlNoText", { e: e.body?.error || e.message })); });
+    }, 250);
+    return () => { live = false; clearTimeout(h); };
   }, [text, call, t]);
-  useEffect(() => {
-    if (v === null || v === base || !canEdit) return undefined;
-    const h = setTimeout(async () => {
-      try {
-        const r = await call("/grisma/config/convert", { method: "POST", body: { xml: v } });
-        mine.current = r.cli;
-        setBase(v);
-        setErr(null);
-        if (r.cli !== text) setText(r.cli);
-      } catch (e) {
-        setErr({ msg: e.body?.error || e.message, line: e.body?.line || 0 });
-      }
-    }, 700);
-    return () => clearTimeout(h);
-  }, [v, base, canEdit, call, setText, text]);
-  if (v === null) return err ? <p className="set-hint err">{err.msg}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
   return (
     <>
-      {err && <p className="set-hint err">{err.line ? t("text.xmlErrLine", { n: err.line, e: err.msg }) : err.msg}</p>}
-      {!err && v !== base && <p className="set-hint">{t("text.xmlPending")}</p>}
-      <CodeEditor v={v} setV={setV} canEdit={canEdit} errLine={err?.line || 0} taRef={ta} />
+      {err && <p className="set-hint err">{err}</p>}
+      {v === null ? (!err && <p className="mgr-dim">{t("app.loading")}</p>)
+        : <CodeEditor v={v} setV={() => {}} canEdit={false} errLine={0} taRef={ta} />}
     </>
   );
 }
