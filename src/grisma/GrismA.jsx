@@ -1567,7 +1567,7 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
             <tr key={i}>
               <td className="ga-rel">{canEdit && x.tag !== "port" ? (
                 // one 埠 item an output, always (both compilers refuse a second <port>): another item cannot become one
-                <select className="ga-select mono" value={x.tag} onChange={(e) => setItem(i, { tag: e.target.value })}>
+                <select className="ga-select mono" value={x.tag} onChange={(e) => setItem(i, A.outputKindChange(x, e.target.value))}>
                   {[...new Set(PORT_TAGS.filter((g) => g !== "port").concat([x.tag]))].map((g) =>
                     <option key={g} value={g}>{t("outputs.tag." + g) === "outputs.tag." + g ? g : t("outputs.tag." + g)}</option>)}
                 </select>) : <span className={canEdit ? "ga-fixedkind" : "mono"}>{canEdit ? t("outputs.tag.port") : x.tag}</span>}</td>

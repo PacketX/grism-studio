@@ -80,12 +80,23 @@ export function mergeOutputPorts(o) {
   }) };
 }
 
+/* An output item changed to another kind: the value that kind takes -- its keyword (pop, stripping: vlan), or nothing
+   for a VLAN to be typed (the user: 輸出加上vlan 文字框預設出現vlan); a priority only where the kind has one. */
+export function outputKindChange(x, tag) {
+  const k = OUTPUT_KINDS[tag] || {};
+  const old = OUTPUT_KINDS[x.tag] || {};
+  const val = k.kw ? (k.kw.includes(x.val) ? x.val : k.kw[0]) : k.k === old.k ? x.val : "";
+  return { tag, val, attrs: k.prio ? x.attrs : x.attrs.filter(([a]) => a !== "priority") };
+}
+
 export function outputProblems(o) {
   const tags = o.items.filter((x) => x.comment === undefined).map((x) => x.tag);
   const out = [];
   if (!tags.includes("port")) out.push(["outputs.noPort", {}]);
   if (tags.filter((x) => x === "port").length > 1) out.push(["outputs.portTwice", {}]);   // both compilers refuse it
   if (tags.includes("Q") && tags.includes("QinQ")) out.push(["outputs.qAndQinQ", {}]);
+  if (o.items.some((x) => x.comment === undefined && (x.tag === "Q" || x.tag === "QinQ") && !(/^\d+$/.test(x.val) && Number(x.val) <= 4095)))
+    out.push(["outputs.vlanNeeded", {}]);
   return out;
 }
 

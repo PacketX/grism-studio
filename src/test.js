@@ -6978,6 +6978,12 @@ group("GRISM-A rule lines");
       GA.outputProblems(two).map((x) => x[0]).join() === "outputs.portTwice"
       && JSON.stringify(GA.mergeOutputPorts(two).items.map((x) => x.tag + ":" + x.val)) === JSON.stringify(["port:P10, P11", "pop:vlan"])
       && GA.outputProblems(GA.mergeOutputPorts(two)).length === 0);
+    const pop = { tag: "pop", val: "vlan", attrs: [] };
+    const toQ = GA.outputKindChange(pop, "Q"), back = GA.outputKindChange({ tag: "QinQ", val: "300", attrs: [["priority", "3"]] }, "stripping");
+    check("outputKindChange: pop -> Q empties the box (no vlan left in it), Q -> QinQ keeps the number, -> stripping takes vlan and drops the priority",
+      toQ.val === "" && GA.outputKindChange({ tag: "Q", val: "200", attrs: [["priority", "2"]] }, "QinQ").val === "200"
+      && back.val === "vlan" && back.attrs.length === 0
+      && GA.outputProblems({ items: [{ tag: "port", val: "P1", attrs: [] }, toQ] }).map((x) => x[0]).join() === "outputs.vlanNeeded");
     check("expandPorts: ranges, _all and drop as the compiler reads them",
       GA.expandPorts("P1-3, P7 drop P49_all").join() === "P1,P2,P3,P7,P49_1,P49_2,P49_3,P49_4" && GA.expandPorts("P5, P5").join() === "P5");
     const eg = "filter F1\n  ip.src == 10.0.0.1\nrules P1, P5\n  match F1 to P20\n  to P21\nrules P2\n  to P4\nrules P11\n  to P22\nrules P9\n  to P8\n";
