@@ -2308,7 +2308,9 @@ function LogsView({ ctx }) {
   };
   const rows = useMemo(() => (buf ? A.parseLogText(kind, buf.text).reverse() : []), [buf, kind]);
   const qq = q.trim().toLowerCase();
-  const shown = rows.filter((r) => (!level || (level === "warning" ? r.level === "warning" || r.level === "error" : r.level === level))
+  // the level filter is the agent log's (the access log has no levels, nor the menu)
+  const lv = kind === "agent" ? level : "";
+  const shown = rows.filter((r) => (!lv || (lv === "warning" ? r.level === "warning" || r.level === "error" : r.level === lv))
     && (!qq || (r.ts + " " + r.ip + " " + r.who + " " + r.text).toLowerCase().includes(qq)));
   const setV = (v) => { setView(v); writePrefs({ logView: v }); };
   const label = (f) => (f.kind === "agent" ? t("lg.agent") : t("lg.www")) + (f.live ? "" : " · " + f.name.split(".log")[1].replace(".", "#"));
