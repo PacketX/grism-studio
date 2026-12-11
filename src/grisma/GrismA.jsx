@@ -13,6 +13,10 @@ import * as A from "./grisma-core.js";
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
 const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* private mode */ } };
+// the version history and the alerts & events are the two pages of one tab, "records" (the user, 2026-12-11);
+// each keeps its own address (#history, #events), and #records opens the one last used
+const REC_PAGES = ["history", "events"];
+const pageOf = (id) => (id === "records" ? (REC_PAGES.includes(readPrefs().recTab) ? readPrefs().recTab : "history") : id);
 const PORT_TAGS = ["port", "pop", "stripping", "Q", "QinQ"];
 
 class ApiError extends Error {
@@ -58,7 +62,7 @@ export default function GrismA() {
   const t = useMemo(() => makeAT(lang), [lang]);
   const [me, setMe] = useState(undefined);          // undefined: asking; null: signed out
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState(() => (location.hash || "").replace(/^#/, "") || "overview");
+  const [tab, setTab] = useState(() => pageOf((location.hash || "").replace(/^#/, "")) || "overview");
   const [caps, setCaps] = useState(null);
   const [running, setRunning] = useState(null);     // GET /grisma/config
   const [runErr, setRunErr] = useState("");
@@ -72,11 +76,15 @@ export default function GrismA() {
   useEffect(() => { document.documentElement.lang = lang === "zh-TW" ? "zh-Hant" : "en"; writePrefs({ lang }); }, [lang]);
   useEffect(() => { writePrefs({ theme }); }, [theme]);
   useEffect(() => { document.title = t("app.title") + (caps?.device?.model ? " · " + caps.device.model : ""); }, [t, caps]);
-  useEffect(() => { if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab); if (tab === "terminal") setTermOpen(true); }, [tab]);
+  useEffect(() => {
+    if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab);
+    if (tab === "terminal") setTermOpen(true);
+    if (REC_PAGES.includes(tab)) writePrefs({ recTab: tab });
+  }, [tab]);
   useEffect(() => { api("/grism/task/get_current_user").then(setMe).catch(() => setMe(null)); }, []);
   // a link to a page (#history) works while the page is open, not only when it loads
   useEffect(() => {
-    const h = () => { const id = location.hash.replace(/^#/, ""); if (id) setTab(id); };
+    const h = () => { const id = location.hash.replace(/^#/, ""); if (id) setTab(pageOf(id)); };
     window.addEventListener("hashchange", h);
     return () => window.removeEventListener("hashchange", h);
   }, []);
@@ -151,9 +159,9 @@ export default function GrismA() {
   const priv = me?.priv || 0;
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["history", 1], ["openflow", 1], ["events", 1], ["terminal", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["records", 1], ["openflow", 1], ["terminal", 1], ["system", 1]];
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
-                undo: undo.current, doUndo, doRedo, setTab, lang };
+                undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
   return (
     <div className={"gs-root mgr ga" + (theme === "light" ? " light" : "")}>
@@ -165,7 +173,8 @@ export default function GrismA() {
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + (tab === id ? " on" : "")} onClick={() => setTab(id)}>
+                  <button key={id} className={"ws-btn" + ((id === "records" ? REC_PAGES.includes(tab) : tab === id) ? " on" : "")}
+                    onClick={() => setTab(pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
@@ -1196,9 +1205,8 @@ function HistoryView({ ctx }) {
   const prev = list.find((x) => x.rev < sel);
   return (
     <div className="ga-page">
+      <RecNav ctx={ctx}>{t("hist.kept")}</RecNav>
       <PendingBanner ctx={ctx} />
-      <div className="mgr-toolbar"><h2 className="mgr-h2">{t("tab.history")}</h2><span className="mgr-spacer" />
-        <span className="mgr-dim">{t("hist.kept")}</span></div>
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-split">
         <div className="mgr-pane">
@@ -1329,6 +1337,19 @@ function OpenFlowView({ ctx }) {
 }
 
 /* ================================================================== alerts and events */
+// the "records" tab's two pages
+function RecNav({ ctx, children }) {
+  const { t, tab, setTab } = ctx;
+  return (
+    <nav className="mgr-subnav ga-subnav">
+      {REC_PAGES.map((id) => (
+        <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t("tab." + id)}</button>
+      ))}
+      {children ? <span className="ga-subnav-side">{children}</span> : null}
+    </nav>
+  );
+}
+
 function EventsView({ ctx }) {
   const { t, call } = ctx;
   const [alerts, setAlerts] = useState(null);
@@ -1347,6 +1368,7 @@ function EventsView({ ctx }) {
   const shown = (events || []).filter((e) => (!kind || e.kind === kind) && (!q || String(e.text).toLowerCase().includes(q.toLowerCase())));
   return (
     <div className="ga-page">
+      <RecNav ctx={ctx} />
       <h2 className="mgr-h2">{t("ev.alerts")}</h2>
       {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim ga-mt">{t("ev.noAlerts")}</p> : (
         <table className="acct-table mgr-table ga-mt">

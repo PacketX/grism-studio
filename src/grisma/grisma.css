@@ -74,6 +74,7 @@ table.acct-table td.num, table.acct-table th.num{text-align:right;}
 .ga-drop{color:var(--notmatch); font-weight:600; font-size:13px;}
 .ga-count{margin-left:6px; font-size:11px; opacity:.75;}
 .ga-subnav{margin-top:4px;}
+.ga-subnav-side{margin-left:auto; align-self:center; color:var(--txt-dim); font-size:12.5px;}
 .ga-result{display:flex; gap:6px; align-items:baseline; flex-wrap:wrap; border:1px solid var(--line-2); border-radius:8px; padding:8px 12px;
   margin:0 0 10px; font-size:13px;}
 .ga-result.ok{border-color:var(--match);} .ga-result.ok b{color:var(--match);}
