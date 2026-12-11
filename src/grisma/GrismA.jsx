@@ -207,7 +207,8 @@ export default function GrismA() {
   const priv = me?.priv || 0;
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["events", 1], ["openflow", 1], ["terminal", 1], ["system", 1]];
+  // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["openflow", 1], ["terminal", 1], ["events", 1], ["system", 1]];
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
