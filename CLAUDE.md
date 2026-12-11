@@ -111,6 +111,29 @@ The manager answers `/direct_login`, `/logout` and `get_current_user` itself
 calls; everything else goes to the device with a credential of the signed-in
 account's level, so the device's own 401s still apply.
 
+## GRISM-A's web UI is the third build
+
+`grisma.html` + `src/grisma/` (`GrismA.jsx`, `grisma-core.js` -- the pure logic,
+tested in `test.js` --, `grisma-i18n.js`, `grisma.css`) are the page a GRISM-A
+switch's agent serves on its own port (`/data/GRISM-A-series/agent`, phase 3,
+agent 0.3.0). `npm run build:grisma` (`vite.grisma.config.js`, base `./`) writes
+`dist-grisma/` with `grisma.html` renamed `index.html`; the agent's
+`pkg/ui.sh` builds it and packs it into the agent's `ui.tgz` (with this repo's
+revision as `UI-REVISION`). It imports the Studio's CSS and the manager's, so
+it looks like both, and shares the Studio's prefs (language, theme); nothing
+of it is imported by the other two builds. It talks to the agent's `/grisma/`
+API (the configuration as CLI text, check / commit / confirm / rollback,
+history, convert, the web terminal) with the header `X-Grisma-Via: web`, which
+the agent records as the commit's way in. The configuration's tables are
+`grisma-core.js` reading and rewriting the CLI text block by block -- the text
+the agent parses is the truth, and a block the tables cannot show stays text --
+checked against the agent's own parser over the GRISM-A-series samples. What
+x2s refuses that the text alone allows is refused in the rule editor too
+(`ruleProblems()`: a load-balanced group takes ports only, at most 8).
+`/data/release-tools/grismaui.mjs URL [USER PASS] [--write]` is the headless
+check (a profile with Chrome's password manager off: its save-password offer
+after the sign-in form takes the focus, and no mouse event reaches the page).
+
 ## How the pieces fit
 
 **Document model.** `doc = { filters, inputs, outputs, actions, chains }`.

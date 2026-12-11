@@ -1,0 +1,1605 @@
+/* ============================================================
+   GRISM-A web UI -- the third build of this repo (`npm run build:grisma` ->
+   dist-grisma/), served by the GRISM-A agent at its own root (port 8443).
+   The switch's configuration is the agent's text (rules, filters, outputs),
+   edited here as tables or as text and committed flow by flow; the agent
+   checks, plans and applies it (/grisma/config*). Nothing here computes what
+   the switch does: the agent is the authority, this page draws and asks.
+   ============================================================ */
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { makeAT } from "./grisma-i18n.js";
+import * as A from "./grisma-core.js";
+
+const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
+const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
+const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...p })); } catch { /* private mode */ } };
+const PORT_TAGS = ["port", "pop", "stripping", "Q", "QinQ"];
+
+class ApiError extends Error {
+  constructor(status, body) {
+    super((body && typeof body === "object" ? body.error || body.detail : body) || "HTTP " + status);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/* The agent's API. A configuration call says it comes from this page, so the history names it "web". */
+async function api(path, { method = "GET", body } = {}) {
+  const headers = { "X-Grisma-Via": "web" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { method, headers, credentials: "same-origin", body: body !== undefined ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data = text;
+  try { data = text ? JSON.parse(text) : null; } catch { /* plain text */ }
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data;
+}
+
+async function sha256Hex(s) {
+  if (!globalThis.crypto?.subtle) return "";
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function useInterval(fn, ms, on = true) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    if (!on) return undefined;
+    const h = setInterval(() => ref.current(), ms);
+    return () => clearInterval(h);
+  }, [ms, on]);
+}
+
+/* ================================================================== the page */
+export default function GrismA() {
+  const [lang, setLang] = useState(() => readPrefs().lang ?? "zh-TW");
+  const [theme, setTheme] = useState(() => readPrefs().theme ?? "light");
+  const t = useMemo(() => makeAT(lang), [lang]);
+  const [me, setMe] = useState(undefined);          // undefined: asking; null: signed out
+  const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState(() => (location.hash || "").replace(/^#/, "") || "overview");
+  const [caps, setCaps] = useState(null);
+  const [running, setRunning] = useState(null);     // GET /grisma/config
+  const [runErr, setRunErr] = useState("");
+  // the candidate: the text being edited (null: none) and the running revision it was taken from
+  const [cand, setCandState] = useState(null);
+  const [base, setBase] = useState(null);
+  const undo = useRef({ past: [], future: [] });
+  const [, bump] = useState(0);
+  const [termOpen, setTermOpen] = useState(false);
+
+  useEffect(() => { document.documentElement.lang = lang === "zh-TW" ? "zh-Hant" : "en"; writePrefs({ lang }); }, [lang]);
+  useEffect(() => { writePrefs({ theme }); }, [theme]);
+  useEffect(() => { document.title = t("app.title") + (caps?.device?.model ? " · " + caps.device.model : ""); }, [t, caps]);
+  useEffect(() => { if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab); if (tab === "terminal") setTermOpen(true); }, [tab]);
+  useEffect(() => { api("/grism/task/get_current_user").then(setMe).catch(() => setMe(null)); }, []);
+  // a link to a page (#history) works while the page is open, not only when it loads
+  useEffect(() => {
+    const h = () => { const id = location.hash.replace(/^#/, ""); if (id) setTab(id); };
+    window.addEventListener("hashchange", h);
+    return () => window.removeEventListener("hashchange", h);
+  }, []);
+
+  const lost = useCallback((why) => { setMe(null); setNotice(why); }, []);
+  const call = useCallback(async (path, opts) => {
+    try { return await api(path, opts); } catch (e) {
+      // a session that ended answers 401 to everything; a level too low answers 401 too, so ask who we are
+      if (e.status === 401) api("/grism/task/get_current_user").catch(() => lost(t("login.expired")));
+      throw e;
+    }
+  }, [lost, t]);
+
+  const loadRunning = useCallback(async () => {
+    try { setRunning(await call("/grisma/config")); setRunErr(""); }
+    catch (e) { if (e.status !== 401) setRunErr(e.message); }
+  }, [call]);
+  useEffect(() => {
+    if (!me) return;
+    call("/grism/task/get_capabilities").then(setCaps).catch(() => {});
+    loadRunning();
+  }, [me, call, loadRunning]);
+  useInterval(loadRunning, 5000, !!me);
+
+  /* The candidate and its undo record live in refs and are computed outside any state updater: StrictMode runs an
+     updater twice, and one that pushed onto the record would push twice. */
+  const candRef = useRef(null);
+  const baseRef = useRef(null);
+  const runRef = useRef(null);
+  runRef.current = running;
+  const commitCand = (next, nextBase) => {
+    candRef.current = next; baseRef.current = nextBase;
+    setCandState(next); setBase(nextBase);
+    bump((x) => x + 1);
+  };
+  const setCand = useCallback((next, record = true) => {
+    const prev = candRef.current;
+    if (next === (prev ?? runRef.current?.cli ?? "")) return;
+    if (record) {
+      const u = undo.current;
+      u.past.push(prev); u.future = [];
+      if (u.past.length > 200) u.past.shift();
+    }
+    commitCand(next, baseRef.current ?? runRef.current?.sha ?? null);
+  }, []);
+  const discard = useCallback(() => { undo.current = { past: [], future: [] }; commitCand(null, null); }, []);
+  const doUndo = useCallback(() => {
+    const u = undo.current;
+    if (!u.past.length) return;
+    u.future.push(candRef.current);
+    const p = u.past.pop();
+    commitCand(p, p === null ? null : baseRef.current);
+  }, []);
+  const doRedo = useCallback(() => {
+    const u = undo.current;
+    if (!u.future.length) return;
+    u.past.push(candRef.current);
+    commitCand(u.future.pop(), baseRef.current ?? runRef.current?.sha ?? null);
+  }, []);
+  const loadIntoEditor = useCallback((text) => {
+    setCand(text);
+    baseRef.current = runRef.current?.sha ?? null;
+    setBase(baseRef.current);
+    setTab("config");
+  }, [setCand]);
+
+  const logout = useCallback(async () => {
+    try { await api("/logout", { method: "POST" }); } catch { /* signed out either way */ }
+    setMe(null); setNotice(t("login.signedOut")); discard();
+  }, [t, discard]);
+
+  const priv = me?.priv || 0;
+  const dirty = cand !== null && running && !A.sameText(cand, running.cli);
+  const stale = cand !== null && running && base && base !== running.sha;
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["history", 1], ["openflow", 1], ["events", 1], ["terminal", 1], ["system", 1]];
+  const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
+                undo: undo.current, doUndo, doRedo, setTab, lang };
+
+  return (
+    <div className={"gs-root mgr ga" + (theme === "light" ? " light" : "")}>
+      {me === undefined ? <div className="mgr-center mgr-dim">{t("app.loading")}</div>
+        : me === null ? <LoginView t={t} notice={notice} onDone={(u) => { setNotice(""); setMe(u); }} />
+        : (
+          <>
+            <header className="topbar mgr-top">
+              <Brand caps={caps} onClick={() => setTab("overview")} />
+              <nav className="mgr-nav">
+                {TABS.filter(([, p]) => priv >= p).map(([id]) => (
+                  <button key={id} className={"ws-btn" + (tab === id ? " on" : "")} onClick={() => setTab(id)}>
+                    {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
+                ))}
+              </nav>
+              <span className="mgr-spacer" />
+              {running?.pending && <PendingPill ctx={ctx} p={running.pending} />}
+              <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} />
+            </header>
+            <main className="mgr-main">
+              {runErr && <p className="set-hint err">{runErr}</p>}
+              {tab === "overview" && <Overview ctx={ctx} />}
+              {tab === "ports" && <PortsView ctx={ctx} />}
+              {tab === "config" && <ConfigView ctx={ctx} />}
+              {tab === "history" && <HistoryView ctx={ctx} />}
+              {tab === "openflow" && <OpenFlowView ctx={ctx} />}
+              {tab === "events" && <EventsView ctx={ctx} />}
+              {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
+              {tab === "system" && <SystemView ctx={ctx} />}
+            </main>
+          </>
+        )}
+    </div>
+  );
+}
+
+function Brand({ caps, onClick }) {
+  return (
+    <button className="brand mgr-brand" onClick={onClick} type="button">
+      <span className="logo">◇</span><span className="brand-name">GRISM-A</span>
+      {caps?.device?.model && <span className="brand-sub">{caps.device.model.replace(/^GRISM-A/, "")}</span>}
+    </button>
+  );
+}
+
+function Modal({ title, children, onClose, warn, wide }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") onClose?.(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="modal-scrim mgr-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <div className={"modal mgr-modal" + (warn ? " modal-warn" : "") + (wide ? " ga-modal-wide" : "")} role="dialog" aria-modal="true">
+        <div className="modal-title">{title}</div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ sign-in */
+function LoginView({ t, notice, onDone }) {
+  const [u, setU] = useState("");
+  const [p, setP] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    try {
+      await api("/direct_login", { method: "POST", body: { Username: u.trim(), Password: p, PasswordHash: await sha256Hex(p) } });
+      onDone(await api("/grism/task/get_current_user"));
+    } catch (ex) { setErr(ex.status === 429 ? t("login.held") : ex.status === 400 || ex.status === 401 ? t("login.bad") : ex.message); }
+    finally { setBusy(false); setP(""); }
+  };
+  return (
+    <div className="mgr-center">
+      <form className="mgr-login" onSubmit={submit}>
+        <Brand />
+        <p className="mgr-dim">{t("login.lead")}</p>
+        {notice && <p className="set-hint warn">{notice}</p>}
+        <label className="ml"><span>{t("login.user")}</span>
+          <input autoFocus autoComplete="username" value={u} onChange={(e) => setU(e.target.value)} /></label>
+        <label className="ml"><span>{t("login.password")}</span>
+          <input type="password" autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} /></label>
+        {err && <p className="set-hint err">{err}</p>}
+        <button className="sys-refresh mgr-wide" disabled={busy || !u.trim() || !p}>{busy ? t("login.busy") : t("login.go")}</button>
+      </form>
+    </div>
+  );
+}
+
+function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const goUrl = `https://${location.hostname.includes(":") ? "[" + location.hostname + "]" : location.hostname}/`;
+  return (
+    <div className="mgr-user">
+      <button className={"acct-btn" + (open ? " on" : "")} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <span className="acct-avatar" aria-hidden="true">{String(me.username || "?").slice(0, 1).toUpperCase()}</span>
+        <span className="acct-name">{me.username}</span>
+        <span className="acct-caret" aria-hidden="true">{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <>
+          <div className="acct-scrim" onClick={() => setOpen(false)} />
+          <div className="mgr-menu">
+            <div className="mgr-menu-who"><span className="mgr-dim">{t("menu.signedIn")}</span> <b>{me.username}</b>
+              <span className="mgr-role">{t("role." + A.roleOf(me.priv))}</span></div>
+            <a className="mgr-menu-item ga-menu-link" href={goUrl} target="_blank" rel="noopener noreferrer">{t("menu.goConsole")}</a>
+            <div className="mgr-menu-row"><span>{t("menu.language")}</span>
+              <span className="acct-seg">
+                <button className={lang === "zh-TW" ? "on" : ""} onClick={() => setLang("zh-TW")}>中文</button>
+                <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>English</button>
+              </span></div>
+            <div className="mgr-menu-row"><span>{t("menu.theme")}</span>
+              <span className="acct-seg">
+                <button className={theme === "light" ? "on" : ""} onClick={() => setTheme("light")}>{t("menu.light")}</button>
+                <button className={theme === "dark" ? "on" : ""} onClick={() => setTheme("dark")}>{t("menu.dark")}</button>
+              </span></div>
+            <button className="mgr-menu-item" onClick={() => { setOpen(false); onLogout(); }}>{t("menu.logout")}</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ a commit waiting for its confirmation */
+function useCountdown(deadline) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useInterval(() => setNow(Date.now() / 1000), 1000, !!deadline);
+  return deadline ? Math.max(0, Math.round(deadline - now)) : 0;
+}
+
+function PendingPill({ ctx, p }) {
+  const left = useCountdown(p.deadline);
+  return (
+    <button className="ga-pending-pill" onClick={() => ctx.setTab("config")} title={ctx.t("pend.pillTip")}>
+      {ctx.t("pend.pill", { rev: p.rev, s: left })}
+    </button>
+  );
+}
+
+function PendingBanner({ ctx }) {
+  const { t, call, running, loadRunning, priv } = ctx;
+  const p = running?.pending;
+  const left = useCountdown(p?.deadline);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  if (!p) return null;
+  const act = async (what, path) => {
+    setBusy(what); setErr("");
+    try { await call(path, { method: "POST", body: {} }); await loadRunning(); }
+    catch (e) { setErr(e.message); } finally { setBusy(""); }
+  };
+  return (
+    <div className="ga-pending">
+      <div>
+        <b>{t("pend.title", { rev: p.rev })}</b>
+        <span className="mgr-dim"> · {t("pend.by", { who: p.who || "?", via: p.via || "" })}</span>
+        <div className="ga-pending-left">{t("pend.left", { s: left, prev: p.previous })}</div>
+        {err && <p className="set-hint err">{err}</p>}
+      </div>
+      {priv >= A.PRIV.operator && (
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={!!busy} onClick={() => act("rb", "/grisma/config/rollback")}>
+            {busy === "rb" ? t("common.working") : t("pend.rollback")}</button>
+          <button className="sys-refresh" disabled={!!busy} onClick={() => act("ok", "/grisma/config/confirm")}>
+            {busy === "ok" ? t("common.working") : t("pend.confirm")}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ================================================================== overview */
+function Card({ label, value, sub, tone, onClick }) {
+  return (
+    <div className={"mgr-card" + (tone ? " " + tone : "") + (onClick ? " click" : "")} onClick={onClick}>
+      <div className="mgr-card-v">{value}</div>
+      <div className="mgr-card-k">{label}{sub ? <span className="mgr-dim"> · {sub}</span> : null}</div>
+    </div>
+  );
+}
+
+function Overview({ ctx }) {
+  const { t, call, caps, running, setTab } = ctx;
+  const [stats, setStats] = useState(null);
+  const [sys, setSys] = useState(null);
+  const [alerts, setAlerts] = useState(null);
+  const [events, setEvents] = useState([]);
+  const load = useCallback(async () => {
+    const [s, y, a, e] = await Promise.allSettled([call("/grism/task/get_lite_statistics_json"), call("/grism/task/get_system_status"),
+      call("/grism/task/get_alerts"), call("/grism/task/get_events?limit=8")]);
+    if (s.status === "fulfilled") setStats(s.value);
+    if (y.status === "fulfilled") setSys(y.value);
+    if (a.status === "fulfilled") setAlerts(a.value);
+    if (e.status === "fulfilled") setEvents((e.value.events || []).slice().reverse());
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  useInterval(load, 5000);
+  const ports = (stats?.statistics || []).filter((p) => p.enable !== false);
+  const up = ports.filter((p) => p.linkStatus).length;
+  const inM = ports.reduce((s, p) => s + (p.inMbps || 0), 0), outM = ports.reduce((s, p) => s + (p.outMbps || 0), 0);
+  const cpu = sys?.cpu_usage?.length ? Math.round(sys.cpu_usage.reduce((a, b) => a + b, 0) / sys.cpu_usage.length) : null;
+  const mem = A.memPct(sys?.mem_usage);
+  const temps = Object.values(sys?.Temperature || {}).map((v) => parseFloat(v)).filter((v) => !Number.isNaN(v));
+  const act = A.sortAlerts(alerts?.active);
+  const sum = running ? A.readConfig(running.cli) : null;
+  const dev = caps?.device || {};
+  return (
+    <div className="ga-page">
+      <PendingBanner ctx={ctx} />
+      <div className="mgr-cards">
+        <Card label={t("ov.links")} value={stats ? `${up} / ${ports.length}` : "–"} tone={up ? "ok" : ""} onClick={() => setTab("ports")} />
+        <Card label={t("ov.traffic")} value={stats ? `${A.fmtRate(inM)} · ${A.fmtRate(outM)}` : "–"} onClick={() => setTab("ports")} />
+        <Card label={t("ov.alerts")} value={alerts ? act.length : "–"} tone={act.length ? "bad" : "ok"} onClick={() => setTab("events")} />
+        <Card label={t("ov.revision")} value={running ? "#" + running.rev : "–"} sub={running?.by || running?.via || ""} onClick={() => setTab("history")} />
+        <Card label={t("ov.cpu")} value={cpu == null ? "–" : cpu + "%"} tone={cpu >= 90 ? "bad" : ""} />
+        <Card label={t("ov.mem")} value={mem == null ? "–" : mem + "%"} tone={mem >= 90 ? "bad" : ""} />
+        <Card label={t("ov.temp")} value={temps.length ? Math.max(...temps).toFixed(0) + " °C" : "–"} />
+      </div>
+      <div className="sys-grid">
+        <div className="sys-card">
+          <div className="sys-card-title">{t("ov.device")}</div>
+          <dl className="mgr-kv">
+            <dt>{t("sys.model")}</dt><dd>{dev.model || "–"} <span className="mgr-dim">{dev.hardware}</span></dd>
+            <dt>{t("sys.firmware")}</dt><dd className="mono">{dev.firmware || "–"}</dd>
+            <dt>{t("sys.agent")}</dt><dd className="mono">{dev.agent || "–"} <span className="mgr-dim">({(dev.revision || "").slice(0, 8)})</span></dd>
+            <dt>PicOS</dt><dd className="mono">{dev.picos || "–"}</dd>
+            <dt>{t("sys.uptime")}</dt><dd className="mono">{sys?.uptime || "–"}</dd>
+            <dt>{t("sys.serial")}</dt><dd className="mono">{dev.serial || "–"}</dd>
+          </dl>
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("ov.config")}
+            <button className="copy-btn ga-ml-auto" onClick={() => setTab("config")}>{t("ov.openConfig")}</button></div>
+          {running ? (
+            <dl className="mgr-kv">
+              <dt>{t("ov.revision")}</dt><dd className="mono">#{running.rev} · {A.fmtTime(running.ts)}</dd>
+              <dt>{t("hist.who")}</dt><dd>{running.by || "–"} <span className="mgr-dim">{viaText(t, running.via)}</span></dd>
+              <dt>{t("cfg.rules")}</dt><dd>{t("ov.rulesSum", { blocks: sum.rules.length, rules: sum.rules.reduce((s, b) => s + b.rules.rules.length, 0) })}</dd>
+              <dt>{t("cfg.filters")}</dt><dd>{sum.filters.length}</dd>
+              <dt>{t("cfg.outputs")}</dt><dd>{sum.outputs.length}</dd>
+              {sum.macros.length > 0 && <><dt>{t("ov.macros")}</dt><dd className="mono">{sum.macros.map((b) => b.macro).join(", ")}</dd></>}
+              {sum.matchMode && <><dt>{t("ov.matchMode")}</dt><dd className="mono">{sum.matchMode}</dd></>}
+            </dl>
+          ) : <p className="mgr-dim">{t("app.loading")}</p>}
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("ov.activeAlerts")}</div>
+          {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim">{t("ev.noAlerts")}</p> : (
+            <ul className="ga-alerts">{act.map((a) => <li key={a.key} className={"sev-" + a.severity}><SevTag t={t} s={a.severity} /> {a.text}</li>)}</ul>
+          )}
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("ov.recent")}
+            <button className="copy-btn ga-ml-auto" onClick={() => setTab("events")}>{t("ov.allEvents")}</button></div>
+          {events.length === 0 ? <p className="mgr-dim">{t("ev.none")}</p> : (
+            <ul className="mgr-evlist">{events.map((e) => <li key={e.id}><span className="mgr-dim mono">{A.fmtTime(e.ts)}</span> {e.text}</li>)}</ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SevTag({ t, s }) {
+  return <span className={"ga-sev " + (s || "")}>{t("sev." + (s || "info"))}</span>;
+}
+
+function viaText(t, via) {
+  if (!via) return "";
+  const k = "via." + via.replace(/\s+/g, "-");
+  const s = t(k);
+  return s === k ? via : s;
+}
+
+/* ================================================================== ports */
+function PortsView({ ctx }) {
+  const { t, call, caps, priv } = ctx;
+  const [stats, setStats] = useState(null);
+  const [err, setErr] = useState("");
+  const [sel, setSel] = useState(null);
+  const [q, setQ] = useState("");
+  const [onlyUp, setOnlyUp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { setStats(await call("/grism/task/get_lite_statistics_json")); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  useInterval(load, 5000);
+  const byName = useMemo(() => Object.fromEntries((stats?.statistics || []).map((p) => [p.name, p])), [stats]);
+  const ports = caps?.ports || stats?.statistics || [];
+  const groups = A.panelGroups(ports);
+  const rows = (stats?.statistics || []).filter((p) => (!onlyUp || p.linkStatus) && (!q || (p.name + " " + p.physical).toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => A.comparePorts(a.name, b.name));
+  const clear = async () => {
+    setBusy(true);
+    try { await call("/grism/task/clear_counters", { method: "POST" }); await load(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const tile = (p) => {
+    const s = byName[p.name] || {};
+    const cls = "ga-port" + (s.linkStatus ? " up" : "") + (s.enable === false || p.enable === false ? " off" : "") + (sel === p.name ? " sel" : "")
+      + ((s.inMbps || s.outMbps) ? " busy" : "");
+    return (
+      <button key={p.name} className={cls} onClick={() => setSel(sel === p.name ? null : p.name)}
+        title={`${p.name} · ${p.physical || ""} · ${s.linkStatus ? t("ports.up") + " " + A.fmtSpeed(s.speed) : t("ports.down")}`}>
+        <span>{p.name.replace(/^P/, "")}</span>
+      </button>
+    );
+  };
+  return (
+    <div className="ga-page">
+      <div className="mgr-toolbar">
+        <h2 className="mgr-h2">{t("tab.ports")}</h2>
+        <span className="mgr-spacer" />
+        {stats && <span className="mgr-dim">{t("ports.sample", { s: stats.sample_seconds || 5 })}</span>}
+        {priv >= A.PRIV.operator && <button className="copy-btn" disabled={busy} onClick={clear}>{t("ports.clear")}</button>}
+      </div>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="ga-panel">
+        {groups.map((g) => (
+          <div key={g.kind} className={"ga-panel-group " + g.kind}>
+            <div className="ga-panel-row">{g.top.map(tile)}</div>
+            {g.bottom.length > 0 && <div className="ga-panel-row">{g.bottom.map(tile)}</div>}
+            {g.lanes.length > 0 && <div className="ga-panel-row lanes">{g.lanes.map(tile)}</div>}
+          </div>
+        ))}
+      </div>
+      <div className="ga-legend mgr-dim"><i className="up" /> {t("ports.up")} <i /> {t("ports.down")} <i className="off" /> {t("ports.disabled")}</div>
+      {sel && byName[sel] && <PortDetail t={t} p={byName[sel]} cap={(caps?.ports || []).find((x) => x.name === sel)} onClose={() => setSel(null)} />}
+      <div className="mgr-toolbar ga-mt">
+        <input className="mgr-search" placeholder={t("ports.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <label className="ga-check"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {t("ports.onlyUp")}</label>
+      </div>
+      <div className="mgr-table-wrap">
+        <table className="acct-table mgr-table ga-ports-table">
+          <thead><tr>
+            <th>{t("ports.port")}</th><th>{t("ports.physical")}</th><th>{t("ports.link")}</th>
+            <th className="num">{t("ports.in")}</th><th className="num">{t("ports.out")}</th>
+            <th className="num">{t("ports.inPps")}</th><th className="num">{t("ports.outPps")}</th>
+            <th className="num">{t("ports.drops")}</th><th className="num">{t("ports.errors")}</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.name} className={sel === p.name ? "on" : ""} onClick={() => setSel(p.name)}>
+                <td className="mgr-name">{p.name}</td>
+                <td className="mono mgr-dim">{p.physical}</td>
+                <td>{p.enable === false ? <span className="mgr-dim">{t("ports.disabled")}</span>
+                  : <span className={"mgr-st " + (p.linkStatus ? "ok" : "")}><i />{p.linkStatus ? A.fmtSpeed(p.speed) || t("ports.up") : t("ports.down")}</span>}</td>
+                <td className="num mono">{A.fmtRate(p.inMbps)}</td><td className="num mono">{A.fmtRate(p.outMbps)}</td>
+                <td className="num mono">{A.fmtCount(p.inPps)}</td><td className="num mono">{A.fmtCount(p.outPps)}</td>
+                <td className={"num mono" + (p.inDrops + p.outDrops ? " mgr-bad" : "")}>{A.fmtCount((p.inDrops || 0) + (p.outDrops || 0))}</td>
+                <td className={"num mono" + (p.inErrors + p.outErrors ? " mgr-bad" : "")}>{A.fmtCount((p.inErrors || 0) + (p.outErrors || 0))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function PortDetail({ t, p, cap, onClose }) {
+  return (
+    <div className="sys-card ga-port-detail">
+      <div className="sys-card-title">{p.name} <span className="mgr-dim mono">{p.physical} · OF {p.ofport}</span>
+        <button className="copy-btn ga-ml-auto" onClick={onClose}>✕</button></div>
+      <dl className="mgr-kv ga-kv2">
+        <dt>{t("ports.link")}</dt><dd>{p.linkStatus ? t("ports.up") + " " + A.fmtSpeed(p.speed) : t("ports.down")}</dd>
+        <dt>{t("ports.speeds")}</dt><dd>{(cap?.speeds || []).join(", ") || "–"}{cap?.breakoutable ? " · " + t("ports.breakoutable") : ""}</dd>
+        <dt>{t("ports.in")}</dt><dd className="mono">{A.fmtRate(p.inMbps)} · {A.fmtCount(p.inPps)} pps</dd>
+        <dt>{t("ports.out")}</dt><dd className="mono">{A.fmtRate(p.outMbps)} · {A.fmtCount(p.outPps)} pps</dd>
+        <dt>{t("ports.inTotal")}</dt><dd className="mono">{A.fmtCount(p.inPackets)} pkts · {A.fmtBytes(p.inOctets)}</dd>
+        <dt>{t("ports.outTotal")}</dt><dd className="mono">{A.fmtCount(p.outPackets)} pkts · {A.fmtBytes(p.outOctets)}</dd>
+        <dt>{t("ports.drops")}</dt><dd className="mono">in {p.inDrops} · out {p.outDrops}</dd>
+        <dt>{t("ports.errors")}</dt><dd className="mono">in {p.inErrors} · out {p.outErrors}</dd>
+      </dl>
+    </div>
+  );
+}
+
+/* ================================================================== the configuration */
+
+/* An input that hands its value over on blur or Enter (Escape puts the old one back): an edit of a table cell
+   rewrites the text, and a half-typed field name must not take its row away while it is being typed. */
+function CellInput({ value, onCommit, className = "", list, placeholder, disabled, autoFocus, mono = true }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const done = () => { if (v !== value) onCommit(v); };
+  return (
+    <input className={(mono ? "mono " : "") + "ga-cell " + className} value={v} list={list} placeholder={placeholder} disabled={disabled}
+      autoFocus={autoFocus} onChange={(e) => setV(e.target.value)} onBlur={done}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } if (e.key === "Escape") { setV(value); } }} />
+  );
+}
+
+function ConfigView({ ctx }) {
+  const { t, call, running, cand, setCand, discard, dirty, stale, priv, undo, doUndo, doRedo, caps } = ctx;
+  const [sub, setSub] = useState("rules");
+  const [check, setCheck] = useState(null);      // { busy } | result | { error, line }
+  const [commitOpen, setCommitOpen] = useState(false);
+  const [result, setResult] = useState(null);
+  const [jump, setJump] = useState(0);
+  const [schema, setSchema] = useState(null);
+  const text = cand ?? running?.cli ?? "";
+  const cfg = useMemo(() => A.readConfig(text), [text]);
+  const canEdit = priv >= A.PRIV.operator;
+  useEffect(() => { call("/grisma/schema").then(setSchema).catch(() => {}); }, [call]);
+  useEffect(() => { setCheck(null); }, [text]);
+  useEffect(() => {
+    const k = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.target?.tagName === "TEXTAREA" || e.target?.tagName === "INPUT") return;
+      if (e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
+      if (e.key.toLowerCase() === "y") { e.preventDefault(); doRedo(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [doUndo, doRedo]);
+  if (!running) return <p className="mgr-dim">{t("app.loading")}</p>;
+  if (running.error && cand === null) return <p className="set-hint err">{t("cfg.unreadable", { e: running.error })}</p>;
+  const diff = A.diffCounts(A.diffLines(running.cli, text));
+  const runCheck = async () => {
+    setCheck({ busy: true });
+    try { setCheck(await call("/grisma/config/check", { method: "POST", body: { cli: text } })); }
+    catch (e) { setCheck({ ok: false, error: e.message, line: A.errorLine(e.message, e.body?.line) }); }
+  };
+  const ports = (caps?.ports || []).map((p) => p.name).sort(A.comparePorts);
+  const lists = (
+    <>
+      <datalist id="ga-ports">{ports.map((p) => <option key={p} value={p} />)}</datalist>
+      <datalist id="ga-fields">{(schema?.fields || []).map((f) => <option key={f} value={f} />)}</datalist>
+    </>
+  );
+  const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null]];
+  return (
+    <div className="ga-page ga-config">
+      {lists}
+      <PendingBanner ctx={ctx} />
+      <div className="ga-cfgbar">
+        <div className="ga-cfgstate">
+          {dirty ? <span className="ga-chip warn">{t("cfg.dirtyN", { a: diff.added, r: diff.removed })}</span>
+            : <span className="ga-chip ok">{t("cfg.synced", { rev: running.rev })}</span>}
+          {stale && <span className="ga-chip bad" title={t("cfg.staleTip")}>{t("cfg.stale")}</span>}
+        </div>
+        <span className="mgr-spacer" />
+        {canEdit && <>
+          <button className="copy-btn" disabled={!undo.past.length} onClick={doUndo} title={t("cfg.undo") + " (Ctrl+Z)"}>↶</button>
+          <button className="copy-btn" disabled={!undo.future.length} onClick={doRedo} title={t("cfg.redo") + " (Ctrl+Shift+Z)"}>↷</button>
+          <button className="copy-btn" disabled={cand === null} onClick={discard}>{t("cfg.discard")}</button>
+          <button className="copy-btn" disabled={check?.busy} onClick={runCheck}>{check?.busy ? t("cfg.checking") : t("cfg.check")}</button>
+          <button className="sys-refresh" disabled={!dirty || !!running.pending} title={running.pending ? t("cfg.pendingFirst") : ""}
+            onClick={() => { setResult(null); setCommitOpen(true); }}>{t("cfg.commit")}</button>
+        </>}
+      </div>
+      {stale && <p className="set-hint warn">{t("cfg.staleLong", { rev: running.rev, who: running.by || running.via || "?" })}</p>}
+      {check && !check.busy && <CheckResult t={t} r={check} onLine={(n) => { setSub("text"); setJump(n); }} />}
+      {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
+      <nav className="mgr-subnav ga-subnav">
+        {SUBS.map(([id, n]) => (
+          <button key={id} type="button" className={sub === id ? "on" : ""} onClick={() => setSub(id)}>
+            {t("cfg." + id)}{n ? <span className="ga-count">{n}</span> : null}</button>
+        ))}
+      </nav>
+      {sub !== "text" && sub !== "compare" && cfg.other.length > 0 && (
+        <p className="set-hint">{t("cfg.otherBlocks", { n: cfg.other.length, words: [...new Set(cfg.other.map((b) => b.word || "?"))].join(", ") })}
+          {" "}<button className="mgr-link" onClick={() => setSub("text")}>{t("cfg.toText")}</button></p>
+      )}
+      {sub === "rules" && <RulesTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
+      {sub === "filters" && <FiltersTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
+      {sub === "outputs" && <OutputsTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
+      {sub === "text" && <TextTab t={t} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
+        errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
+      {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
+      {commitOpen && <CommitDialog ctx={ctx} text={text} onClose={() => setCommitOpen(false)}
+        onDone={(r) => { setCommitOpen(false); setResult(r); }} />}
+    </div>
+  );
+}
+
+function planWords(t) {
+  return { flows: t("plan.flows"), groups: t("plan.groups"), kept: t("plan.kept"), changed: t("plan.changed"), added: t("plan.added"),
+           removed: t("plan.removed"), nothing: t("plan.nothing") };
+}
+
+function CheckResult({ t, r, onLine }) {
+  if (r.ok === false) {
+    return (
+      <div className="ga-result bad">
+        <b>{t("chk.refused")}</b> <span className="mono">{r.error}</span>
+        {r.line > 0 && <> <button className="mgr-link" onClick={() => onLine(r.line)}>{t("chk.toLine", { n: r.line })}</button></>}
+      </div>
+    );
+  }
+  return (
+    <div className="ga-result ok">
+      <b>{r.same ? t("chk.same") : t("chk.ok")}</b>
+      {!r.same && <span> · {r.mode === "full" ? t("chk.full", { why: r.reason || "" }) : t("chk.flows", { plan: A.planText(r.plan, planWords(t)) })}</span>}
+    </div>
+  );
+}
+
+function CommitResult({ t, r, onClose }) {
+  return (
+    <div className={"ga-result " + (r.fallback ? "warn" : "ok")}>
+      <b>{t("cr.done", { rev: r.rev })}</b>
+      <span> · {r.mode === "full" ? t("cr.full", { s: r.seconds }) : t("cr.flows", { plan: A.planText(r.plan, planWords(t)), s: r.seconds })}</span>
+      {r.confirm_by ? <span> · {t("cr.waits")}</span> : null}
+      {r.fallback && <div className="set-hint warn">{t("cr.fallback", { f: r.fallback })}</div>}
+      {(r.warnings || []).map((w, i) => <div key={i} className="set-hint warn">{w}</div>)}
+      <button className="copy-btn ga-ml-auto" onClick={onClose}>✕</button>
+    </div>
+  );
+}
+
+function CommitDialog({ ctx, text, onClose, onDone }) {
+  const { t, call, base, discard, loadRunning } = ctx;
+  const [comment, setComment] = useState("");
+  const [hold, setHold] = useState(false);
+  const [secs, setSecs] = useState(120);
+  const [full, setFull] = useState(false);
+  const [check, setCheck] = useState({ busy: true });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    call("/grisma/config/check", { method: "POST", body: { cli: text } })
+      .then((r) => live && setCheck(r))
+      .catch((e) => live && setCheck({ ok: false, error: e.message, line: A.errorLine(e.message, e.body?.line) }));
+    return () => { live = false; };
+  }, [call, text]);
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const body = { cli: text, comment: comment.trim(), base: base || undefined, full };
+      if (hold) body.confirm = Math.max(10, Math.min(3600, Number(secs) || 120));
+      const r = await call("/grisma/config/commit", { method: "POST", body });
+      discard();
+      await loadRunning();
+      onDone(r);
+    } catch (e) {
+      setErr(e.status === 409 ? t("commit.conflict", { e: e.message }) : e.message);
+      if (e.body?.report) setErr((x) => x + " — " + (e.body.report.restored ? t("commit.restored") : ""));
+    } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={t("commit.title")} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        <div className={"ga-result " + (check.busy ? "" : check.ok === false ? "bad" : "ok")}>
+          {check.busy ? t("cfg.checking") : check.ok === false ? <><b>{t("chk.refused")}</b> <span className="mono">{check.error}</span></>
+            : check.same ? t("chk.same") : check.mode === "full" ? t("chk.full", { why: check.reason || "" }) : t("chk.flows", { plan: A.planText(check.plan, planWords(t)) })}
+        </div>
+        <label className="ml"><span>{t("commit.comment")}</span>
+          <input value={comment} maxLength={500} placeholder={t("commit.commentPh")} onChange={(e) => setComment(e.target.value)} autoFocus /></label>
+        <label className="ga-check"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+          {t("commit.hold")}
+          <input type="number" className="ga-num" min={10} max={3600} value={secs} disabled={!hold} onChange={(e) => setSecs(e.target.value)} />
+          {t("commit.seconds")}</label>
+        {hold && <p className="set-hint">{t("commit.holdHint")}</p>}
+        <label className="ga-check"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} /> {t("commit.full")}</label>
+        {full && <p className="set-hint warn">{t("commit.fullHint")}</p>}
+        {err && <p className="set-hint err">{err}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy || check.busy || check.ok === false || check.same} onClick={go}>
+            {busy ? t("commit.busy") : t("commit.go")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------- rules */
+const ruleKey = (b, i) => b.start + ":" + i;
+
+function RulesTab({ ctx, cfg, text, setText, canEdit }) {
+  const { t } = ctx;
+  const [editing, setEditing] = useState(null);          // ruleKey | "new:<blockStart>"
+  const [adding, setAdding] = useState(false);
+  const write = (b, rb) => setText(A.replaceBlock(text, b, rb ? A.formatRules(rb) : null));
+  const addTable = (ingress) => {
+    const words = A.splitList(ingress);
+    if (!words.length) return;
+    setText(A.insertBlock(text, "rules", A.formatRules({ ingress: words, rules: [{ match: null, outs: ["drop"], ftype: "", otype: "", comments: [] }], tail: [] })));
+    setAdding(false);
+  };
+  return (
+    <div className="ga-rules">
+      <p className="set-hint">{t("rules.lead")}</p>
+      {cfg.rules.length === 0 && <p className="mgr-empty">{t("rules.none")}</p>}
+      {cfg.rules.map((b) => (
+        <RulesTable key={b.start + ":" + b.head} ctx={ctx} cfg={cfg} b={b} canEdit={canEdit} editing={editing} setEditing={setEditing}
+          onWrite={(rb) => write(b, rb)} />
+      ))}
+      {canEdit && (adding ? (
+        <div className="ga-addrow">
+          <span>{t("rules.ingress")}</span>
+          <CellInput value="" list="ga-ports" placeholder="P1, P2" autoFocus onCommit={addTable} />
+          <button className="copy-btn" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
+        </div>
+      ) : <button className="copy-btn ga-add" onClick={() => setAdding(true)}>＋ {t("rules.addTable")}</button>)}
+    </div>
+  );
+}
+
+function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
+  const { t } = ctx;
+  const rb = b.rules;
+  const [askDel, setAskDel] = useState(false);
+  const set = (rules) => onWrite({ ...rb, rules });
+  const move = (i, d) => { const r = rb.rules.slice(); const [x] = r.splice(i, 1); r.splice(i + d, 0, x); set(r); setEditing(null); };
+  return (
+    <div className="sys-card ga-rtable">
+      <div className="ga-rtable-head">
+        <span className="ga-label">{t("rules.ingress")}</span>
+        {canEdit ? <CellInput className="ga-ingress" value={A.joinList(rb.ingress)} list="ga-ports"
+          onCommit={(v) => { const w = A.splitList(v); if (w.length) onWrite({ ...rb, ingress: w }); }} />
+          : <b className="mono">{A.joinList(rb.ingress)}</b>}
+        <span className="mgr-dim">{t("rules.count", { n: rb.rules.length })}</span>
+        <span className="mgr-spacer" />
+        {canEdit && <button className="copy-btn" onClick={() => setAskDel(true)} title={t("rules.delTable")}>✕</button>}
+      </div>
+      <table className="acct-table ga-rule-table">
+        <thead><tr><th className="ga-n">#</th><th>{t("rules.when")}</th><th>{t("rules.then")}</th><th>{t("rules.note")}</th>{canEdit && <th />}</tr></thead>
+        <tbody>
+          {rb.rules.map((r, i) => editing === ruleKey(b, i) ? (
+            <RuleEditor key={i} ctx={ctx} cfg={cfg} r={r} n={i + 1} onCancel={() => setEditing(null)}
+              onSave={(nr) => { const rs = rb.rules.slice(); rs[i] = nr; set(rs); setEditing(null); }} />
+          ) : (
+            <tr key={i} className={canEdit ? "ga-clickrow" : ""} onClick={() => canEdit && setEditing(ruleKey(b, i))}>
+              <td className="ga-n mono">{(i + 1) * 10}</td>
+              <td><RuleConds t={t} cfg={cfg} r={r} /></td>
+              <td><RuleOuts t={t} cfg={cfg} r={r} /></td>
+              <td className="mgr-dim ga-note">{(r.comments || []).join(" ")}</td>
+              {canEdit && <td className="mgr-act ga-rowops" onClick={(e) => e.stopPropagation()}>
+                <button className="copy-btn" disabled={i === 0} onClick={() => move(i, -1)} title={t("rules.up")}>↑</button>
+                <button className="copy-btn" disabled={i === rb.rules.length - 1} onClick={() => move(i, 1)} title={t("rules.down")}>↓</button>
+                <button className="copy-btn" disabled={rb.rules.length === 1} title={rb.rules.length === 1 ? t("rules.lastRule") : t("common.delete")}
+                  onClick={() => { set(rb.rules.filter((_, k) => k !== i)); setEditing(null); }}>✕</button>
+              </td>}
+            </tr>
+          ))}
+          {editing === "new:" + b.start && (
+            <RuleEditor ctx={ctx} cfg={cfg} n={rb.rules.length + 1} r={{ match: [], ftype: "", outs: [], otype: "", comments: [] }}
+              onCancel={() => setEditing(null)} onSave={(nr) => { set(rb.rules.concat([nr])); setEditing(null); }} />
+          )}
+        </tbody>
+      </table>
+      {canEdit && editing !== "new:" + b.start && <button className="copy-btn ga-add" onClick={() => setEditing("new:" + b.start)}>＋ {t("rules.addRule")}</button>}
+      {askDel && (
+        <Modal title={t("rules.delTable")} warn onClose={() => setAskDel(false)}>
+          <p>{t("rules.delAsk", { ingress: A.joinList(rb.ingress), n: rb.rules.length })}</p>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={() => setAskDel(false)}>{t("common.cancel")}</button>
+            <button className="sys-refresh" onClick={() => { setAskDel(false); onWrite(null); }}>{t("common.delete")}</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function RuleConds({ t, cfg, r }) {
+  if (!r.match) return <span className="mgr-dim">{t("rules.any")}</span>;
+  const join = r.ftype === "all" ? t("rules.and") : t("rules.or");
+  return (
+    <span className="ga-conds">
+      {r.match.map((w, i) => {
+        const d = A.describeFilter(cfg, w);
+        return (
+          <Fragment key={i}>
+            {i > 0 && <span className="ga-join">{join}</span>}
+            <span className={"ga-chip f" + (d.missing ? " bad" : "")} title={d.missing ? t("rules.noSuchFilter") : (d.conds || []).join(d.all ? " AND " : " OR ") || t("filters.empty")}>
+              {d.neg && <span className="ga-neg">{t("rules.not")}</span>}{w.replace(/^!/, "")}
+              {!d.missing && d.conds?.length > 0 && <span className="ga-chip-sub">{d.conds[0]}{d.conds.length > 1 ? " …" : ""}</span>}
+            </span>
+          </Fragment>
+        );
+      })}
+    </span>
+  );
+}
+
+function RuleOuts({ t, cfg, r }) {
+  const outs = r.outs.map((w) => A.describeOut(cfg, w));
+  if (outs.length === 1 && outs[0].kind === "drop") return <span className="ga-drop">{t("rules.drop")}</span>;
+  const verb = r.otype === "load-balance" ? t("rules.lb") : r.otype === "fast-failover" ? t("rules.ff") : outs.length > 1 ? t("rules.dup") : t("rules.to");
+  return (
+    <span className="ga-conds">
+      <span className="ga-verb">{verb}</span>
+      {outs.map((o, i) => (
+        <span key={i} className={"ga-chip " + (o.kind === "missing" ? "bad" : o.kind === "drop" ? "drop" : o.kind === "output" ? "o" : "p")}
+          title={o.kind === "output" ? [o.port, o.mods].filter(Boolean).join(" · ") : o.kind === "missing" ? t("rules.noSuchOutput") : ""}>
+          {o.text}{o.kind === "output" && o.port ? <span className="ga-chip-sub">{o.port}{o.mods ? " · " + o.mods : ""}</span> : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/* One rule being edited: its filters (picked from the document's), any/all, where it sends (ports, outputs, a
+   drop), how several destinations share the packets, and its note (the comment line above it). */
+function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
+  const { t } = ctx;
+  const [match, setMatch] = useState(r.match || []);
+  const [ftype, setFtype] = useState(r.ftype || "");
+  const [outs, setOuts] = useState(r.outs.filter((o) => o !== "drop" && o !== "0"));
+  const [drop, setDrop] = useState(r.outs.length === 1 && (r.outs[0] === "drop" || r.outs[0] === "0"));
+  const [otype, setOtype] = useState(r.otype || "");
+  const note0 = (r.comments || []).join(" ");
+  const [note, setNote] = useState(note0);
+  const filters = cfg.filters.map((b) => "F" + b.filter.id);
+  const outputs = cfg.outputs.map((b) => "O" + b.output.id);
+  const ports = (ctx.caps?.ports || []).map((p) => p.name).sort(A.comparePorts);
+  const probs = drop || outs.length < 2 ? [] : A.ruleProblems({ outs, otype });
+  const ok = (drop || outs.length > 0) && !probs.length;
+  const save = () => {
+    if (!ok) return;
+    onSave({ ...r, match: match.length ? match : null, ftype: match.length > 1 ? ftype : (ftype === "all" ? "" : ftype),
+             outs: drop ? ["drop"] : outs, otype: drop || outs.length < 2 ? "" : otype,
+             comments: note === note0 ? r.comments || [] : note.trim() ? [note.trim()] : [] });
+  };
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onCancel]);
+  return (
+    <tr className="ga-editrow">
+      <td className="ga-n mono">{n * 10}</td>
+      <td>
+        <ChipPicker t={t} items={match} setItems={setMatch} options={filters} listId="ga-pick-filters" placeholder={t("rules.pickFilter")}
+          allowNeg emptyText={t("rules.any")} />
+        {match.length > 1 && (
+          <span className="acct-seg ga-seg">
+            <button className={ftype !== "all" ? "on" : ""} onClick={() => setFtype("")}>{t("rules.anyOf")}</button>
+            <button className={ftype === "all" ? "on" : ""} onClick={() => setFtype("all")}>{t("rules.allOf")}</button>
+          </span>
+        )}
+      </td>
+      <td>
+        <label className="ga-check"><input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} /> {t("rules.drop")}</label>
+        {!drop && <ChipPicker t={t} items={outs} setItems={setOuts} options={outputs.concat(ports)} listId="ga-pick-outs" placeholder={t("rules.pickOut")} />}
+        {!drop && outs.length > 1 && (
+          <select className="ga-select" value={otype} onChange={(e) => setOtype(e.target.value)}>
+            <option value="">{t("rules.dup")}</option>
+            <option value="load-balance">{t("rules.lb")}</option>
+            <option value="fast-failover">{t("rules.ff")}</option>
+          </select>
+        )}
+        {!drop && !outs.length && <div className="set-hint err">{t("rules.needOut")}</div>}
+        {probs.map((k) => <div key={k} className="set-hint err">{t("rules." + k)}</div>)}
+      </td>
+      <td><input className="ga-cell" value={note} placeholder={t("rules.notePh")} onChange={(e) => setNote(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") save(); }} /></td>
+      <td className="mgr-act">
+        <button className="sys-refresh" disabled={!ok} onClick={save}>✓</button>
+        <button className="copy-btn" onClick={onCancel}>{t("common.cancel")}</button>
+      </td>
+    </tr>
+  );
+}
+
+/* Values as chips, added from a picker or typed (a port, an output, a filter), removed by their ×; a filter chip
+   can be negated (!F1). */
+function ChipPicker({ t, items, setItems, options, listId, placeholder, allowNeg, emptyText }) {
+  const [typed, setTyped] = useState("");
+  const add = (v) => {
+    const w = A.splitList(v);
+    if (w.length) setItems(items.concat(w.filter((x) => !items.includes(x))));
+    setTyped("");
+  };
+  return (
+    <span className="ga-picker">
+      {items.length === 0 && emptyText && <span className="mgr-dim">{emptyText}</span>}
+      {items.map((x, i) => (
+        <span key={x + i} className="ga-chip edit">
+          {allowNeg && <button className={"ga-negbtn" + (x.startsWith("!") ? " on" : "")} title={t("rules.negate")}
+            onClick={() => setItems(items.map((y, k) => (k === i ? (y.startsWith("!") ? y.slice(1) : "!" + y) : y)))}>{t("rules.not")}</button>}
+          {x.replace(/^!/, "")}
+          <button className="ga-x" onClick={() => setItems(items.filter((_, k) => k !== i))} aria-label={t("common.delete")}>×</button>
+        </span>
+      ))}
+      <input className="mono ga-cell ga-pick" value={typed} list={listId} placeholder={placeholder}
+        onChange={(e) => setTyped(e.target.value)} onBlur={() => typed && add(typed)}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(typed); } }} />
+      <datalist id={listId}>{options.filter((o) => !items.includes(o)).map((o) => <option key={o} value={o} />)}</datalist>
+    </span>
+  );
+}
+
+/* ---------------------------------------------------------------- filters */
+function FiltersTab({ ctx, cfg, text, setText, canEdit }) {
+  const { t } = ctx;
+  const add = () => {
+    const id = A.nextId(cfg.filters.map((b) => b.filter));
+    setText(A.insertBlock(text, "filter", A.formatFilter({ id, all: false, attrs: [], finds: [{ name: "ip.src", rel: "==", val: "0.0.0.0/0", attrs: [] }] })));
+  };
+  return (
+    <div className="ga-filters">
+      <p className="set-hint">{t("filters.lead")}</p>
+      {cfg.filters.length === 0 && <p className="mgr-empty">{t("filters.none")}</p>}
+      {cfg.filters.map((b) => (
+        <FilterCard key={b.start + ":" + b.head} ctx={ctx} cfg={cfg} b={b} canEdit={canEdit}
+          onWrite={(f) => setText(A.replaceBlock(text, b, f ? A.formatFilter(f) : null))} />
+      ))}
+      {canEdit && <button className="copy-btn ga-add" onClick={add}>＋ {t("filters.add")}</button>}
+    </div>
+  );
+}
+
+function UsedBy({ t, uses }) {
+  if (!uses.length) return <span className="mgr-tag">{t("common.unused")}</span>;
+  return <span className="mgr-dim ga-used">{t("common.usedBy")} {uses.map((u) => A.joinList(u.ingress) + " #" + (u.index + 1) * 10).join(" · ")}</span>;
+}
+
+function FilterCard({ ctx, cfg, b, canEdit, onWrite }) {
+  const { t } = ctx;
+  const f = b.filter;
+  const uses = A.usesOf(cfg, "filter", f.id);
+  const [askDel, setAskDel] = useState(false);
+  const setFind = (i, patch) => onWrite({ ...f, finds: f.finds.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+  return (
+    <div className="sys-card ga-fcard">
+      <div className="ga-rtable-head">
+        <b className="mono">F{f.id}</b>
+        {canEdit ? (
+          <span className="acct-seg ga-seg">
+            <button className={!f.all ? "on" : ""} onClick={() => onWrite({ ...f, all: false })}>{t("filters.anyOf")}</button>
+            <button className={f.all ? "on" : ""} onClick={() => onWrite({ ...f, all: true })}>{t("filters.allOf")}</button>
+          </span>
+        ) : <span className="mgr-dim">{f.all ? t("filters.allOf") : t("filters.anyOf")}</span>}
+        {f.attrs.length > 0 && <span className="mono mgr-dim">{f.attrs.map(([k, v]) => k + "=" + v).join(" ")}</span>}
+        <UsedBy t={t} uses={uses} />
+        <span className="mgr-spacer" />
+        {canEdit && <button className="copy-btn" onClick={() => (uses.length ? setAskDel(true) : onWrite(null))} title={t("filters.del")}>✕</button>}
+      </div>
+      <table className="acct-table ga-find-table">
+        <tbody>
+          {f.finds.map((x, i) => x.comment !== undefined ? (
+            <tr key={i} className="ga-comment"><td colSpan={canEdit ? 4 : 3}># {x.comment}</td></tr>
+          ) : (
+            <tr key={i}>
+              <td className="ga-field">{canEdit ? <CellInput value={x.name} list="ga-fields" onCommit={(v) => v.trim() && setFind(i, { name: v.trim() })} />
+                : <span className="mono">{x.name}</span>}</td>
+              <td className="ga-rel">{canEdit ? (
+                <select className="ga-select mono" value={x.rel} onChange={(e) => setFind(i, { rel: e.target.value, val: e.target.value ? x.val : "" })}>
+                  <option value="">{t("filters.present")}</option>
+                  {A.RELATIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>) : <span className="mono">{x.rel || t("filters.present")}</span>}</td>
+              <td>{x.rel ? (canEdit ? <CellInput value={x.val} onCommit={(v) => setFind(i, { val: v })} /> : <span className="mono">{x.val}</span>) : null}
+                {x.attrs.length > 0 && <span className="mono mgr-dim ga-attrs">{x.attrs.map(([k, v]) => k + "=" + v).join(" ")}</span>}</td>
+              {canEdit && <td className="mgr-act"><button className="copy-btn" disabled={f.finds.filter((y) => y.comment === undefined).length === 1}
+                onClick={() => onWrite({ ...f, finds: f.finds.filter((_, k) => k !== i) })}>✕</button></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {canEdit && <button className="copy-btn ga-add" onClick={() => onWrite({ ...f, finds: f.finds.concat([{ name: "ip.dst", rel: "==", val: "0.0.0.0/0", attrs: [] }]) })}>
+        ＋ {t("filters.addCond")}</button>}
+      {askDel && (
+        <Modal title={t("filters.del")} warn onClose={() => setAskDel(false)}>
+          <p>{t("filters.delUsed", { id: "F" + f.id, n: uses.length })}</p>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={() => setAskDel(false)}>{t("common.cancel")}</button>
+            <button className="sys-refresh" onClick={() => { setAskDel(false); onWrite(null); }}>{t("common.delete")}</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- outputs */
+function OutputsTab({ ctx, cfg, text, setText, canEdit }) {
+  const { t } = ctx;
+  const add = () => {
+    const id = A.nextId(cfg.outputs.map((b) => b.output));
+    setText(A.insertBlock(text, "output", A.formatOutput({ id, attrs: [], items: [{ tag: "port", val: "P1", attrs: [] }] })));
+  };
+  return (
+    <div className="ga-outputs">
+      <p className="set-hint">{t("outputs.lead")}</p>
+      {cfg.outputs.length === 0 && <p className="mgr-empty">{t("outputs.none")}</p>}
+      {cfg.outputs.map((b) => (
+        <OutputCard key={b.start + ":" + b.head} ctx={ctx} cfg={cfg} b={b} canEdit={canEdit}
+          onWrite={(o) => setText(A.replaceBlock(text, b, o ? A.formatOutput(o) : null))} />
+      ))}
+      {canEdit && <button className="copy-btn ga-add" onClick={add}>＋ {t("outputs.add")}</button>}
+    </div>
+  );
+}
+
+function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
+  const { t } = ctx;
+  const o = b.output;
+  const uses = A.usesOf(cfg, "output", o.id);
+  const [askDel, setAskDel] = useState(false);
+  const setItem = (i, patch) => onWrite({ ...o, items: o.items.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+  const prio = (x) => (x.attrs.find(([k]) => k === "priority") || [])[1] || "";
+  const setPrio = (i, x, v) => setItem(i, { attrs: v ? x.attrs.filter(([k]) => k !== "priority").concat([["priority", v]]) : x.attrs.filter(([k]) => k !== "priority") });
+  return (
+    <div className="sys-card ga-fcard">
+      <div className="ga-rtable-head">
+        <b className="mono">O{o.id}</b>
+        <UsedBy t={t} uses={uses} />
+        <span className="mgr-spacer" />
+        {canEdit && <button className="copy-btn" onClick={() => (uses.length ? setAskDel(true) : onWrite(null))} title={t("outputs.del")}>✕</button>}
+      </div>
+      <table className="acct-table ga-find-table">
+        <tbody>
+          {o.items.map((x, i) => x.comment !== undefined ? (
+            <tr key={i} className="ga-comment"><td colSpan={canEdit ? 4 : 3}># {x.comment}</td></tr>
+          ) : (
+            <tr key={i}>
+              <td className="ga-rel">{canEdit ? (
+                <select className="ga-select mono" value={x.tag} onChange={(e) => setItem(i, { tag: e.target.value })}>
+                  {[...new Set(PORT_TAGS.concat([x.tag]))].map((g) => <option key={g} value={g}>{t("outputs.tag." + g) === "outputs.tag." + g ? g : t("outputs.tag." + g)}</option>)}
+                </select>) : <span className="mono">{x.tag}</span>}</td>
+              <td>{canEdit ? <CellInput value={x.val} list={x.tag === "port" ? "ga-ports" : undefined}
+                placeholder={x.tag === "port" ? "P5" : x.tag === "Q" || x.tag === "QinQ" ? "101" : "vlan"} onCommit={(v) => setItem(i, { val: v.trim() })} />
+                : <span className="mono">{x.val}</span>}</td>
+              <td>{(x.tag === "Q" || x.tag === "QinQ") && (canEdit
+                ? <span className="ga-inline"><span className="mgr-dim">{t("outputs.priority")}</span>
+                  <CellInput className="ga-short" value={prio(x)} placeholder="0-7" onCommit={(v) => setPrio(i, x, v.trim())} /></span>
+                : prio(x) && <span className="mono mgr-dim">priority={prio(x)}</span>)}</td>
+              {canEdit && <td className="mgr-act"><button className="copy-btn" disabled={o.items.filter((y) => y.comment === undefined).length === 1}
+                onClick={() => onWrite({ ...o, items: o.items.filter((_, k) => k !== i) })}>✕</button></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {canEdit && <button className="copy-btn ga-add" onClick={() => onWrite({ ...o, items: o.items.concat([{ tag: "pop", val: "vlan", attrs: [] }]) })}>＋ {t("outputs.addItem")}</button>}
+      {askDel && (
+        <Modal title={t("outputs.del")} warn onClose={() => setAskDel(false)}>
+          <p>{t("outputs.delUsed", { id: "O" + o.id, n: uses.length })}</p>
+          <div className="mgr-buttons">
+            <button className="copy-btn" onClick={() => setAskDel(false)}>{t("common.cancel")}</button>
+            <button className="sys-refresh" onClick={() => { setAskDel(false); onWrite(null); }}>{t("common.delete")}</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- the whole text */
+function TextTab({ t, text, setText, canEdit, errLine, errMsg, jump }) {
+  const [v, setV] = useState(text);
+  const ta = useRef(null);
+  const gut = useRef(null);
+  useEffect(() => { setV(text); }, [text]);
+  // one undo step for a stretch of typing: the text goes to the candidate a moment after the last key
+  useEffect(() => {
+    if (v === text) return undefined;
+    const h = setTimeout(() => setText(v), 400);
+    return () => clearTimeout(h);
+  }, [v, text, setText]);
+  useEffect(() => {
+    if (!jump || !ta.current) return;
+    const lines = v.split("\n");
+    const start = lines.slice(0, jump - 1).reduce((s, l) => s + l.length + 1, 0);
+    ta.current.focus();
+    ta.current.setSelectionRange(start, start + (lines[jump - 1] || "").length);
+    ta.current.scrollTop = Math.max(0, (jump - 5) * 19.5);
+  }, [jump]);   // only a new jump moves the caret, not every keystroke
+  const n = v.split("\n").length;
+  return (
+    <div className="ga-text">
+      <p className="set-hint">{t("text.lead")}</p>
+      {errMsg && <p className="set-hint err">{errMsg}</p>}
+      <div className="ga-editor">
+        <div className="ga-gutter" ref={gut} aria-hidden="true">
+          {Array.from({ length: n }, (_, i) => <div key={i} className={i + 1 === errLine ? "err" : ""}>{i + 1}</div>)}
+        </div>
+        <textarea ref={ta} className="ga-textarea mono" value={v} readOnly={!canEdit} spellCheck={false}
+          onChange={(e) => setV(e.target.value)} onBlur={() => { if (v !== text) setText(v); }}
+          onScroll={(e) => { if (gut.current) gut.current.scrollTop = e.currentTarget.scrollTop; }}
+          onKeyDown={(e) => {
+            if (e.key === "Tab" && canEdit) {
+              e.preventDefault();
+              const s = e.currentTarget.selectionStart;
+              const nv = v.slice(0, s) + "  " + v.slice(e.currentTarget.selectionEnd);
+              setV(nv);
+              requestAnimationFrame(() => ta.current?.setSelectionRange(s + 2, s + 2));
+            }
+          }} />
+      </div>
+    </div>
+  );
+}
+
+function DiffView({ t, a, b, aLabel, bLabel }) {
+  const d = useMemo(() => A.foldDiff(A.diffLines(a, b)), [a, b]);
+  const c = A.diffCounts(d);
+  if (!c.added && !c.removed) return <p className="mgr-empty">{t("diff.same")}</p>;
+  return (
+    <div className="ga-diff">
+      <div className="ga-diff-head"><span className="ga-del">− {aLabel}</span><span className="ga-ins">+ {bLabel}</span>
+        <span className="mgr-dim">{t("diff.counts", { a: c.added, r: c.removed })}</span></div>
+      <pre className="ga-diff-body mono">
+        {d.map((x, i) => x.t === "fold" ? <div key={i} className="fold">⋯ {t("diff.fold", { n: x.n })}</div> : (
+          <div key={i} className={x.t === "+" ? "ins" : x.t === "-" ? "del" : ""}>
+            <span className="ln">{x.a ?? ""}</span><span className="ln">{x.b ?? ""}</span><span className="sg">{x.t}</span>{x.s || " "}
+          </div>
+        ))}
+      </pre>
+    </div>
+  );
+}
+
+/* ================================================================== history */
+function HistoryView({ ctx }) {
+  const { t, call, running, priv, loadRunning, loadIntoEditor } = ctx;
+  const [hist, setHist] = useState(null);
+  const [err, setErr] = useState("");
+  const [sel, setSel] = useState(null);
+  const [rev, setRev] = useState(null);         // the revision's text
+  const [view, setView] = useState("diff");
+  const [prevText, setPrevText] = useState(null);
+  const [askRb, setAskRb] = useState(null);
+  const load = useCallback(async () => {
+    try { setHist(await call("/grisma/config/history?limit=100")); setErr(""); } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load, running?.rev, running?.pending?.rev]);
+  useEffect(() => {
+    if (sel == null) { setRev(null); setPrevText(null); return; }
+    let live = true;
+    call(`/grisma/config/revision?rev=${sel}`).then((r) => live && setRev(r)).catch((e) => live && setRev({ error: e.message }));
+    const prev = (hist?.history || []).find((h) => h.rev < sel);
+    if (prev) call(`/grisma/config/revision?rev=${prev.rev}`).then((r) => live && setPrevText(r.cli)).catch(() => live && setPrevText(null));
+    else setPrevText("");
+    return () => { live = false; };
+  }, [sel, call, hist]);
+  const list = hist?.history || [];
+  const cur = list.find((h) => h.sha === running?.sha);
+  const h = list.find((x) => x.rev === sel);
+  const prev = list.find((x) => x.rev < sel);
+  return (
+    <div className="ga-page">
+      <PendingBanner ctx={ctx} />
+      <div className="mgr-toolbar"><h2 className="mgr-h2">{t("tab.history")}</h2><span className="mgr-spacer" />
+        <span className="mgr-dim">{t("hist.kept")}</span></div>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="mgr-split">
+        <div className="mgr-pane">
+          <div className="mgr-table-wrap">
+            <table className="acct-table mgr-table ga-hist">
+              <thead><tr><th>#</th><th>{t("hist.time")}</th><th>{t("hist.who")}</th><th>{t("hist.comment")}</th><th>{t("hist.applied")}</th><th>{t("hist.state")}</th></tr></thead>
+              <tbody>
+                {list.map((x) => {
+                  const st = A.revState(x, cur?.rev, running?.pending);
+                  return (
+                    <tr key={x.rev} className={(sel === x.rev ? "on " : "") + "ga-clickrow"} onClick={() => setSel(sel === x.rev ? null : x.rev)}>
+                      <td className="mono">{x.rev}</td>
+                      <td className="mono mgr-nowrap">{A.fmtTime(x.ts)}</td>
+                      <td className="mgr-nowrap">{x.who || "–"} <span className="mgr-dim">{viaText(t, x.via)}</span></td>
+                      <td className="ga-note">{x.comment}</td>
+                      <td className="mgr-dim ga-plan">{x.mode === "full" ? t("hist.full") : x.mode === "flows" ? A.planText(x.plan, planWords(t)) : ""}
+                        {x.seconds != null ? <span> · {x.seconds} s</span> : null}</td>
+                      <td>{st && <span className={"ga-state " + st}>{t("hist.st." + st)}</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {hist && !list.length && <p className="mgr-empty">{t("hist.none")}</p>}
+        </div>
+        {h && (
+          <aside className="mgr-drawer ga-hist-drawer">
+            <div className="mgr-drawer-head">
+              <div><div className="mgr-drawer-title">{t("hist.rev", { rev: h.rev })}</div>
+                <span className="mgr-dim">{A.fmtTime(h.ts)} · {h.who || "–"} {viaText(t, h.via)}</span></div>
+              <button className="copy-btn" onClick={() => setSel(null)}>✕</button>
+            </div>
+            {h.comment && <p className="ga-hist-comment">{h.comment}</p>}
+            <dl className="mgr-kv">
+              <dt>{t("hist.applied")}</dt><dd>{h.mode === "full" ? t("hist.full") : h.mode === "flows" ? A.planText(h.plan, planWords(t)) : t("hist.notApplied")}</dd>
+              {h.confirmed && <><dt>{t("hist.st.confirmed")}</dt><dd>{A.fmtTime(h.confirmed.ts)} · {h.confirmed.who}</dd></>}
+              {h.rolled_back && <><dt>{t("hist.st.rolledBack")}</dt><dd>{A.fmtTime(h.rolled_back.ts)} · {h.rolled_back.who || h.rolled_back.via}</dd></>}
+              <dt>{t("cfg.rules")}</dt><dd>{h.summary ? t("ov.rulesSum", { blocks: h.summary.rules_blocks, rules: h.summary.rules }) + " · " + t("hist.fo", { f: h.summary.filters, o: h.summary.outputs }) : "–"}</dd>
+            </dl>
+            <div className="mgr-buttons left">
+              {priv >= A.PRIV.operator && rev?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(rev.cli)}>{t("hist.load")}</button>}
+              {priv >= A.PRIV.operator && h.sha !== running?.sha && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAskRb(h)}>{t("hist.rollback")}</button>}
+            </div>
+            <span className="acct-seg ga-seg">
+              <button className={view === "diff" ? "on" : ""} onClick={() => setView("diff")}>{t("hist.vsPrev")}</button>
+              <button className={view === "now" ? "on" : ""} onClick={() => setView("now")}>{t("hist.vsNow")}</button>
+              <button className={view === "text" ? "on" : ""} onClick={() => setView("text")}>{t("hist.text")}</button>
+            </span>
+            {!rev ? <p className="mgr-dim">{t("app.loading")}</p> : rev.error ? <p className="set-hint err">{rev.error}</p>
+              : view === "text" ? <pre className="ga-pre mono">{rev.cli || t("hist.empty")}</pre>
+              : view === "now" ? <DiffView t={t} a={rev.cli} b={running?.cli || ""} aLabel={"#" + h.rev} bLabel={t("cfg.running", { rev: running?.rev })} />
+              : prevText == null ? <p className="mgr-dim">{t("app.loading")}</p>
+              : <DiffView t={t} a={prevText} b={rev.cli} aLabel={prev ? "#" + prev.rev : t("hist.nothingBefore")} bLabel={"#" + h.rev} />}
+          </aside>
+        )}
+      </div>
+      {askRb && <RollbackDialog ctx={ctx} h={askRb} onClose={() => setAskRb(null)} onDone={() => { setAskRb(null); load(); loadRunning(); }} />}
+    </div>
+  );
+}
+
+function RollbackDialog({ ctx, h, onClose, onDone }) {
+  const { t, call } = ctx;
+  const [hold, setHold] = useState(false);
+  const [secs, setSecs] = useState(120);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const body = { rev: h.rev, comment: comment.trim() };
+      if (hold) body.confirm = Math.max(10, Math.min(3600, Number(secs) || 120));
+      await call("/grisma/config/rollback", { method: "POST", body });
+      onDone();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={t("hist.rollbackTo", { rev: h.rev })} onClose={busy ? undefined : onClose}>
+      <div className="mgr-form">
+        <p className="set-hint">{t("hist.rollbackHint", { rev: h.rev })}</p>
+        <label className="ml"><span>{t("commit.comment")}</span><input value={comment} onChange={(e) => setComment(e.target.value)} /></label>
+        <label className="ga-check"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> {t("commit.hold")}
+          <input type="number" className="ga-num" min={10} max={3600} value={secs} disabled={!hold} onChange={(e) => setSecs(e.target.value)} /> {t("commit.seconds")}</label>
+        {err && <p className="set-hint err">{err}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh" disabled={busy} onClick={go}>{busy ? t("commit.busy") : t("hist.rollback")}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ================================================================== OpenFlow */
+function OpenFlowView({ ctx }) {
+  const { t, call } = ctx;
+  const [what, setWhat] = useState("flows");
+  const [text, setText] = useState(null);
+  const [err, setErr] = useState("");
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    setBusy(true);
+    try { setText(await call(`/grisma/openflow?what=${what}`)); setErr(""); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }, [call, what]);
+  useEffect(() => { setText(null); load(); }, [load]);
+  const lines = String(text || "").split("\n").filter((l) => l.trim());
+  const shown = q ? lines.filter((l) => l.toLowerCase().includes(q.toLowerCase())) : lines;
+  return (
+    <div className="ga-page">
+      <div className="mgr-toolbar">
+        <h2 className="mgr-h2">OpenFlow</h2>
+        <span className="acct-seg ga-seg">
+          {["flows", "groups", "ports"].map((w) => <button key={w} className={what === w ? "on" : ""} onClick={() => setWhat(w)}>{t("of." + w)}</button>)}
+        </span>
+        <input className="mgr-search" placeholder={t("of.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="mgr-spacer" />
+        <span className="mgr-dim">{t("of.lines", { n: shown.length, all: lines.length })}</span>
+        <button className="copy-btn" disabled={busy} onClick={load}>{t("common.refresh")}</button>
+      </div>
+      <p className="set-hint">{t("of.lead")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      {text == null ? <p className="mgr-dim">{t("app.loading")}</p> : <pre className="ga-pre mono ga-of">{shown.join("\n") || t("of.empty")}</pre>}
+    </div>
+  );
+}
+
+/* ================================================================== alerts and events */
+function EventsView({ ctx }) {
+  const { t, call } = ctx;
+  const [alerts, setAlerts] = useState(null);
+  const [events, setEvents] = useState(null);
+  const [kind, setKind] = useState("");
+  const [q, setQ] = useState("");
+  const load = useCallback(async () => {
+    const [a, e] = await Promise.allSettled([call("/grism/task/get_alerts"), call("/grism/task/get_events?limit=500")]);
+    if (a.status === "fulfilled") setAlerts(a.value);
+    if (e.status === "fulfilled") setEvents((e.value.events || []).slice().reverse());
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  useInterval(load, 10000);
+  const act = A.sortAlerts(alerts?.active);
+  const kinds = [...new Set((events || []).map((e) => e.kind))].sort();
+  const shown = (events || []).filter((e) => (!kind || e.kind === kind) && (!q || String(e.text).toLowerCase().includes(q.toLowerCase())));
+  return (
+    <div className="ga-page">
+      <h2 className="mgr-h2">{t("ev.alerts")}</h2>
+      {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim ga-mt">{t("ev.noAlerts")}</p> : (
+        <table className="acct-table mgr-table ga-mt">
+          <thead><tr><th>{t("ev.sev")}</th><th>{t("ev.what")}</th><th>{t("ev.since")}</th></tr></thead>
+          <tbody>{act.map((a) => (
+            <tr key={a.key}><td><SevTag t={t} s={a.severity} /></td><td>{a.text}</td><td className="mono mgr-nowrap">{A.fmtTime(a.since)}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+      <div className="mgr-toolbar ga-mt2">
+        <h2 className="mgr-h2">{t("ev.events")}</h2>
+        <select className="ga-select" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">{t("ev.allKinds")}</option>
+          {kinds.map((k) => <option key={k} value={k}>{t("ev.kind." + k) === "ev.kind." + k ? k : t("ev.kind." + k)}</option>)}
+        </select>
+        <input className="mgr-search" placeholder={t("ev.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {!events ? <p className="mgr-dim">{t("app.loading")}</p> : shown.length === 0 ? <p className="mgr-empty">{t("ev.none")}</p> : (
+        <table className="acct-table mgr-table mgr-ev-table">
+          <thead><tr><th>{t("ev.time")}</th><th>{t("ev.kind")}</th><th>{t("ev.what")}</th></tr></thead>
+          <tbody>{shown.map((e) => (
+            <tr key={e.id}><td className="mono mgr-nowrap">{A.fmtTime(e.ts)}</td>
+              <td><span className="mgr-tag">{t("ev.kind." + e.kind) === "ev.kind." + e.kind ? e.kind : t("ev.kind." + e.kind)}</span></td>
+              <td>{e.text}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/* ================================================================== the terminal */
+function TerminalView({ ctx, hidden, onChanged }) {
+  const { t, call } = ctx;
+  const [sid, setSid] = useState(null);
+  const [lines, setLines] = useState([]);        // [{ k: "in" | "out" | "err" | "info", s }]
+  const [prompt, setPrompt] = useState("");
+  const [v, setV] = useState("");
+  const [busy, setBusy] = useState(false);
+  const hist = useRef({ list: [], at: -1 });
+  const box = useRef(null);
+  const inp = useRef(null);
+  const out = (k, s) => setLines((ls) => ls.concat([{ k, s }]).slice(-2000));
+  const open = useCallback(async () => {
+    try {
+      const r = await call("/grisma/cli/open", { method: "POST", body: {} });
+      setSid(r.id); setPrompt(r.prompt); out("info", r.banner);
+    } catch (e) { out("err", e.message); }
+  }, [call]);
+  useEffect(() => { open(); }, [open]);
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [lines]);
+  useEffect(() => { if (!hidden) inp.current?.focus(); }, [hidden]);
+  const run = async (line) => {
+    out("in", prompt + line);
+    if (line.trim()) { hist.current.list.push(line); hist.current.at = -1; }
+    if (!sid) { out("err", t("term.closed")); return; }
+    if (line.trim() === "clear") { setLines([]); return; }
+    setBusy(true);
+    try {
+      const r = await call("/grisma/cli/run", { method: "POST", body: { id: sid, line } });
+      if (r.output) out("out", r.output.replace(/\n$/, ""));
+      if (r.ended) { setSid(null); setPrompt(""); out("info", t("term.ended")); }
+      else setPrompt(r.prompt);
+      if (/^\s*(commit|confirm|rollback)\b/.test(line)) onChanged?.();
+    } catch (e) {
+      if (e.status === 410) { setSid(null); setPrompt(""); out("err", t("term.closed")); }
+      else out("err", e.message);
+    } finally { setBusy(false); requestAnimationFrame(() => inp.current?.focus()); }
+  };
+  const complete = async () => {
+    if (!sid) return;
+    try {
+      const r = await call("/grisma/cli/complete", { method: "POST", body: { id: sid, line: v } });
+      const c = r.candidates || [];
+      if (c.length === 1) {
+        const parts = v.split(" ");
+        parts[parts.length - 1] = c[0];
+        setV(parts.join(" ") + " ");
+      } else if (c.length > 1) {
+        out("in", prompt + v);
+        out("out", c.join("  "));
+        let pre = c[0];
+        for (const x of c) while (!x.startsWith(pre)) pre = pre.slice(0, -1);
+        const parts = v.split(" ");
+        if (pre.length > parts[parts.length - 1].length) { parts[parts.length - 1] = pre; setV(parts.join(" ")); }
+      }
+    } catch { /* nothing to offer */ }
+  };
+  const key = (e) => {
+    const H = hist.current;
+    if (e.key === "Enter") { e.preventDefault(); const l = v; setV(""); run(l); }
+    else if (e.key === "Tab") { e.preventDefault(); complete(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (!H.list.length) return; H.at = H.at < 0 ? H.list.length - 1 : Math.max(0, H.at - 1); setV(H.list[H.at]); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); if (H.at < 0) return; H.at++; if (H.at >= H.list.length) { H.at = -1; setV(""); } else setV(H.list[H.at]); }
+    else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); setLines([]); }
+    else if (e.key === "c" && e.ctrlKey && !window.getSelection()?.toString()) { e.preventDefault(); out("in", prompt + v + "^C"); setV(""); }
+  };
+  return (
+    <div className="ga-page ga-term-page" hidden={hidden}>
+      <div className="mgr-toolbar"><h2 className="mgr-h2">{t("tab.terminal")}</h2><span className="mgr-spacer" />
+        <span className="mgr-dim">{t("term.hint")}</span>
+        {!sid && <button className="copy-btn" onClick={() => { setLines([]); open(); }}>{t("term.reopen")}</button>}</div>
+      <div className="ga-term mono" ref={box} onMouseUp={() => { if (!window.getSelection()?.toString()) inp.current?.focus(); }}>
+        {lines.map((l, i) => <div key={i} className={"ga-term-" + l.k}>{l.s}</div>)}
+        {sid && (
+          <div className="ga-term-line">
+            <span className="ga-term-prompt">{prompt}</span>
+            <input ref={inp} className="ga-term-input mono" value={v} disabled={busy} spellCheck={false} autoComplete="off"
+              onChange={(e) => setV(e.target.value)} onKeyDown={key} aria-label={t("tab.terminal")} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================== system */
+function SystemView({ ctx }) {
+  const { t, call, caps, priv } = ctx;
+  const [sys, setSys] = useState(null);
+  const [vers, setVers] = useState(null);
+  const load = useCallback(async () => {
+    const [s, v] = await Promise.allSettled([call("/grism/task/get_system_status"), call("/grism/task/get_service_versions")]);
+    if (s.status === "fulfilled") setSys(s.value);
+    if (v.status === "fulfilled") setVers(v.value);
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  useInterval(load, 10000);
+  const dev = caps?.device || {};
+  const mem = A.memPct(sys?.mem_usage);
+  return (
+    <div className="ga-page">
+      <div className="sys-grid">
+        <div className="sys-card">
+          <div className="sys-card-title">{t("ov.device")}</div>
+          <dl className="mgr-kv">
+            <dt>{t("sys.model")}</dt><dd>{dev.model}</dd>
+            <dt>{t("sys.hardware")}</dt><dd className="mono">{dev.hardware}</dd>
+            <dt>{t("sys.platform")}</dt><dd className="mono mgr-trunc">{dev.platform}</dd>
+            <dt>{t("sys.serial")}</dt><dd className="mono">{dev.serial}</dd>
+            <dt>MAC</dt><dd className="mono">{dev.mac}</dd>
+            <dt>{t("sys.ports")}</dt><dd>{caps?.front_ports}</dd>
+            {(caps?.management || []).map((m) => <Fragment key={m.name}><dt>{m.name}</dt><dd className="mono">{m.ip} / {m.netmask} <span className="mgr-dim">{m.role}</span></dd></Fragment>)}
+          </dl>
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("sys.versions")}</div>
+          <dl className="mgr-kv">{vers && Object.entries(vers).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></Fragment>)}</dl>
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("sys.status")}<span className="sys-card-metric">{sys?.uptime}</span></div>
+          {sys ? (
+            <>
+              <dl className="mgr-kv">
+                <dt>{t("sys.load")}</dt><dd className="mono">{(sys.loadavg || "").split(" ").slice(0, 3).join(" ")}</dd>
+                <dt>{t("ov.mem")}</dt><dd className="mono">{mem}% · {A.fmtBytes((sys.mem_usage?.[0] || 0) * 1024)}</dd>
+              </dl>
+              <div className="ga-cores">{(sys.cpu_usage || []).map((c, i) => (
+                <div key={i} className="ga-core" title={`CPU ${i}: ${c}%`}><div style={{ height: Math.min(100, c) + "%" }} /></div>
+              ))}</div>
+              <table className="acct-table ga-mt"><tbody>
+                {(sys.disk_usage || []).map((d) => <tr key={d[1]}><td className="mono">{d[1]}</td><td className="mono mgr-dim">{d[0]}</td><td className="num mono">{d[4] ?? ""}</td></tr>)}
+              </tbody></table>
+            </>
+          ) : <p className="mgr-dim">{t("app.loading")}</p>}
+        </div>
+        <div className="sys-card">
+          <div className="sys-card-title">{t("sys.env")}</div>
+          {sys ? (
+            <dl className="mgr-kv">
+              {Object.entries(sys.Temperature || {}).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{v}</dd></Fragment>)}
+              {(sys.Fan || []).map((f) => <Fragment key={"f" + f.Index}><dt>{f.Name}</dt><dd className={"mono" + (f.Fault ? " mgr-bad" : "")}>{f.Fault ? t("sys.fault") : f.Speed + " rpm"}</dd></Fragment>)}
+              {(sys.Rpsu || []).map((p) => <Fragment key={"p" + p.Index}><dt>PSU{p.Index}</dt>
+                <dd className={!p.Present ? "mgr-dim" : p.Powered ? "mgr-ok" : "mgr-bad"}>{!p.Present ? t("sys.absent") : p.Powered ? t("sys.powered") : t("sys.notPowered")} <span className="mgr-dim">{p.Model}</span></dd></Fragment>)}
+            </dl>
+          ) : <p className="mgr-dim">{t("app.loading")}</p>}
+        </div>
+      </div>
+      {priv >= A.PRIV.admin && <TokensCard ctx={ctx} />}
+      {priv >= A.PRIV.admin && <BackupCard ctx={ctx} />}
+    </div>
+  );
+}
+
+function TokensCard({ ctx }) {
+  const { t, call } = ctx;
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState("");
+  const [form, setForm] = useState(null);
+  const [made, setMade] = useState(null);
+  const load = useCallback(async () => { try { setList((await call("/grism/task/get_api_tokens")).tokens); } catch (e) { setErr(e.message); } }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const create = async () => {
+    setErr("");
+    try {
+      const r = await call("/grism/task/create_api_token", { method: "POST", body: { name: form.name.trim(), priv: Number(form.priv),
+        expires_days: Number(form.days) || 0, hosts: A.splitList(form.hosts) } });
+      setMade(r); setForm(null); load();
+    } catch (e) { setErr(e.message); }
+  };
+  const del = async (name) => { try { await call("/grism/task/delete_api_token", { method: "POST", body: { name } }); load(); } catch (e) { setErr(e.message); } };
+  return (
+    <div className="sys-card ga-mt2">
+      <div className="sys-card-title">{t("tok.title")}
+        {!form && <button className="copy-btn ga-ml-auto" onClick={() => { setMade(null); setForm({ name: "", priv: 1, days: 0, hosts: "" }); }}>＋ {t("tok.new")}</button>}</div>
+      <p className="set-hint">{t("tok.lead")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      {made && <div className="ga-result ok"><b>{t("tok.made", { name: made.name })}</b> <code className="mono ga-token">{made.token}</code>
+        <button className="copy-btn" onClick={() => navigator.clipboard?.writeText(made.token)}>{t("common.copy")}</button></div>}
+      {form && (
+        <div className="mgr-row2 ga-mt">
+          <label className="ml"><span>{t("tok.name")}</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label className="ml"><span>{t("tok.level")}</span><select value={form.priv} onChange={(e) => setForm({ ...form, priv: e.target.value })}>
+            {[1, 5, 10].map((p) => <option key={p} value={p}>{t("role." + A.roleOf(p))}</option>)}</select></label>
+          <label className="ml"><span>{t("tok.days")}</span><input type="number" min={0} value={form.days} onChange={(e) => setForm({ ...form, days: e.target.value })} /></label>
+          <label className="ml"><span>{t("tok.hosts")}</span><input value={form.hosts} placeholder="192.168.1.56" onChange={(e) => setForm({ ...form, hosts: e.target.value })} /></label>
+          <div className="mgr-buttons"><button className="copy-btn" onClick={() => setForm(null)}>{t("common.cancel")}</button>
+            <button className="sys-refresh" disabled={!form.name.trim()} onClick={create}>{t("tok.create")}</button></div>
+        </div>
+      )}
+      {list && (list.length === 0 ? <p className="mgr-dim">{t("tok.none")}</p> : (
+        <table className="acct-table mgr-table ga-mt">
+          <thead><tr><th>{t("tok.name")}</th><th>{t("tok.level")}</th><th>{t("tok.hosts")}</th><th>{t("tok.expires")}</th><th>{t("tok.used")}</th><th /></tr></thead>
+          <tbody>{list.map((k) => (
+            <tr key={k.name}><td className="mono">{k.name}</td><td>{t("role." + A.roleOf(k.priv))}</td><td className="mono">{(k.hosts || []).join(", ") || t("tok.anyHost")}</td>
+              <td className="mono">{k.expires ? A.fmtTime(k.expires) : t("tok.never")}</td>
+              <td className="mono mgr-dim">{k.last_used ? A.fmtTime(k.last_used) + " · " + (k.last_from || "") : "–"}</td>
+              <td className="mgr-act"><button className="copy-btn" onClick={() => del(k.name)}>{t("common.delete")}</button></td></tr>
+          ))}</tbody>
+        </table>
+      ))}
+    </div>
+  );
+}
+
+function BackupCard({ ctx }) {
+  const { t, call } = ctx;
+  const [busy, setBusy] = useState(false);
+  const [r, setR] = useState(null);
+  const [err, setErr] = useState("");
+  const make = async () => {
+    setBusy(true); setErr("");
+    try { setR(await call("/grism/task/backup", { method: "POST" })); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="sys-card ga-mt2">
+      <div className="sys-card-title">{t("bk.title")}</div>
+      <p className="set-hint">{t("bk.lead")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="mgr-buttons left">
+        <button className="sys-refresh" disabled={busy} onClick={make}>{busy ? t("common.working") : t("bk.make")}</button>
+        {r && <a className="copy-btn" href="/grism/task/download_backup">{t("bk.download", { n: (r.files || []).length, size: A.fmtBytes(r.size) })}</a>}
+      </div>
+    </div>
+  );
+}

@@ -15,6 +15,8 @@ C.setDomParser(XmlDomParser);   // browsers have DOMParser; Node needs one injec
 import { I18N, makeT } from "./i18n.js";
 import * as MG from "./manager/mgr-core.js";
 import { MI18N } from "./manager/manager-i18n.js";
+import * as GA from "./grisma/grisma-core.js";
+import { AI18N } from "./grisma/grisma-i18n.js";
 import { readFileSync } from "node:fs";
 
 let _pass = 0, _fail = 0;
@@ -6089,6 +6091,10 @@ group("manager: node list");
       && !MG.canOpenStudio(ga) && MG.deviceConsoleUrl(ga) === "https://192.168.1.140/"
       && MG.studioOf({ ...ga, studio: { source: "manager", version: "2.388.3", reason: "unchecked" } }) === null
       && MG.deviceConsoleUrl({ address: "fd00::5" }) === "https://[fd00::5]/");
+    check("deviceConsoleUrl: the agent's web UI at the node's port once the manager says it serves one",
+      MG.deviceConsoleUrl({ ...ga, port: 8443, web_ui: true }) === "https://192.168.1.140:8443/"
+      && MG.deviceConsoleUrl({ ...ga, port: 8443, web_ui: false }) === "https://192.168.1.140/"
+      && MG.deviceConsoleUrl({ address: "fd00::5", port: 8443, web_ui: true }) === "https://[fd00::5]:8443/");
   }
   check("search: every word somewhere", MG.filterNodes(list, "g8s site-a").length === 1
     && MG.filterNodes(list, "arm64").length === 3 && MG.filterNodes(list, "").length === 4 && MG.filterNodes(list, "nothing").length === 0);
@@ -6303,7 +6309,8 @@ group("lint");
   let out = "", failed = false;
   try {
     execFileSync("npx", ["eslint", "GrismStudio.jsx", "grism-core.js", "i18n.js", "test.js", "api-base.js", "main.jsx",
-      "manager/Manager.jsx", "manager/mgr-core.js", "manager/manager-i18n.js", "manager/main.jsx"],
+      "manager/Manager.jsx", "manager/mgr-core.js", "manager/manager-i18n.js", "manager/main.jsx",
+      "grisma/GrismA.jsx", "grisma/grisma-core.js", "grisma/grisma-i18n.js", "grisma/main.jsx"],
       { cwd: new URL(".", import.meta.url).pathname, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) { failed = true; out = String(e.stdout || "") + String(e.stderr || ""); }
   if (failed) console.log(out.split("\n").filter((l) => l.trim()).slice(0, 12).join("\n"));
@@ -6835,6 +6842,153 @@ group("ACL module tables");
   const cont2 = enc.encode("2026-12-10 01:00:00 [ERROR] boom\n  at a\n");
   cw = C.logWindowGrow(cw, cont2.subarray(cont.length - 1), cont.length - 1, cont2.length);
   check("a carried-on line written after its row joins it", cw.nRows === 1 && cw.asc[0].text === "boom\n  at a");
+}
+
+
+/* ---------- GRISM-A: the configuration text ---------- */
+group("GRISM-A configuration text");
+{
+  const T = `match-mode v4
+# the lab's filters
+filter F1
+  ip.src == 10.0.0.0/8
+  tcp
+filter F2 all
+  # web
+  tcp.dstport == 443
+  ip.dst == "10.1.1.1" _idle_timeout=30
+output O1
+  port P5
+  Q 101 priority=3
+rules P1
+  # first
+  10 match F1, F2 all to P2, O1 load-balance
+  20 match !F2 to drop
+  30 to P4
+rules P3, P4
+  20 to P9
+  10 match F1 to P8
+macro mec active=mirror
+  cell_port P25
+low-level
+  group id=1 type=all
+`;
+  const c = GA.readConfig(T);
+  check("filters, outputs, rules, macros, match mode read", c.filters.length === 2 && c.outputs.length === 1 && c.rules.length === 2
+    && c.macros.length === 1 && c.macros[0].macro === "mec" && c.matchMode === "v4" && c.lowLevel);
+  check("the low-level block is one the tables do not show", c.other.length === 1 && c.other[0].word === "low-level");
+  const f2 = c.filters[1].filter;
+  check("a filter: all, its comment, a quoted value, an attribute", f2.id === "2" && f2.all && f2.finds[0].comment === "web"
+    && f2.finds[2].val === "10.1.1.1" && f2.finds[2].attrs[0][0] === "_idle_timeout");
+  check("a field without a relation", c.filters[0].filter.finds[1].name === "tcp" && c.filters[0].filter.finds[1].rel === "");
+  const r1 = c.rules[0].rules;
+  check("a rule: filters, all, outputs, load-balance, its comment", r1.ingress.join() === "P1" && r1.rules[0].match.join() === "F1,F2"
+    && r1.rules[0].ftype === "all" && r1.rules[0].outs.join() === "P2,O1" && r1.rules[0].otype === "load-balance" && r1.rules[0].comments[0] === "first");
+  check("a negated filter and a drop", r1.rules[1].match[0] === "!F2" && r1.rules[1].outs[0] === "drop");
+  check("a rule for every packet", r1.rules[2].match === null);
+  check("a numbered block reads in its numbers' order", c.rules[1].rules.rules[0].outs[0] === "P8" && c.rules[1].rules.ingress.join() === "P3,P4");
+  check("formatRules numbers 10, 20, ... in order", GA.formatRules(c.rules[1].rules).join("\n") === "rules P3, P4\n  10 match F1 to P8\n  20 to P9");
+  check("formatRules writes a rule as it was read",
+    GA.formatRules(r1).join("\n") === "rules P1\n  # first\n  10 match F1, F2 all to P2, O1 load-balance\n  20 match !F2 to drop\n  30 to P4");
+  check("formatFilter writes a filter as it was read",
+    GA.formatFilter(f2).join("\n") === 'filter F2 all\n  # web\n  tcp.dstport == 443\n  ip.dst == 10.1.1.1 _idle_timeout=30');
+  check("formatOutput writes an output as it was read", GA.formatOutput(c.outputs[0].output).join("\n") === "output O1\n  port P5\n  Q 101 priority=3");
+  // a rewrite of one block leaves every other line as it was
+  const T2 = GA.replaceBlock(T, c.filters[0], GA.formatFilter({ ...c.filters[0].filter, finds: [{ name: "udp", rel: "", val: "", attrs: [] }] }));
+  const d = GA.diffLines(T, T2);
+  check("replaceBlock changes that block's lines only", GA.diffCounts(d).removed === 2 && GA.diffCounts(d).added === 1
+    && d.filter((x) => x.t !== " ").every((x) => ["  ip.src == 10.0.0.0/8", "  tcp", "  udp"].includes(x.s)));
+  const T3 = GA.replaceBlock(T, c.outputs[0], null);
+  check("replaceBlock(null) takes the block out", !T3.includes("output O1") && T3.includes("filter F2 all") && T3.includes("rules P1"));
+  const T4 = GA.insertBlock(T, "filter", GA.formatFilter({ id: "3", all: false, attrs: [], finds: [{ name: "udp", rel: "", val: "", attrs: [] }] }));
+  check("insertBlock puts a filter after the last filter", T4.indexOf("filter F3") > T4.indexOf("filter F2") && T4.indexOf("filter F3") < T4.indexOf("output O1"));
+  const T5 = GA.insertBlock("rules P1\n  10 to P2\n", "filter", ["filter F1", "  tcp"]);
+  check("... and before the rules when there is no filter yet", T5 === "filter F1\n  tcp\nrules P1\n  10 to P2\n");
+  const T6 = GA.insertBlock("# about P1\nrules P1\n  10 to P2\n", "output", ["output O1", "  port P3"]);
+  check("... above the comment that belongs to the rules", T6.startsWith("output O1\n  port P3\n# about P1\n"));
+  check("insertBlock into an empty text", GA.insertBlock("", "rules", ["rules P1", "  10 to P2"]) === "rules P1\n  10 to P2\n");
+  check("nextId: one above the highest", GA.nextId(c.filters.map((b) => b.filter)) === "3" && GA.nextId([]) === "1");
+  check("usesOf: the rules naming a filter", GA.usesOf(c, "filter", "1").length === 2 && GA.usesOf(c, "filter", "2").length === 2
+    && GA.usesOf(c, "output", "1").length === 1);
+  check("describeOut: an output with its port and changes", GA.describeOut(c, "O1").port === "P5" && GA.describeOut(c, "O1").mods === "Q 101"
+    && GA.describeOut(c, "O9").kind === "missing" && GA.describeOut(c, "drop").kind === "drop" && GA.describeOut(c, "0").kind === "drop");
+  check("describeFilter: conditions, negation, missing", GA.describeFilter(c, "!F2").neg && GA.describeFilter(c, "F1").conds[0] === "ip.src == 10.0.0.0/8"
+    && GA.describeFilter(c, "F7").missing);
+  // what the tables cannot show stays out of them, whole
+  const odd = GA.readConfig("filter F1\n  find name=tcp\n    x\nrules P1\n  10 bogus line\noutput O1\n  port P1\n");
+  check("a filter or rules block the tables cannot show goes to `other`", odd.filters.length === 0 && odd.rules.length === 0 && odd.other.length === 2
+    && odd.outputs.length === 1);
+}
+group("GRISM-A rule lines");
+{
+  const R = (s) => GA.parseRule(s);
+  const r = R('10 match F1, F2 any to P2 duplicate fid-type=x');
+  check("parseRule: number, filters, any, out, duplicate, an attribute", r.num === 10 && r.match.join() === "F1,F2" && r.ftype === "any"
+    && r.outs.join() === "P2" && r.otype === "duplicate" && r.fidAttr === "x");
+  check("parseRule: commas or spaces", R("match F1 F2 to P2,P3").match.length === 2 && R("match F1 F2 to P2,P3").outs.join() === "P2,P3");
+  let threw = 0;
+  for (const bad of ["match F1", "to", "match to P2", "10 match F1 to P2 bogus=1", "foo to P2"]) { try { R(bad); } catch { threw++; } }
+  check("parseRule refuses what the agent refuses", threw === 5);
+  for (const s of ["match F1 to P2", "match F1, F2 all to O1, P5 load-balance", "to drop", "match !F3 to P4, P5 fast-failover",
+                   'match F1 to P2 out-type="odd one"'])
+    check("ruleText(parseRule(x)) === x: " + s, GA.ruleText(R(s)) === s);
+  check("ruleText leaves duplicate, the default, out", GA.ruleText(R("to P2, P3 duplicate")) === "to P2, P3");
+  check("tokenize: quotes, escapes, attributes", JSON.stringify(GA.tokenize('a "b c" d="e f" g=h "i=j" "k\\"l\\nm"').map((t) => [t.v, t.attr ? t.name : ""]))
+    === JSON.stringify([["a", ""], ["b c", ""], ["e f", "d"], ["h", "g"], ["i=j", ""], ['k"l\nm', ""]]));
+  check("quote: plain words stay, the rest is quoted and escaped", GA.quote("P1") === "P1" && GA.quote("a b") === '"a b"'
+    && GA.quote('x"y') === '"x\\"y"' && GA.quote("") === '""' && GA.quote("a=b") === '"a=b"' && GA.quote("#x") === '"#x"');
+  let open = false;
+  try { GA.tokenize('"abc'); } catch { open = true; }
+  check("tokenize: an open quote throws", open);
+  const P = (s) => GA.ruleProblems(R(s)).join();
+  check("ruleProblems: load-balancing over an output is what x2s refuses", P("match F1 to O1, P5 load-balance") === "lbPortsOnly");
+  check("ruleProblems: ... over nine ports too", P("to P1 P2 P3 P4 P5 P6 P7 P8 P9 load-balance") === "lbMax8"
+    && P("to P1 P2 P3 P4 P5 P6 P7 P8 load-balance") === "");
+  check("ruleProblems: an output may be copied to or failed over to", P("to O1, P5") === "" && P("to O1, P5 fast-failover") === "" && P("to drop") === "");
+}
+group("GRISM-A diff, ports, formats");
+{
+  const d = GA.diffLines("a\nb\nc\nd\n", "a\nc\nd\ne\n");
+  check("diffLines: a removal and an addition", JSON.stringify(d.map((x) => x.t + x.s)) === JSON.stringify([" a", "-b", " c", " d", "+e"]));
+  check("diffLines: line numbers on both sides", d[2].a === 3 && d[2].b === 2 && d[4].b === 4 && d[1].a === 2);
+  check("diffLines: empty to something", GA.diffCounts(GA.diffLines("", "x\ny\n")).added === 2 && GA.diffLines("", "").length === 0);
+  const big = Array.from({ length: 50 }, (_, i) => "l" + i).join("\n");
+  const fd = GA.foldDiff(GA.diffLines(big, big.replace("l25", "X")));
+  check("foldDiff folds the long unchanged runs", fd.filter((x) => x.t === "fold").length === 2 && fd.length === 10 && fd[0].t === "fold" && fd[0].n === 22);
+  check("sameText ignores the trailing blanks", GA.sameText("a\n", "a") && !GA.sameText("a", "b"));
+  check("errorLine: from the field or the message", GA.errorLine("x", 7) === 7 && GA.errorLine("line 12: oops") === 12 && GA.errorLine("x2s: no") === 0);
+  check("comparePorts: natural order, lanes after their cage", ["P10", "P2", "P49_2", "P49", "P1", "P49_1"].sort(GA.comparePorts).join() === "P1,P2,P10,P49,P49_1,P49_2");
+  const ports = [];
+  for (let i = 1; i <= 48; i++) ports.push({ name: "P" + i, physical: "te-1/1/" + i });
+  for (let i = 49; i <= 54; i++) ports.push({ name: "P" + i, physical: "xe-1/1/" + (i - 48) });
+  ports.push({ name: "P49_1", physical: "xe-1/1/1.1" }, { name: "P55", physical: "me-1/1/1" });
+  const g = GA.panelGroups(ports);
+  check("panelGroups: SFP+, QSFP and the rest", g.map((x) => x.kind).join() === "sfp,qsfp,other");
+  check("... odd cages on top, even below", g[0].top[0].name === "P1" && g[0].bottom[0].name === "P2" && g[0].top.length === 24
+    && g[1].top.map((p) => p.name).join() === "P49,P51,P53");
+  check("... a broken-out lane after the cages", g[1].lanes.map((p) => p.name).join() === "P49_1");
+  check("fmtRate", GA.fmtRate(0) === "0" && GA.fmtRate(0.5) === "500 kbps" && GA.fmtRate(12.34) === "12.3 Mbps" && GA.fmtRate(2500) === "2.50 Gbps");
+  check("fmtSpeed", GA.fmtSpeed(10000) === "10G" && GA.fmtSpeed(100) === "100M" && GA.fmtSpeed(0) === "");
+  const w = { flows: "flows", groups: "groups", kept: "kept", changed: "changed", added: "added", removed: "removed", nothing: "none" };
+  check("planText", GA.planText({ flows: { kept: 3, changed: 1, added: 0, removed: 0 }, groups: { kept: 0, added: 1, removed: 0 } }, w)
+    === "flows 3 kept, 1 changed; groups 1 added" && GA.planText({ flows: {}, groups: {} }, w) === "none" && GA.planText(null, w) === "");
+  check("revState", GA.revState({ rev: 5 }, 5, { rev: 5 }) === "pending" && GA.revState({ rev: 4, rolled_back: { ts: 1 } }, 5, null) === "rolledBack"
+    && GA.revState({ rev: 5 }, 5, null) === "current" && GA.revState({ rev: 3, confirmed: { ts: 1 } }, 5, null) === "confirmed");
+  check("memPct", GA.memPct([1000, 250]) === 75 && GA.memPct(null) === null);
+  check("roleOf", GA.roleOf(15) === "admin" && GA.roleOf(10) === "config" && GA.roleOf(5) === "operator" && GA.roleOf(1) === "view");
+}
+group("GRISM-A words");
+{
+  const en = Object.keys(AI18N.en), zh = Object.keys(AI18N["zh-TW"]);
+  check("both languages have the same keys", en.length === zh.length && en.every((k) => k in AI18N["zh-TW"]));
+  check("no Chinese entry still holds the English text", en.filter((k) => AI18N.en[k] === AI18N["zh-TW"][k]
+    && /[a-z]{4}/.test(AI18N.en[k]) && !["app.title", "tab.openflow"].includes(k)).length === 0);
+  const src = readFileSync(new URL("./grisma/GrismA.jsx", import.meta.url), "utf8");
+  const used = [...src.matchAll(/\bt\("([a-zA-Z]+\.[a-zA-Z0-9.-]+)"/g)].map((m) => m[1]).filter((k) => !k.endsWith("."));
+  const missing = [...new Set(used)].filter((k) => !(k in AI18N.en));
+  check("every key the page uses is in the dictionary" + (missing.length ? ": " + missing.join(", ") : ""), missing.length === 0);
+  const zhVals = Object.values(AI18N["zh-TW"]).join("");
+  check("the Chinese words are Traditional", !/[这们设备连删机过录选项检认组规则]/.test(zhVals));
 }
 
 /* ---------- results ---------- */

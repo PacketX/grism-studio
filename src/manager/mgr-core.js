@@ -23,12 +23,16 @@ export function isProblem(n) {
    (the user's rule, 2026-11-26): a page that signs in and then fails call by
    call tells less than the status does. The manager refuses the page too. */
 /* A GRISM-A switch (line "grism-a", its GRISM-A agent; GRISM-A-series agent/): managed like a node,
-   but it carries no Studio yet -- its own web console, the Go www on its port 443, opens in a tab of its own. */
+   but no Studio of the manager's opens over it -- its own web page opens in a tab of its own: the agent's
+   web UI at the node's own port (https://<address>:8443/) once the manager says the agent serves one
+   (`web_ui`, from its capabilities' agent.ui -- agent 0.3.0, phase 3), else the Go www on its port 443. */
 export const isGrismA = (n) => String(n?.line || "").toLowerCase() === "grism-a";
 export const canOpenStudio = (n) => nodeStatus(n) === "online" && !isGrismA(n);
 export function deviceConsoleUrl(n) {
   const a = String(n?.address || "").trim();
-  return "https://" + (a.includes(":") && !a.startsWith("[") ? "[" + a + "]" : a) + "/";
+  const host = a.includes(":") && !a.startsWith("[") ? "[" + a + "]" : a;
+  const port = Number(n?.port) || 0;
+  return "https://" + host + (n?.web_ui && port && port !== 443 ? ":" + port : "") + "/";
 }
 
 /* The backup list by whose backups they are (manager 0.21.0; the user, 2026-12-09: 備份清單如果所有節點都顯示

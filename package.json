@@ -9,7 +9,9 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "build:manager": "vite build -c vite.manager.config.js",
-    "dev:manager": "vite -c vite.manager.config.js"
+    "dev:manager": "vite -c vite.manager.config.js",
+    "build:grisma": "vite build -c vite.grisma.config.js",
+    "dev:grisma": "vite -c vite.grisma.config.js"
   },
   "dependencies": {
     "react": "^19.2.8",

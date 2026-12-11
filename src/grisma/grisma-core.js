@@ -1,0 +1,531 @@
+/* ============================================================
+   GRISM-A web UI -- the pure logic: the configuration text read into blocks
+   for the structured views and written back, line diffs, the port panel,
+   formatting. No React; tested in test.js.
+
+   The configuration's text is the agent's (`grism_a/config.py`): top-level
+   statements at the left margin (`filter F1`, `output O1`, `rules P1`, `macro
+   mec`, `low-level`, `match-mode v4`, ...), their lines indented two spaces
+   under them, `#` comments anywhere. The agent parses it (check, commit,
+   convert); this file only reads it far enough to draw the rules, filters and
+   outputs as tables and to rewrite one statement when one is edited -- every
+   other line of the text stays byte for byte as it was.
+   ============================================================ */
+
+export const PRIV = { view: 1, operator: 5, config: 10, admin: 15 };
+export const roleOf = (p) => (p >= 15 ? "admin" : p >= 10 ? "config" : p >= 5 ? "operator" : "view");
+
+export const INDENT = "  ";
+export const RELATIONS = ["==", "!=", ">=", "<=", ">", "<"];
+export const FID_TYPES = ["any", "all"];
+export const OUT_TYPES = ["duplicate", "load-balance", "fast-failover"];
+const PLAIN = /^[^\s"#=]+$/;
+const ATTR = /^([A-Za-z_][\w.-]*)=(.*)$/s;
+
+/* ---------- words ---------- */
+
+/* [{ v, q, attr, name }] of one line, as config.tokenize: a quoted word is a value even with an `=` in it,
+   `name=value` (the value maybe quoted) is an attribute. Throws on a quote left open. */
+export function tokenize(line) {
+  const out = [];
+  let i = 0;
+  const n = line.length;
+  const readQuoted = (j) => {
+    let k = j + 1;
+    let buf = "";
+    while (k < n) {
+      const ch = line[k];
+      if (ch === "\\" && k + 1 < n) { buf += line[k + 1] === "n" ? "\n" : line[k + 1]; k += 2; continue; }
+      if (ch === '"') return [buf, k + 1];
+      buf += ch; k++;
+    }
+    throw new Error("a quote is not closed");
+  };
+  while (i < n) {
+    if (/\s/.test(line[i])) { i++; continue; }
+    if (line[i] === '"') { const [v, j] = readQuoted(i); out.push({ v, q: true, attr: false, name: null }); i = j; continue; }
+    let j = i;
+    while (j < n && !/\s/.test(line[j])) {
+      if (line[j] === '"' && j > i && line[j - 1] === "=") break;
+      j++;
+    }
+    const word = line.slice(i, j);
+    if (j < n && line[j] === '"' && word.endsWith("=")) {
+      const [v, k] = readQuoted(j);
+      out.push({ v, q: true, attr: true, name: word.slice(0, -1) });
+      i = k;
+      continue;
+    }
+    const m = ATTR.exec(word);
+    if (m) out.push({ v: m[2], q: false, attr: true, name: m[1] });
+    else out.push({ v: word, q: false, attr: false, name: null });
+    i = j;
+  }
+  return out;
+}
+
+export function quote(s) {
+  s = String(s ?? "");
+  if (s && PLAIN.test(s)) return s;
+  return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"';
+}
+
+const attrsText = (attrs) => (attrs || []).map(([k, v]) => " " + k + "=" + quote(v)).join("");
+
+/* A list of ports, outputs or filters as written in a rule: words split on commas and spaces. */
+export const splitList = (s) => String(s || "").split(/[\s,]+/).filter(Boolean);
+export const joinList = (xs) => (xs || []).filter(Boolean).join(", ");
+
+/* ---------- the text as blocks ---------- */
+
+const indentOf = (raw) => raw.length - raw.replace(/^ +/, "").length;
+
+/* The statements of a configuration text: { lines, blocks }. A block is a top-level line and the lines indented
+   under it (blank lines inside included); a top-level `#` line is a block of kind "comment" of its own; blank
+   lines between statements belong to nothing. `start` .. `end` (exclusive) index `lines`. */
+export function splitBlocks(text) {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const blocks = [];
+  let cur = null;
+  lines.forEach((raw, i) => {
+    if (!raw.trim()) return;
+    if (indentOf(raw) > 0 && cur && cur.kind !== "comment") { cur.end = i + 1; return; }
+    const s = raw.trim();
+    cur = { start: i, end: i + 1, head: s, kind: s.startsWith("#") ? "comment" : "stmt" };
+    blocks.push(cur);
+  });
+  return { lines, blocks };
+}
+
+const childLines = (doc, b) => doc.lines.slice(b.start + 1, b.end)
+  .map((raw, k) => ({ raw, no: b.start + 2 + k, indent: indentOf(raw), text: raw.trim() }))
+  .filter((l) => l.text);
+
+/* A filter block: { id, all, attrs, finds: [{ name, rel, val, attrs } | { comment }] } or null when the
+   block holds something the table cannot show (a <find> with lines under it, a generic element). */
+function readFilter(doc, b, toks) {
+  if (toks.length < 2 || toks[1].attr || !/^F./.test(toks[1].v)) return null;
+  let all = false;
+  const attrs = [];
+  for (const t of toks.slice(2)) {
+    if (t.attr) attrs.push([t.name, t.v]);
+    else if (!t.q && (t.v === "any" || t.v === "all")) all = t.v === "all";
+    else return null;
+  }
+  const finds = [];
+  for (const l of childLines(doc, b)) {
+    if (l.indent !== 2) return null;
+    if (l.text.startsWith("#")) { finds.push({ comment: l.text.replace(/^#\s?/, "") }); continue; }
+    const t = tokenize(l.text);
+    if (!t.length || t[0].attr || t[0].q || t[0].v === "find") return null;
+    const f = { name: t[0].v, rel: "", val: "", attrs: [] };
+    let rest = t.slice(1);
+    if (rest.length && !rest[0].attr && !rest[0].q && RELATIONS.includes(rest[0].v)) {
+      if (rest.length < 2 || rest[1].attr) return null;
+      f.rel = rest[0].v; f.val = rest[1].v;
+      rest = rest.slice(2);
+    }
+    for (const r of rest) { if (!r.attr) return null; f.attrs.push([r.name, r.v]); }
+    finds.push(f);
+  }
+  return { id: toks[1].v.slice(1), all, attrs, finds };
+}
+
+/* An output block: { id, attrs, items: [{ tag, val, attrs } | { comment }] }. */
+function readOutput(doc, b, toks) {
+  if (toks.length < 2 || toks[1].attr || !/^O./.test(toks[1].v)) return null;
+  const attrs = [];
+  for (const t of toks.slice(2)) { if (!t.attr) return null; attrs.push([t.name, t.v]); }
+  const items = [];
+  for (const l of childLines(doc, b)) {
+    if (l.indent !== 2) return null;
+    if (l.text.startsWith("#")) { items.push({ comment: l.text.replace(/^#\s?/, "") }); continue; }
+    const t = tokenize(l.text);
+    if (!t.length || t[0].attr || t[0].q) return null;
+    const it = { tag: t[0].v, val: "", attrs: [] };
+    const vals = [];
+    for (const r of t.slice(1)) { if (r.attr) it.attrs.push([r.name, r.v]); else vals.push(r.v); }
+    it.val = vals.join(" ");
+    items.push(it);
+  }
+  return { id: toks[1].v.slice(1), attrs, items };
+}
+
+/* One rule line, as config.parse_rule: { num, match (null = every packet), ftype, outs, otype, fidAttr, outAttr }.
+   Throws with the agent's wording when the line is not a rule. */
+export function parseRule(text) {
+  let toks = tokenize(text);
+  let num = null;
+  if (toks.length && !toks[0].q && !toks[0].attr && /^\d+$/.test(toks[0].v)) { num = Number(toks[0].v); toks = toks.slice(1); }
+  let fids = null, outs = null, ftype = "", otype = "", fidAttr = "", outAttr = "", mode = null;
+  for (const t of toks) {
+    if (t.attr) {
+      if (t.name === "fid-type") fidAttr = t.v;
+      else if (t.name === "out-type") outAttr = t.v;
+      else throw new Error(`unknown ${t.name}=: a rule takes fid-type= and out-type=`);
+      continue;
+    }
+    if (!t.q && t.v === "match" && fids === null && outs === null) { fids = []; mode = "fid"; }
+    else if (!t.q && t.v === "to" && outs === null) { outs = []; mode = "out"; }
+    else if (!t.q && FID_TYPES.includes(t.v) && mode === "fid") { ftype = t.v; mode = null; }
+    else if (!t.q && OUT_TYPES.includes(t.v) && mode === "out" && outs.length) { otype = t.v; mode = null; }
+    else if (mode === "fid") fids.push(t.v);
+    else if (mode === "out") outs.push(t.v);
+    else throw new Error(`unexpected "${t.v}": a rule is [match F1, F2 [any|all]] to P2, O1 [duplicate|load-balance|fast-failover]`);
+  }
+  if (outs === null) throw new Error("a rule says where its packets go: ... to P2");
+  if (fids !== null && !fids.length) throw new Error("`match` names one or more filters");
+  if (!outs.length) throw new Error("`to` names one or more ports or outputs");
+  return { num, match: fids === null ? null : splitList(fids.join(" ")), ftype, outs: splitList(outs.join(" ")), otype, fidAttr, outAttr };
+}
+
+/* A rules block: { ingress: [...], rules: [{ ...rule, comments: [..] }], tail: [comments] } or null. */
+function readRules(doc, b, toks) {
+  if (toks.length < 2 || toks.slice(1).some((t) => t.attr)) return null;
+  const ingress = splitList(toks.slice(1).map((t) => t.v).join(" "));
+  const rules = [];
+  let pending = [];
+  for (const l of childLines(doc, b)) {
+    if (l.indent !== 2) return null;
+    if (l.text.startsWith("#")) { pending.push(l.text.replace(/^#\s?/, "")); continue; }
+    let r;
+    try { r = parseRule(l.text); } catch { return null; }
+    rules.push({ ...r, comments: pending, line: l.no });
+    pending = [];
+  }
+  // a block written with numbers reads in their order, as the agent sorts it
+  if (rules.length && rules.every((r) => r.num !== null)) rules.sort((a, c) => a.num - c.num);
+  return { ingress, rules, tail: pending };
+}
+
+/* The configuration read for the structured views: { blocks: [{ ...block, word, filter|output|rules|... }],
+   filters, outputs, rules (the rules blocks), macros, matchMode, other (blocks no view shows) }. */
+export function readConfig(text) {
+  const doc = splitBlocks(text);
+  const res = { doc, blocks: doc.blocks, filters: [], outputs: [], rules: [], macros: [], other: [], matchMode: "", lowLevel: false };
+  for (const b of doc.blocks) {
+    if (b.kind === "comment") continue;
+    let toks;
+    try { toks = tokenize(b.head); } catch { toks = null; }
+    const w = toks && toks.length && !toks[0].q && !toks[0].attr ? toks[0].v : "";
+    b.word = w;
+    if (w === "filter") { b.filter = readFilter(doc, b, toks); (b.filter ? res.filters : res.other).push(b); }
+    else if (w === "output") { b.output = readOutput(doc, b, toks); (b.output ? res.outputs : res.other).push(b); }
+    else if (w === "rules") { b.rules = readRules(doc, b, toks); (b.rules ? res.rules : res.other).push(b); }
+    else if (w === "macro") { b.macro = toks.length > 1 ? toks[1].v : ""; res.macros.push(b); }
+    else if (w === "match-mode") res.matchMode = toks.length > 1 ? toks[1].v : "";
+    else if (w === "low-level") { res.lowLevel = true; res.other.push(b); }
+    else if (w !== "run") res.other.push(b);
+  }
+  return res;
+}
+
+/* ---------- writing statements back ---------- */
+
+export function formatFilter(f) {
+  const out = ["filter F" + f.id + (f.all ? " all" : "") + attrsText(f.attrs)];
+  for (const x of f.finds) {
+    if (x.comment !== undefined) { out.push(INDENT + "# " + x.comment); continue; }
+    let line = INDENT + x.name;
+    if (x.rel) line += " " + x.rel + " " + quote(x.val);
+    out.push(line + attrsText(x.attrs));
+  }
+  return out;
+}
+
+export function formatOutput(o) {
+  const out = ["output O" + o.id + attrsText(o.attrs)];
+  for (const x of o.items) {
+    if (x.comment !== undefined) { out.push(INDENT + "# " + x.comment); continue; }
+    const vals = String(x.val || "").trim();
+    out.push(INDENT + x.tag + (vals ? " " + vals.split(/\s+/).map(quote).join(" ") : "") + attrsText(x.attrs));
+  }
+  return out;
+}
+
+/* What x2s refuses in a rule's destinations, known before asking it (cmd/app/x2s/regular_chain.go): a
+   load-balanced group takes ports alone -- no output -- and at most 8 of them. Keys of the words to show. */
+export function ruleProblems(r) {
+  const out = [];
+  if (r.otype === "load-balance") {
+    const real = (r.outs || []).filter((w) => w !== "drop" && w !== "0");
+    if (real.some((w) => /^O./.test(w))) out.push("lbPortsOnly");
+    if (real.length > 8) out.push("lbMax8");
+  }
+  return out;
+}
+
+export function ruleText(r) {
+  const parts = [];
+  if (r.match && r.match.length) {
+    parts.push("match " + joinList(r.match.map(quote)));
+    if (r.ftype) parts.push(r.ftype);
+  }
+  parts.push("to " + joinList((r.outs || []).map(quote)));
+  if (r.otype && r.otype !== "duplicate") parts.push(r.otype);
+  if (r.fidAttr) parts.push("fid-type=" + quote(r.fidAttr));
+  if (r.outAttr) parts.push("out-type=" + quote(r.outAttr));
+  return parts.join(" ");
+}
+
+/* A rules block numbered 10, 20, ... in the order given: the order is the rules' meaning. */
+export function formatRules(rb) {
+  const out = ["rules " + joinList(rb.ingress)];
+  rb.rules.forEach((r, i) => {
+    for (const c of r.comments || []) out.push(INDENT + "# " + c);
+    out.push(INDENT + (i + 1) * 10 + " " + ruleText(r));
+  });
+  for (const c of rb.tail || []) out.push(INDENT + "# " + c);
+  return out;
+}
+
+const joinText = (lines) => (lines.length ? lines.join("\n") + "\n" : "");
+
+/* The text with block `b` (from splitBlocks/readConfig of that same text) replaced by `newLines`, or taken out
+   when `newLines` is null. Lines outside the block are left as they were. */
+export function replaceBlock(text, b, newLines) {
+  const { lines } = splitBlocks(text);
+  const out = lines.slice(0, b.start).concat(newLines || [], lines.slice(b.end));
+  // taking a block out leaves no doubled blank line behind it
+  if (!newLines) for (let i = Math.max(0, b.start - 1); i < out.length - 1 && i <= b.start; i++)
+    if (!out[i].trim() && !out[i + 1].trim()) { out.splice(i, 1); break; }
+  return joinText(out);
+}
+
+/* The text with a new statement put after the last block of the same word (filters after filters, outputs
+   after outputs, rules after rules), or where it belongs when there is none yet: filters first, then outputs,
+   then rules, then whatever else. */
+export function insertBlock(text, word, newLines) {
+  const cfg = readConfig(text);
+  const order = ["match-mode", "run", "filter", "output", "rules", "macro"];
+  const rank = (w) => { const k = order.indexOf(w); return k < 0 ? order.length : k; };
+  const stmts = cfg.blocks.filter((b) => b.kind !== "comment");
+  const same = stmts.filter((b) => b.word === word);
+  let at;
+  if (same.length) at = same[same.length - 1].end;
+  else {
+    const before = stmts.filter((b) => rank(b.word) <= rank(word));
+    at = before.length ? before[before.length - 1].end : 0;
+    if (!before.length) {
+      // before the first statement that comes after it, and before the comments right above that one
+      const after = stmts.find((b) => rank(b.word) > rank(word));
+      if (after) {
+        at = after.start;
+        while (at > 0 && cfg.doc.lines[at - 1].trim().startsWith("#") && indentOf(cfg.doc.lines[at - 1]) === 0) at--;
+      } else at = cfg.doc.lines.length;
+    }
+  }
+  const lines = cfg.doc.lines.slice();
+  lines.splice(at, 0, ...newLines);
+  return joinText(lines);
+}
+
+/* The next free id: one above the highest number in use (F7 -> 8). */
+export function nextId(items) {
+  let hi = 0;
+  for (const it of items) { const n = Number(it.id); if (Number.isInteger(n) && n > hi) hi = n; }
+  return String(hi + 1);
+}
+
+/* Where a filter or an output is named: [{ ingress, index }] over the rules blocks. */
+export function usesOf(cfg, kind, id) {
+  const name = (kind === "filter" ? "F" : "O") + id;
+  const out = [];
+  for (const b of cfg.rules) {
+    b.rules.rules.forEach((r, i) => {
+      // a negated filter (!F2) is a use of F2 as much as F2 is
+      const list = kind === "filter" ? (r.match || []).map((w) => w.replace(/^!/, "")) : r.outs;
+      if (list.includes(name)) out.push({ ingress: b.rules.ingress, index: i });
+    });
+  }
+  return out;
+}
+
+/* What a rule's outs read as: ports, outputs (with their ports), a drop. */
+export function describeOut(cfg, w) {
+  if (w === "drop" || w === "0") return { kind: "drop", text: w };
+  const o = /^O(.+)$/.exec(w);
+  if (o) {
+    const b = cfg.outputs.find((x) => x.output.id === o[1]);
+    if (!b) return { kind: "missing", text: w };
+    const port = b.output.items.filter((i) => i.tag === "port").map((i) => i.val).join(", ");
+    const mods = b.output.items.filter((i) => i.tag && i.tag !== "port").map((i) => i.tag + (i.val ? " " + i.val : "")).join(", ");
+    return { kind: "output", text: w, port, mods };
+  }
+  return { kind: "port", text: w };
+}
+
+export function describeFilter(cfg, w) {
+  const neg = w.startsWith("!");
+  const id = (neg ? w.slice(1) : w).replace(/^F/, "");
+  const b = cfg.filters.find((x) => x.filter.id === id);
+  if (!b) return { text: w, missing: true, neg };
+  const conds = b.filter.finds.filter((f) => f.comment === undefined)
+    .map((f) => f.name + (f.rel ? " " + f.rel + " " + f.val : ""));
+  return { text: w, neg, conds, all: b.filter.all };
+}
+
+/* ---------- comparing ---------- */
+
+/* A line diff [{ t: " " | "-" | "+", s, a, b }] (a / b: 1-based line numbers on each side). Longest common
+   subsequence after trimming the common head and tail; past 4M cells the middle is shown removed then added. */
+export function diffLines(aText, bText) {
+  const A = String(aText || "").replace(/\n$/, "").split("\n");
+  const B = String(bText || "").replace(/\n$/, "").split("\n");
+  if (aText === "" || aText == null) A.length = 0;
+  if (bText === "" || bText == null) B.length = 0;
+  let h = 0;
+  while (h < A.length && h < B.length && A[h] === B[h]) h++;
+  let t = 0;
+  while (t < A.length - h && t < B.length - h && A[A.length - 1 - t] === B[B.length - 1 - t]) t++;
+  const a = A.slice(h, A.length - t), b = B.slice(h, B.length - t);
+  const out = [];
+  for (let i = 0; i < h; i++) out.push({ t: " ", s: A[i], a: i + 1, b: i + 1 });
+  if (a.length * b.length > 4e6) {
+    a.forEach((s, i) => out.push({ t: "-", s, a: h + i + 1 }));
+    b.forEach((s, i) => out.push({ t: "+", s, b: h + i + 1 }));
+  } else {
+    const n = a.length, m = b.length;
+    const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+      L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) { out.push({ t: " ", s: a[i], a: h + i + 1, b: h + j + 1 }); i++; j++; }
+      else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { out.push({ t: "+", s: b[j], b: h + j + 1 }); j++; }
+      else { out.push({ t: "-", s: a[i], a: h + i + 1 }); i++; }
+    }
+  }
+  for (let k = t; k > 0; k--) out.push({ t: " ", s: A[A.length - k], a: A.length - k + 1, b: B.length - k + 1 });
+  return out;
+}
+
+export const diffCounts = (d) => ({ added: d.filter((x) => x.t === "+").length, removed: d.filter((x) => x.t === "-").length });
+
+/* The diff with unchanged runs longer than 2*ctx+1 folded: [{ t: "fold", n }] in their place. */
+export function foldDiff(d, ctx = 3) {
+  const out = [];
+  let i = 0;
+  while (i < d.length) {
+    if (d[i].t !== " ") { out.push(d[i++]); continue; }
+    let j = i;
+    while (j < d.length && d[j].t === " ") j++;
+    const run = d.slice(i, j);
+    const head = i === 0 ? 0 : ctx, tail = j === d.length ? 0 : ctx;
+    if (run.length > head + tail + 1) {
+      out.push(...run.slice(0, head), { t: "fold", n: run.length - head - tail }, ...run.slice(run.length - tail));
+    } else out.push(...run);
+    i = j;
+  }
+  return out;
+}
+
+/* Two texts say the same once trailing blanks and the last line break are set aside. */
+export const sameText = (a, b) => String(a || "").replace(/\s+$/, "") === String(b || "").replace(/\s+$/, "");
+
+/* The line number a parse error names ("line 4: ..."), or 0. */
+export function errorLine(msg, line) {
+  if (line) return Number(line) || 0;
+  const m = /\bline (\d+)\b/.exec(String(msg || ""));
+  return m ? Number(m[1]) : 0;
+}
+
+/* ---------- ports ---------- */
+
+export function portKey(name) {
+  const m = /^([A-Za-z]*)(\d+)(?:[_/-](\d+))?/.exec(String(name || ""));
+  if (!m) return [String(name), 0, 0];
+  return [m[1], Number(m[2]), Number(m[3] || 0)];
+}
+export function comparePorts(a, b) {
+  const x = portKey(a), y = portKey(b);
+  return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1] || x[2] - y[2];
+}
+
+/* The front panel: groups by the port's kind (te- SFP+, xe- QSFP, me- and others), each as two rows -- odd
+   numbers on top, even below, as the cages sit -- with the lanes of a broken-out QSFP after their cage. */
+export function panelGroups(ports) {
+  const kind = (p) => {
+    const ph = String(p.physical || "");
+    if (ph.startsWith("ge-") || ph.startsWith("te-")) return "sfp";
+    if (ph.startsWith("xe-") || ph.startsWith("qe-") || ph.startsWith("ce-")) return "qsfp";
+    return "other";
+  };
+  const groups = [];
+  for (const k of ["sfp", "qsfp", "other"]) {
+    const ps = (ports || []).filter((p) => kind(p) === k).sort((a, b) => comparePorts(a.name, b.name));
+    if (!ps.length) continue;
+    const cages = ps.filter((p) => !/[_/]/.test(p.name));
+    const lanes = ps.filter((p) => /[_/]/.test(p.name));
+    if (k === "other" || cages.length < 4) { groups.push({ kind: k, top: cages, bottom: [], lanes }); continue; }
+    const top = [], bottom = [];
+    cages.forEach((p, i) => (i % 2 === 0 ? top : bottom).push(p));
+    groups.push({ kind: k, top, bottom, lanes });
+  }
+  return groups;
+}
+
+/* ---------- formatting ---------- */
+
+export function fmtRate(mbps) {
+  const v = Number(mbps) || 0;
+  if (v >= 1000) return (v / 1000).toFixed(v >= 10000 ? 1 : 2) + " Gbps";
+  if (v >= 1) return v.toFixed(v >= 100 ? 0 : 1) + " Mbps";
+  if (v > 0) return (v * 1000).toFixed(0) + " kbps";
+  return "0";
+}
+export function fmtCount(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + " G";
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + " M";
+  if (v >= 1e4) return (v / 1e3).toFixed(1) + " k";
+  return String(v);
+}
+export function fmtSpeed(mb) {
+  const v = Number(mb) || 0;
+  if (!v) return "";
+  return v >= 1000 ? v / 1000 + "G" : v + "M";
+}
+export function fmtTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+export function fmtBytes(n) {
+  const v = Number(n) || 0;
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0, x = v;
+  while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; }
+  return (i ? x.toFixed(1) : String(x)) + " " + u[i];
+}
+
+/* A commit's plan as one short line: "flows 3 kept, 1 changed, 1 added; groups 1 added" (words from `w`). */
+export function planText(plan, w) {
+  if (!plan || !plan.flows) return "";
+  const part = (o, keys) => keys.filter((k) => o[k]).map((k) => `${o[k]} ${w[k]}`).join(", ");
+  const f = part(plan.flows, ["kept", "changed", "added", "removed"]);
+  const g = plan.groups ? part(plan.groups, ["kept", "added", "removed"]) : "";
+  return [f && `${w.flows} ${f}`, g && `${w.groups} ${g}`].filter(Boolean).join("; ") || w.nothing;
+}
+
+/* A revision's state in the history: "pending" (waiting for its confirmation), "rolledBack", "confirmed",
+   "current" (the running one) or "". */
+export function revState(h, running, pending) {
+  if (pending && pending.rev === h.rev) return "pending";
+  if (h.rolled_back) return "rolledBack";
+  if (running && h.rev === running) return "current";
+  if (h.confirmed) return "confirmed";
+  return "";
+}
+
+/* The alerts' severity order: critical first. */
+const SEV = { critical: 0, major: 1, warning: 2, minor: 3, info: 4 };
+export const sortAlerts = (xs) => (xs || []).slice().sort((a, b) => (SEV[a.severity] ?? 5) - (SEV[b.severity] ?? 5) || (b.since || 0) - (a.since || 0));
+
+/* A system status's memory as a percentage used. */
+export function memPct(mem) {
+  if (!Array.isArray(mem) || !mem[0]) return null;
+  return Math.round(((mem[0] - mem[1]) / mem[0]) * 100);
+}
