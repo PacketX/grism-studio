@@ -676,33 +676,22 @@ function PortCounters({ t, call, port }) {
   useEffect(() => { setD(null); load(); }, [load]);
   useInterval(load, 5000);
   if (err) return <p className="set-hint err">{err}</p>;
-  if (!d) return <p className="mgr-dim">{t("app.loading")}</p>;
-  const sizeTotal = (side) => ["64", "65-127", "128-255", "256-511", "512-1023", "1024-1518"].reduce((a, k) => a + (d[side][k] || 0), 0);
-  const tot = { tx: sizeTotal("tx"), rx: sizeTotal("rx") };
-  const cell = (side, key, kind) => {
-    const v = d[side][key];
-    if (v === undefined) return <td className="num mgr-dim">–</td>;
-    const r = d.rates?.[side]?.[key];
-    return (
-      <td className={"num mono" + (kind === "bad" && v ? " mgr-bad" : "")}>
-        {A.fmtCount(v)}
-        {kind === "size" && tot[side] ? <span className="mgr-dim ga-pct"> {Math.round((v / tot[side]) * 100)}%</span> : null}
-        {r ? <div className="mgr-dim ga-rate">{A.fmtCount(r)}/s</div> : null}
-      </td>
-    );
-  };
+  if (!d) return null;
+  // as the card's own drops and errors read (the user: 比照上方 丟棄 錯誤的顯示方式): in = received, out = transmitted
+  const side = (k) => [d.rx[k] !== undefined ? "in " + A.fmtCount(d.rx[k]) : null, d.tx[k] !== undefined ? "out " + A.fmtCount(d.tx[k]) : null]
+    .filter(Boolean).join(" · ");
   return (
-    <>
-      <div className="ga-opt-head">{t("pd.title")} <span className="mgr-dim">{d.interval ? t("pd.rates", { s: d.interval }) : t("pd.firstRead")}</span></div>
-      <table className="acct-table ga-pd">
-        <thead><tr><th /><th className="num">{t("pd.tx")}</th><th className="num">{t("pd.rx")}</th></tr></thead>
-        <tbody>
-          {DETAIL_ROWS.filter(([k]) => d.tx[k] !== undefined || d.rx[k] !== undefined).map(([k, kind]) => (
-            <tr key={k}><td>{kind === "size" ? t("pd.size", { n: k }) : t("pd." + k)}</td>{cell("tx", k, kind)}{cell("rx", k, kind)}</tr>
-          ))}
-        </tbody>
-      </table>
-    </>
+    <dl className="mgr-kv ga-kv2">
+      {DETAIL_ROWS.filter(([k]) => d.tx[k] !== undefined || d.rx[k] !== undefined).map(([k, kind]) => {
+        const bad = kind === "bad" && ((d.tx[k] || 0) + (d.rx[k] || 0)) > 0;
+        return (
+          <Fragment key={k}>
+            <dt>{kind === "size" ? t("pd.size", { n: k }) : t("pd." + k)}</dt>
+            <dd className={"mono" + (bad ? " mgr-bad" : "")}>{side(k)}</dd>
+          </Fragment>
+        );
+      })}
+    </dl>
   );
 }
 
