@@ -248,3 +248,4 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-actrow{display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
 .ga-actrow .mgr-buttons{margin:0;}
 .ga-dl-right{margin-left:auto;}
+.ga-fixedkind{display:inline-block; padding:4px 2px; font-size:13px;}

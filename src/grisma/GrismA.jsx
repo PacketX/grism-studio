@@ -1548,6 +1548,7 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
   const uses = A.usesOf(cfg, "output", o.id);
   const [askDel, setAskDel] = useState(false);
   const setItem = (i, patch) => onWrite({ ...o, items: o.items.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+  const portItems = o.items.filter((x) => x.comment === undefined && x.tag === "port").length;
   const prio = (x) => (x.attrs.find(([k]) => k === "priority") || [])[1] || "";
   const setPrio = (i, x, v) => setItem(i, { attrs: v ? x.attrs.filter(([k]) => k !== "priority").concat([["priority", v]]) : x.attrs.filter(([k]) => k !== "priority") });
   return (
@@ -1564,10 +1565,12 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
             <tr key={i} className="ga-comment"><td colSpan={canEdit ? 4 : 3}># {x.comment}</td></tr>
           ) : (
             <tr key={i}>
-              <td className="ga-rel">{canEdit ? (
+              <td className="ga-rel">{canEdit && x.tag !== "port" ? (
+                // one 埠 item an output, always (both compilers refuse a second <port>): another item cannot become one
                 <select className="ga-select mono" value={x.tag} onChange={(e) => setItem(i, { tag: e.target.value })}>
-                  {[...new Set(PORT_TAGS.concat([x.tag]))].map((g) => <option key={g} value={g}>{t("outputs.tag." + g) === "outputs.tag." + g ? g : t("outputs.tag." + g)}</option>)}
-                </select>) : <span className="mono">{x.tag}</span>}</td>
+                  {[...new Set(PORT_TAGS.filter((g) => g !== "port").concat([x.tag]))].map((g) =>
+                    <option key={g} value={g}>{t("outputs.tag." + g) === "outputs.tag." + g ? g : t("outputs.tag." + g)}</option>)}
+                </select>) : <span className={canEdit ? "ga-fixedkind" : "mono"}>{canEdit ? t("outputs.tag.port") : x.tag}</span>}</td>
               <td>{canEdit ? (A.OUTPUT_KINDS[x.tag]?.kw ? (
                 <select className="ga-select mono" value={x.val} onChange={(e) => setItem(i, { val: e.target.value })}>
                   {[...new Set(A.OUTPUT_KINDS[x.tag].kw.concat(x.val ? [x.val] : []))].map((k) => <option key={k} value={k}>{k}</option>)}
@@ -1581,14 +1584,18 @@ function OutputCard({ ctx, cfg, b, canEdit, onWrite }) {
                 ? <span className="ga-inline"><span className="mgr-dim">{t("outputs.priority")}</span>
                   <CellInput className="ga-short" value={prio(x)} placeholder="0-7" onCommit={(v) => setPrio(i, x, v.trim())} /></span>
                 : prio(x) && <span className="mono mgr-dim">priority={prio(x)}</span>)}</td>
-              {canEdit && <td className="mgr-act"><button className="copy-btn" disabled={o.items.filter((y) => y.comment === undefined).length === 1}
+              {canEdit && <td className="mgr-act"><button className="copy-btn"
+                disabled={o.items.filter((y) => y.comment === undefined).length === 1 || (x.tag === "port" && portItems === 1)}
+                title={x.tag === "port" && portItems === 1 ? t("outputs.portNeeded") : undefined}
                 onClick={() => onWrite({ ...o, items: o.items.filter((_, k) => k !== i) })}>✕</button></td>}
             </tr>
           ))}
         </tbody>
       </table>
-      {A.outputProblems(o).map(([k, p]) => <p key={k} className="set-hint warn">{t(k, p)}</p>)}
-      {canEdit && <button className="copy-btn ga-add" onClick={() => onWrite({ ...o, items: o.items.concat([{ tag: "pop", val: "vlan", attrs: [] }]) })}>＋ {t("outputs.addItem")}</button>}
+      {A.outputProblems(o).map(([k, p]) => <p key={k} className="set-hint warn">{t(k, p)}
+        {canEdit && k === "outputs.portTwice" && <button className="copy-btn ga-eg-fix" onClick={() => onWrite(A.mergeOutputPorts(o))}>{t("outputs.mergePorts")}</button>}</p>)}
+      {canEdit && <button className="copy-btn ga-add" onClick={() => onWrite({ ...o, items: o.items.concat([portItems ? { tag: "pop", val: "vlan", attrs: [] } : { tag: "port", val: "P1", attrs: [] }]) })}>
+        ＋ {t("outputs.addItem")}</button>}
       {askDel && (
         <Modal title={t("outputs.del")} warn onClose={() => setAskDel(false)}>
           <p>{t("outputs.delUsed", { id: "O" + o.id, n: uses.length })}</p>

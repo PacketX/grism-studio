@@ -6973,6 +6973,11 @@ group("GRISM-A rule lines");
     check("outputProblems: no port, Q with QinQ",
       GA.outputProblems({ items: [{ tag: "Q", val: "5", attrs: [] }, { tag: "QinQ", val: "6", attrs: [] }] }).map((x) => x[0]).join() === "outputs.noPort,outputs.qAndQinQ"
       && GA.outputProblems({ items: [{ tag: "port", val: "P1", attrs: [] }, { tag: "QinQ", val: "6", attrs: [] }] }).length === 0);
+    const two = { items: [{ tag: "port", val: "P10", attrs: [] }, { tag: "pop", val: "vlan", attrs: [] }, { tag: "port", val: "P11, P10", attrs: [] }] };
+    check("outputProblems / mergeOutputPorts: two port items said, made one in the first's place",
+      GA.outputProblems(two).map((x) => x[0]).join() === "outputs.portTwice"
+      && JSON.stringify(GA.mergeOutputPorts(two).items.map((x) => x.tag + ":" + x.val)) === JSON.stringify(["port:P10, P11", "pop:vlan"])
+      && GA.outputProblems(GA.mergeOutputPorts(two)).length === 0);
     check("expandPorts: ranges, _all and drop as the compiler reads them",
       GA.expandPorts("P1-3, P7 drop P49_all").join() === "P1,P2,P3,P7,P49_1,P49_2,P49_3,P49_4" && GA.expandPorts("P5, P5").join() === "P5");
     const eg = "filter F1\n  ip.src == 10.0.0.1\nrules P1, P5\n  match F1 to P20\n  to P21\nrules P2\n  to P4\nrules P11\n  to P22\nrules P9\n  to P8\n";

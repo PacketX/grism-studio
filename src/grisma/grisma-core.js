@@ -66,10 +66,25 @@ export const OUTPUT_KINDS = {
   port: { k: "ports" }, pop: { k: "keyword", kw: ["vlan"] }, stripping: { k: "keyword", kw: ["vlan"] },
   Q: { k: "int:0-4095", prio: true }, QinQ: { k: "int:0-4095", prio: true },
 };
+/* An output's port items made one (the first keeps its place, the ports of the others join it). */
+export function mergeOutputPorts(o) {
+  const ports = o.items.filter((x) => x.comment === undefined && x.tag === "port");
+  if (ports.length < 2) return o;
+  const all = [...new Set(ports.flatMap((x) => splitList(x.val)))];
+  let first = true;
+  return { ...o, items: o.items.flatMap((x) => {
+    if (x.comment !== undefined || x.tag !== "port") return [x];
+    if (!first) return [];
+    first = false;
+    return [{ ...x, val: joinList(all) }];
+  }) };
+}
+
 export function outputProblems(o) {
   const tags = o.items.filter((x) => x.comment === undefined).map((x) => x.tag);
   const out = [];
   if (!tags.includes("port")) out.push(["outputs.noPort", {}]);
+  if (tags.filter((x) => x === "port").length > 1) out.push(["outputs.portTwice", {}]);   // both compilers refuse it
   if (tags.includes("Q") && tags.includes("QinQ")) out.push(["outputs.qAndQinQ", {}]);
   return out;
 }
