@@ -752,3 +752,148 @@ export function parseLogText(kind, text) {
   return rows;
 }
 
+
+/* ===================== alert settings (the agent's alerts.py: GRISM's rules, traps, e-mail, webhooks) ===================== */
+/* Every rule has enable and sustain; the measured ones a threshold and a clear margin (how far below the threshold
+   the value must fall before the alert clears), the drop rules a floor in drops a second. */
+export const ALERT_RULES = {
+  cpu: { unit: "%", fields: ["threshold", "clear", "sustain"] },
+  memory: { unit: "%", fields: ["threshold", "clear", "sustain"] },
+  disk: { unit: "%", fields: ["threshold", "clear", "sustain"] },
+  temperature: { unit: "°C", fields: ["threshold", "clear", "sustain"] },
+  fan: { fields: ["sustain"] },
+  psu: { fields: ["sustain"] },
+  link_down: { fields: ["sustain"] },
+  in_drops: { unit: "%", fields: ["threshold", "clear", "min_pps", "sustain"] },
+  out_drops: { unit: "%", fields: ["threshold", "clear", "min_pps", "sustain"] },
+  port_errors: { unit: "/s", fields: ["threshold", "clear", "sustain"] },
+  optics: { fields: ["sustain"] },
+  icmp: { fields: ["sustain"] },
+};
+const ALERT_LIMITS = { threshold: [0, 1000], clear: [0, 1000], sustain: [0, 86400], min_pps: [0, 100000000] };
+const s_ = (v) => (v == null ? "" : String(v));
+const n_ = (v, d) => (Number.isFinite(Number(v)) && v !== "" && v != null ? Number(v) : d);
+
+export function parseAlertRules(payload) {
+  const byId = new Map((payload?.rules ?? []).map((r) => [r.id, r]));
+  return Object.keys(ALERT_RULES).filter((id) => byId.has(id)).map((id) => {
+    const r = byId.get(id), out = { id, enable: r.enable === true };
+    for (const f of ALERT_RULES[id].fields) out[f] = r[f] ?? "";
+    return out;
+  });
+}
+/* What stops a save: [{id, field}] of the fields that are wrong. */
+export function alertRulesProblems(rules) {
+  const out = [];
+  for (const r of rules ?? []) {
+    for (const f of ALERT_RULES[r.id]?.fields ?? []) {
+      const raw = String(r[f] ?? "").trim(), v = Number(raw), [lo, hi] = ALERT_LIMITS[f];
+      const whole = f === "sustain" || f === "min_pps";
+      if (raw === "" || !Number.isFinite(v) || v < lo || v > hi || (whole && !Number.isInteger(v))) out.push({ id: r.id, field: f });
+    }
+    if (!out.some((p) => p.id === r.id) && ALERT_RULES[r.id]?.fields.includes("clear") && Number(r.threshold) > 0
+        && Number(r.clear) >= Number(r.threshold))
+      out.push({ id: r.id, field: "clear" });
+  }
+  return out;
+}
+export const alertRulesPayload = (rules) => (rules ?? []).map((r) => {
+  const out = { id: r.id, enable: !!r.enable };
+  for (const f of ALERT_RULES[r.id]?.fields ?? []) out[f] = Number(r[f]);
+  return out;
+});
+
+/* SNMP trap targets (SNMPv2c), GRISM's shape. */
+export const MAX_TRAP_TARGETS = 8;
+export const mkTrapTarget = () => ({ enable: true, host: "", port: 162, community: "public" });
+export const parseTrapTargets = (payload) => (payload?.trap_targets ?? []).map((t) => ({
+  enable: t?.enable === true, host: s_(t?.host), port: n_(t?.port, 162), community: s_(t?.community) || "public",
+}));
+export function trapTargetsProblems(targets) {
+  const out = [];
+  (targets ?? []).forEach((t, i) => {
+    if (!/^[A-Za-z0-9.:_-]{1,253}$/.test(String(t.host ?? "").trim())) out.push({ row: i, field: "host" });
+    const p = Number(t.port);
+    if (String(t.port ?? "").trim() === "" || !Number.isInteger(p) || p < 1 || p > 65535) out.push({ row: i, field: "port" });
+    if (!/^[\x21-\x7e]{1,64}$/.test(String(t.community ?? ""))) out.push({ row: i, field: "community" });
+  });
+  if ((targets ?? []).length > MAX_TRAP_TARGETS) out.push({ row: -1, field: "count" });
+  return out;
+}
+export const trapTargetsPayload = (targets) => (targets ?? []).map((t) => ({
+  enable: !!t.enable, host: String(t.host ?? "").trim(), port: Number(t.port), community: String(t.community ?? ""),
+}));
+
+/* E-mail (alertmail.py): one SMTP server, up to eight recipients; a kept password shows as ********, which the agent
+   takes as "keep it", and an emptied field clears it. */
+export const MAX_MAIL_RECIPIENTS = 8;
+export const MAIL_KEEP = "********";
+export const MAIL_SECURITY = ["starttls", "ssl", "none"];
+export const MAIL_PORTS = { starttls: 587, ssl: 465, none: 25 };
+const MAIL_ADDR = /^[^\s@<>,;:"()[\]\\]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+export function parseAlertEmail(p, uiLang = "en") {
+  const fresh = !p?.enable && !s_(p?.server);
+  const ui = String(uiLang ?? "").startsWith("zh") ? "zh" : "en";
+  return {
+    enable: p?.enable === true, server: s_(p?.server), port: n_(p?.port, 587),
+    security: MAIL_SECURITY.includes(p?.security) ? p.security : "starttls", verify: p?.verify !== false,
+    username: s_(p?.username), password: p?.password_set ? MAIL_KEEP : "",
+    from: s_(p?.from), to: Array.isArray(p?.to) ? p.to.map(String).join("\n") : "",
+    cleared: p?.cleared !== false, lang: fresh ? ui : (p?.lang === "zh" ? "zh" : "en"),
+  };
+}
+export const mailRecipients = (text) => String(text ?? "").split(/[\s,;]+/).map((a) => a.trim()).filter(Boolean);
+/* The fields that would be refused: only an enabled set must be complete; a test needs the same (test = true). */
+export function alertEmailProblems(m, test = false) {
+  if (!m) return [];
+  const out = [];
+  const need = m.enable || test;
+  const server = String(m.server ?? "").trim();
+  if (server ? !/^[A-Za-z0-9.:_-]{1,253}$/.test(server) : need) out.push("server");
+  const port = Number(m.port);
+  if (String(m.port ?? "").trim() === "" || !Number.isInteger(port) || port < 1 || port > 65535) out.push("port");
+  const from = String(m.from ?? "").trim();
+  if (from ? !MAIL_ADDR.test(from) : need) out.push("from");
+  const to = mailRecipients(m.to);
+  if ((need && to.length === 0) || to.length > MAX_MAIL_RECIPIENTS || to.some((a) => !MAIL_ADDR.test(a))) out.push("to");
+  for (const k of ["username", "password"]) if (String(m[k] ?? "").length > 128 || /[\r\n]/.test(String(m[k] ?? ""))) out.push(k);
+  return out;
+}
+export const alertEmailPayload = (m) => ({
+  enable: !!m.enable, server: String(m.server ?? "").trim(), port: Number(m.port), security: m.security,
+  verify: !!m.verify, username: String(m.username ?? "").trim(), password: String(m.password ?? ""),
+  from: String(m.from ?? "").trim(), to: mailRecipients(m.to), cleared: !!m.cleared, lang: m.lang === "zh" ? "zh" : "en",
+});
+/* A new encryption choice takes its usual port along, unless the port was set to something of its own. */
+export function alertEmailSecurity(m, security) {
+  const usual = Object.values(MAIL_PORTS).includes(Number(m.port));
+  return { ...m, security, port: usual ? MAIL_PORTS[security] : m.port };
+}
+
+/* Webhooks (events.py): name, url, secret, the kinds it takes ([] = every kind). */
+export const WH_KINDS = ["alert", "config", "auth", "system", "firmware"];
+export const MAX_WEBHOOKS = 8;
+export function webhookProblems(hooks) {
+  const out = [], names = new Set();
+  (hooks ?? []).forEach((h, i) => {
+    const name = String(h.name ?? "");
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$/.test(name) || names.has(name)) out.push({ row: i, field: "name" });
+    names.add(name);
+    if (!/^https?:\/\/[^\s/]+(\/\S*)?$/.test(String(h.url ?? ""))) out.push({ row: i, field: "url" });
+    if (String(h.secret ?? "").length > 128) out.push({ row: i, field: "secret" });
+  });
+  if ((hooks ?? []).length > MAX_WEBHOOKS) out.push({ row: -1, field: "count" });
+  return out;
+}
+
+/* An alert as words in the page's language: the agent's text is English; the rules it knows are said again with `t`
+   (at.<rule>), anything else as the agent wrote it. */
+const numText = (v) => (typeof v === "number" ? String(Math.round(v * 100) / 100) : v == null ? "" : String(v));
+export function alertText(a, t) {
+  if (!a || !ALERT_RULES[a.rule]) return a?.text ?? "";
+  const roles = String(a.detail ?? "").split(",").filter(Boolean).map((r) => t("at.role." + r)).join(t("at.roleSep"));
+  const detail = a.rule === "fan" ? (t("at.fan." + a.detail) === "at.fan." + a.detail ? s_(a.detail) : t("at.fan." + a.detail)) : s_(a.detail);
+  const s = t("at." + a.rule, { subject: a.subject ?? "", value: numText(a.value), detail: a.rule === "link_down" ? roles : detail,
+    pps: numText(a.detail) });
+  return s === "at." + a.rule ? a.text ?? "" : s;
+}

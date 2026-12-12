@@ -22,8 +22,9 @@ const CFG_PAGES = ["history", "saved"];
 // The Ports tab's transceivers are a page of their own, #optics, switched to under the tab like the 系統 pages (the
 // user: 光模組 放連結 可以點過去直接看, then 能否做成按鈕的感覺 就像系統內切換設定的感覺).
 const PORT_PAGES = ["optics"];
-// 告警與事件's second page: the logs on the switch (the user: 告警與事件是不是少了一些log -> 都做)
-const EVT_PAGES = ["logs"];
+// 告警與事件's other pages: the logs on the switch (the user: 告警與事件是不是少了一些log -> 都做), and the alert
+// settings -- rules, SNMP traps, e-mail, webhooks, as GRISM's (the user, 2026-12-12: GRISM-A能否也提供跟GRISM一樣的告警功能?)
+const EVT_PAGES = ["logs", "alertset"];
 let scrollToRow = null;                               // a port card's 在列表中查看: that module's row, once the page is drawn
 const pageOf = (id) => (id === "records" ? "events" : id);
 const scrollToId = (id) => {
@@ -462,7 +463,7 @@ function Overview({ ctx }) {
       <div className="mgr-cards">
         <Card label={t("ov.links")} value={stats ? `${up} / ${ports.length}` : "–"} tone={up ? "ok" : ""} onClick={() => setTab("ports")} />
         <Card label={t("ov.traffic")} value={stats ? `${A.fmtRate(inM)} · ${A.fmtRate(outM)}` : "–"} onClick={() => setTab("ports")} />
-        <Card label={t("ov.alerts")} value={alerts ? act.length : "–"} tone={act.length ? "bad" : "ok"} onClick={() => setTab("events")} />
+        <Card label={t("ov.alerts")} value={alerts ? act.length : "–"} tone={act.some((a) => !a.acked) ? "bad" : act.length ? "" : "ok"} onClick={() => setTab("events")} />
         <Card label={t("ov.revision")} value={running ? "#" + running.rev : "–"} sub={running?.by || running?.via || ""} onClick={() => setTab("history")} />
         <Card label={t("ov.cpu")} value={cpu == null ? "–" : cpu + "%"} tone={cpu >= 90 ? "bad" : ""} />
         <Card label={t("ov.mem")} value={mem == null ? "–" : mem + "%"} tone={mem >= 90 ? "bad" : ""} />
@@ -498,7 +499,7 @@ function Overview({ ctx }) {
         <div className="sys-card">
           <div className="sys-card-title">{t("ov.activeAlerts")}</div>
           {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim">{t("ev.noAlerts")}</p> : (
-            <ul className="ga-alerts">{act.map((a) => <li key={a.key} className={"sev-" + a.severity}><SevTag t={t} s={a.severity} /> {a.text}</li>)}</ul>
+            <ul className="ga-alerts">{act.map((a) => <li key={a.key} className={"sev-" + a.severity + (a.acked ? " ga-acked" : "")}><SevTag t={t} s={a.severity} /> {A.alertText(a, t)}{a.acked && <span className="mgr-dim"> · {t("ev.acked")}</span>}</li>)}</ul>
           )}
         </div>
         <div className="sys-card">
@@ -2207,8 +2208,9 @@ function EventsTab({ ctx }) {
       <nav className="mgr-subnav ga-subnav ga-evnav">
         <button type="button" className={page === "events" ? "on" : ""} onClick={() => ctx.setTab("events")}>{t("tab.events")}</button>
         <button type="button" className={page === "logs" ? "on" : ""} onClick={() => ctx.setTab("logs")}>{t("lg.title")}</button>
+        <button type="button" className={page === "alertset" ? "on" : ""} onClick={() => ctx.setTab("alertset")}>{t("as.title")}</button>
       </nav>
-      {page === "logs" ? <LogsView ctx={ctx} /> : <EventsView ctx={ctx} />}
+      {page === "logs" ? <LogsView ctx={ctx} /> : page === "alertset" ? <AlertSettingsView ctx={ctx} /> : <EventsView ctx={ctx} />}
     </div>
   );
 }
@@ -2221,7 +2223,7 @@ function evWho(e) {
 }
 
 function EventsView({ ctx }) {
-  const { t, call } = ctx;
+  const { t, call, priv } = ctx;
   const [alerts, setAlerts] = useState(null);
   const [events, setEvents] = useState(null);
   const [kind, setKind] = useState("");
@@ -2234,17 +2236,32 @@ function EventsView({ ctx }) {
   useEffect(() => { load(); }, [load]);
   useInterval(load, 10000);
   const act = A.sortAlerts(alerts?.active);
+  const canAck = priv >= A.PRIV.operator;
+  const [ackErr, setAckErr] = useState("");
+  const ack = async (key) => {
+    setAckErr("");
+    try { await call("/grism/task/ack_alert", { method: "POST", body: { key } }); load(); } catch (e) { setAckErr(e.message); }
+  };
   const kinds = [...new Set((events || []).map((e) => e.kind))].sort();
   const shown = (events || []).filter((e) => (!kind || e.kind === kind)
     && (!q || (String(e.text) + " " + evWho(e)).toLowerCase().includes(q.toLowerCase())));
   return (
     <>
-      <h2 className="mgr-h2">{t("ev.alerts")}</h2>
+      <div className="mgr-toolbar">
+        <h2 className="mgr-h2">{t("ev.alerts")}</h2>
+        {canAck && act.some((a) => !a.acked) && <button className="copy-btn ga-ml-auto" onClick={() => ack("*")}>{t("ev.ackAll")}</button>}
+      </div>
+      {ackErr && <p className="set-hint err">{ackErr}</p>}
       {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim ga-mt">{t("ev.noAlerts")}</p> : (
-        <table className="acct-table mgr-table ga-mt">
-          <thead><tr><th>{t("ev.sev")}</th><th>{t("ev.what")}</th><th>{t("ev.since")}</th></tr></thead>
+        <table className="acct-table mgr-table ga-mt ga-alert-table">
+          <thead><tr><th>{t("ev.sev")}</th><th>{t("ev.what")}</th><th>{t("ev.since")}</th><th /></tr></thead>
           <tbody>{act.map((a) => (
-            <tr key={a.key}><td><SevTag t={t} s={a.severity} /></td><td>{a.text}</td><td className="mono mgr-nowrap">{A.fmtTime(a.since)}</td></tr>
+            <tr key={a.key} className={a.acked ? "ga-acked" : ""}>
+              <td><SevTag t={t} s={a.severity} /></td><td title={a.text}>{A.alertText(a, t)}</td>
+              <td className="mono mgr-nowrap">{A.fmtTime(a.since)}</td>
+              <td className="mgr-act">{a.acked ? <span className="mgr-tag">{t("ev.acked")}</span>
+                : canAck && <button className="copy-btn" title={t("ev.ackTip")} onClick={() => ack(a.key)}>{t("ev.ack")}</button>}</td>
+            </tr>
           ))}</tbody>
         </table>
       )}
@@ -2269,6 +2286,281 @@ function EventsView({ ctx }) {
         </table>
       )}
     </>
+  );
+}
+
+/* 告警設定: the agent's alerts.py as GRISM's Settings > Alerts -- the rules (read by everyone, changed at config), the SNMP
+   trap targets, the e-mail and the webhooks (config). Each card applies on its own; the rules card sends the trap
+   targets as saved, the trap card the rules as saved, so an unapplied edit of the one never rides with the other. */
+function AlertSettingsView({ ctx }) {
+  const { t, call, priv, lang } = ctx;
+  const cfg = priv >= A.PRIV.config;
+  const [data, setData] = useState(null);
+  const [rules, setRules] = useState(null);
+  const [traps, setTraps] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState({});
+  const [trapTest, setTrapTest] = useState(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await call("/grism/task/get_alert_rules");
+      setData(r); setRules(A.parseAlertRules(r)); setTraps(A.parseTrapTargets(r)); setErr("");
+    } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const baseRules = data ? A.parseAlertRules(data) : null, baseTraps = data ? A.parseTrapTargets(data) : null;
+  const probs = A.alertRulesProblems(rules), tprobs = A.trapTargetsProblems(traps);
+  const rulesDirty = JSON.stringify(rules) !== JSON.stringify(baseRules), trapsDirty = JSON.stringify(traps) !== JSON.stringify(baseTraps);
+  const apply = async (what) => {
+    setBusy(what); setErr(""); setMsg({});
+    try {
+      const body = what === "rules" ? { rules: A.alertRulesPayload(rules) }
+        : { rules: A.alertRulesPayload(baseRules), trap_targets: A.trapTargetsPayload(traps) };
+      const r = await call("/grism/task/set_alert_rules", { method: "POST", body });
+      const next = { ...data, ...r };
+      setData(next);
+      if (what === "rules") setRules(A.parseAlertRules(next)); else setTraps(A.parseTrapTargets(next));
+      setMsg({ [what]: t("as.saved") });
+    } catch (e) { setErr(e.message); } finally { setBusy(""); }
+  };
+  const testTraps = async () => {
+    setTrapTest({ busy: true });
+    try { setTrapTest(await call("/grism/task/test_alert_trap", { method: "POST", body: { trap_targets: A.trapTargetsPayload(traps) } })); }
+    catch (e) { setTrapTest({ error: e.message }); }
+  };
+  const patch = (id, p) => setRules((rs) => rs.map((r) => (r.id === id ? { ...r, ...p } : r)));
+  const tpatch = (i, p) => setTraps((ts) => ts.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const bad = (id, f) => probs.some((p) => p.id === id && p.field === f);
+  const tbad = (i, f) => tprobs.some((p) => p.row === i && p.field === f);
+  const num = (r, f, step) => !A.ALERT_RULES[r.id].fields.includes(f) ? <span className="mgr-dim">—</span> : (
+    <input type="number" min="0" step={step} className={"ga-num" + (bad(r.id, f) ? " bad" : "")} value={r[f]} disabled={!cfg || !r.enable}
+      onChange={(e) => patch(r.id, { [f]: e.target.value })} />);
+  return (
+    <>
+      <p className="set-hint">{t("as.lead")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="sys-card" id="sec-alert-rules">
+        <div className="sys-card-title">{t("as.rules")}</div>
+        {!rules ? <p className="mgr-dim">{t("app.loading")}</p> : (
+          <>
+            <table className="acct-table mgr-table ga-al-table">
+              <thead><tr><th>{t("as.rule")}</th><th>{t("as.enabled")}</th><th>{t("as.threshold")}</th><th>{t("as.clear")}</th>
+                <th>{t("as.minPps")}</th><th>{t("as.sustain")}</th><th>{t("as.sev")}</th></tr></thead>
+              <tbody>{rules.map((r) => {
+                const meta = A.ALERT_RULES[r.id];
+                return (
+                  <tr key={r.id} className={r.enable ? "" : "ga-off"}>
+                    <td title={t("as.h." + r.id)}><span className="ga-dotted">{t("as.r." + r.id)}</span></td>
+                    <td><input type="checkbox" disabled={!cfg} checked={r.enable} onChange={(e) => patch(r.id, { enable: e.target.checked })} /></td>
+                    <td className="mgr-nowrap">{num(r, "threshold", "any")}{meta.unit && meta.fields.includes("threshold") && <span className="mgr-dim"> {meta.unit}</span>}</td>
+                    <td>{num(r, "clear", "any")}</td>
+                    <td>{num(r, "min_pps", "1")}</td>
+                    <td>{num(r, "sustain", "1")}</td>
+                    <td><SevTag t={t} s={data?.severity?.[r.id] || "warning"} /></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+            <p className="set-hint mgr-dim">{t("as.window", { s: data?.window_seconds ?? 30 })}</p>
+            {probs.length > 0 && <p className="set-hint warn">{t("as.bad")}</p>}
+            {cfg ? (
+              <>
+                {msg.rules && <p className="set-hint ok">{msg.rules}</p>}
+                <div className="mgr-buttons left">
+                  <button className="copy-btn" disabled={!rulesDirty || !!busy} onClick={() => setRules(baseRules)}>{t("as.revert")}</button>
+                  <button className="sys-refresh" disabled={!rulesDirty || probs.length > 0 || !!busy} onClick={() => apply("rules")}>
+                    {busy === "rules" ? t("common.working") : t("as.apply")}</button>
+                </div>
+              </>
+            ) : <p className="set-hint mgr-dim">{t("as.readOnly")}</p>}
+          </>
+        )}
+      </div>
+      <div className="sys-card ga-mt2" id="sec-alert-traps">
+        <div className="sys-card-title">{t("as.trapTitle")}</div>
+        <p className="set-hint">{t("as.trapLead")}</p>
+        {traps && (traps.length === 0 ? <p className="mgr-dim">{t("as.trapNone")}</p> : (
+          <table className="acct-table ga-al-table">
+            <thead><tr><th>{t("as.enabled")}</th><th>{t("as.trapHost")}</th><th>{t("as.trapPort")}</th><th>{t("as.trapCommunity")}</th><th /></tr></thead>
+            <tbody>{traps.map((x, i) => (
+              <tr key={i} className={x.enable ? "" : "ga-off"}>
+                <td><input type="checkbox" disabled={!cfg} checked={x.enable} onChange={(e) => tpatch(i, { enable: e.target.checked })} /></td>
+                <td><input className={"mono" + (tbad(i, "host") ? " bad" : "")} disabled={!cfg} value={x.host} placeholder="192.168.1.56" onChange={(e) => tpatch(i, { host: e.target.value.trim() })} /></td>
+                <td><input className={"mono ga-num" + (tbad(i, "port") ? " bad" : "")} type="number" min={1} max={65535} disabled={!cfg} value={x.port} onChange={(e) => tpatch(i, { port: e.target.value })} /></td>
+                <td><input className={"mono" + (tbad(i, "community") ? " bad" : "")} disabled={!cfg} value={x.community} onChange={(e) => tpatch(i, { community: e.target.value })} /></td>
+                <td>{cfg && <button className="copy-btn" onClick={() => setTraps((ts) => ts.filter((_, j) => j !== i))}>{t("as.remove")}</button>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ))}
+        {cfg && traps && (
+          <>
+            <div className="mgr-buttons left">
+              <button className="copy-btn" disabled={traps.length >= (data?.max_trap_targets || A.MAX_TRAP_TARGETS)}
+                onClick={() => setTraps((ts) => [...ts, A.mkTrapTarget()])}>{t("as.trapAdd")}</button>
+              <button className="copy-btn" disabled={trapTest?.busy || tprobs.length > 0 || !traps.some((x) => x.enable)} onClick={testTraps}>
+                {trapTest?.busy ? t("as.trapTesting") : t("as.trapTest")}</button>
+            </div>
+            {tprobs.length > 0 && <p className="set-hint warn">{t("as.trapBad")}</p>}
+            {trapTest?.error && <p className="set-hint err">{trapTest.error}</p>}
+            {trapTest?.results && (
+              <ul className="ga-trap-results">
+                {trapTest.results.map((r, i) => <li key={i} className={r.ok ? "ok" : "bad"}><span className="mono">{r.target}</span> {r.ok ? t("as.trapSent") : t("as.trapFailed") + (r.error ? ": " + r.error : "")}</li>)}
+                <li className="mgr-dim">{t("as.trapSentNote")}</li>
+              </ul>
+            )}
+            {msg.traps && <p className="set-hint ok">{msg.traps}</p>}
+            <div className="mgr-buttons left">
+              <button className="copy-btn" disabled={!trapsDirty || !!busy} onClick={() => setTraps(baseTraps)}>{t("as.revert")}</button>
+              <button className="sys-refresh" disabled={!trapsDirty || tprobs.length > 0 || !!busy} onClick={() => apply("traps")}>
+                {busy === "traps" ? t("common.working") : t("as.apply")}</button>
+            </div>
+          </>
+        )}
+      </div>
+      {cfg ? <AlertMailCard ctx={ctx} lang={lang} /> : <div className="sys-card ga-mt2"><div className="sys-card-title">{t("mail.title")}</div><p className="set-hint mgr-dim">{t("mail.config")}</p></div>}
+      {cfg && <WebhooksCard ctx={ctx} />}
+    </>
+  );
+}
+
+function AlertMailCard({ ctx, lang }) {
+  const { t, call } = ctx;
+  const [base, setBase] = useState(null);
+  const [m, setM] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [test, setTest] = useState(null);
+  useEffect(() => {
+    call("/grism/task/get_alert_email").then((p) => { const x = A.parseAlertEmail(p, lang); setBase(x); setM(x); }).catch((e) => setErr(e.message));
+  }, [call, lang]);
+  if (!m) return <div className="sys-card ga-mt2"><div className="sys-card-title">{t("mail.title")}</div>{err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>}</div>;
+  const probs = A.alertEmailProblems(m), tprobs = A.alertEmailProblems(m, true);
+  const dirty = JSON.stringify(m) !== JSON.stringify(base);
+  const set = (p) => { setM((x) => ({ ...x, ...p })); setTest(null); setMsg(""); };
+  const cls = (f) => (probs.includes(f) ? "bad" : "");
+  const save = async () => {
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const p = await call("/grism/task/set_alert_email", { method: "POST", body: A.alertEmailPayload(m) });
+      const x = A.parseAlertEmail(p, lang); setBase(x); setM(x); setMsg(t("as.saved"));
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const sendTest = async () => {
+    setTest({ busy: true });
+    try { setTest(await call("/grism/task/test_alert_email", { method: "POST", body: A.alertEmailPayload(m) })); }
+    catch (e) { setTest({ ok: false, error: e.message }); }
+  };
+  return (
+    <div className="sys-card ga-mt2" id="sec-alert-mail">
+      <div className="sys-card-title">{t("mail.title")}</div>
+      <p className="set-hint">{t("mail.lead")}</p>
+      <label className="ga-switch"><input type="checkbox" checked={m.enable} onChange={(e) => set({ enable: e.target.checked })} /> {t("mail.enable")}</label>
+      <div className="ga-mail-grid ga-mt">
+        <label className="ml wide"><span>{t("mail.server")}</span><input className={cls("server")} value={m.server} placeholder="smtp.example.com" onChange={(e) => set({ server: e.target.value })} /></label>
+        <label className="ml"><span>{t("mail.security")}</span>
+          <select className="ga-select" value={m.security} onChange={(e) => { setM((x) => A.alertEmailSecurity(x, e.target.value)); setTest(null); }}>
+            {A.MAIL_SECURITY.map((k) => <option key={k} value={k}>{t("mail.sec." + k)}</option>)}</select></label>
+        <label className="ml"><span>{t("mail.port")}</span><input className={"ga-num " + cls("port")} type="number" min={1} max={65535} value={m.port} onChange={(e) => set({ port: e.target.value })} /></label>
+        <label className="ml"><span>{t("mail.user")}</span><input className={cls("username")} value={m.username} autoComplete="off" placeholder={t("mail.passNone")} onChange={(e) => set({ username: e.target.value })} /></label>
+        <label className="ml"><span>{t("mail.pass")}</span><input className={cls("password")} type="password" value={m.password} autoComplete="new-password" placeholder={t("mail.passNone")}
+          onFocus={(e) => e.target.select()} onChange={(e) => set({ password: e.target.value })} /></label>
+        <label className="ml"><span>{t("mail.from")}</span><input className={cls("from")} value={m.from} placeholder="grism-a@example.com" onChange={(e) => set({ from: e.target.value })} /></label>
+        <label className="ml wide"><span>{t("mail.to")} <span className="mgr-dim">{A.mailRecipients(m.to).length}/{A.MAX_MAIL_RECIPIENTS}</span></span>
+          <textarea className={"mono ga-hosts " + cls("to")} rows={3} value={m.to} placeholder={t("mail.toHint")} onChange={(e) => set({ to: e.target.value })} /></label>
+      </div>
+      <div className="ga-mail-opts">
+        <label className="ga-switch"><input type="checkbox" checked={m.cleared} onChange={(e) => set({ cleared: e.target.checked })} /> {t("mail.cleared")}</label>
+        <label className="ga-switch"><input type="checkbox" checked={m.verify} disabled={m.security === "none"} onChange={(e) => set({ verify: e.target.checked })} /> {t("mail.verify")}</label>
+        <label className="ga-switch">{t("mail.lang")} <select className="ga-select" value={m.lang} onChange={(e) => set({ lang: e.target.value })}>
+          <option value="zh">{t("mail.langZh")}</option><option value="en">{t("mail.langEn")}</option></select></label>
+      </div>
+      {m.security === "none" && m.username && <p className="set-hint warn">{t("mail.plainAuth")}</p>}
+      {m.security !== "none" && !m.verify && <p className="set-hint">{t("mail.noVerify")}</p>}
+      {probs.length > 0 && <p className="set-hint warn">{t("mail.bad")}</p>}
+      <div className="mgr-buttons left">
+        <button className="copy-btn" disabled={test?.busy || tprobs.length > 0} onClick={sendTest}>{test?.busy ? t("mail.testing") : t("mail.test")}</button>
+        <span className="mgr-dim ga-mail-note">{t("mail.testNote")}</span>
+      </div>
+      {test && !test.busy && (test.ok
+        ? <p className="set-hint ok">{t("mail.sent")}{test.refused?.length > 0 && <span className="warn"> {t("mail.refused")}: {test.refused.join("; ")}</span>}</p>
+        : <p className="set-hint err">{t("mail.failed")}{test.error}</p>)}
+      {err && <p className="set-hint err">{err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      <div className="mgr-buttons left">
+        <button className="copy-btn" disabled={!dirty || busy} onClick={() => { setM(base); setTest(null); }}>{t("as.revert")}</button>
+        <button className="sys-refresh" disabled={!dirty || probs.length > 0 || busy} onClick={save}>{busy ? t("common.working") : t("as.apply")}</button>
+      </div>
+    </div>
+  );
+}
+
+function WebhooksCard({ ctx }) {
+  const { t, call } = ctx;
+  const [base, setBase] = useState(null);
+  const [hooks, setHooks] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [test, setTest] = useState(null);
+  useEffect(() => {
+    call("/grism/task/get_webhooks").then((r) => { setBase(r.webhooks || []); setHooks(r.webhooks || []); }).catch((e) => setErr(e.message));
+  }, [call]);
+  if (!hooks) return <div className="sys-card ga-mt2"><div className="sys-card-title">{t("wh.title")}</div>{err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>}</div>;
+  const probs = A.webhookProblems(hooks);
+  const dirty = JSON.stringify(hooks) !== JSON.stringify(base);
+  const patch = (i, p) => { setHooks((hs) => hs.map((x, j) => (j === i ? { ...x, ...p } : x))); setMsg(""); };
+  const bad = (i, f) => (probs.some((p) => p.row === i && p.field === f) ? " bad" : "");
+  const save = async () => {
+    setBusy(true); setErr(""); setMsg("");
+    try { const r = await call("/grism/task/set_webhooks", { method: "POST", body: { webhooks: hooks } }); setBase(r.webhooks); setHooks(r.webhooks); setMsg(t("as.saved")); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const sendTest = async (name) => {
+    setTest({ busy: true, name });
+    try { setTest({ ...(await call("/grism/task/test_webhook", { method: "POST", body: { name } })), name }); }
+    catch (e) { setTest({ ok: false, error: e.message, name }); }
+  };
+  return (
+    <div className="sys-card ga-mt2" id="sec-webhooks">
+      <div className="sys-card-title">{t("wh.title")}</div>
+      <p className="set-hint">{t("wh.lead")}</p>
+      {hooks.length === 0 ? <p className="mgr-dim">{t("wh.none")}</p> : (
+        <table className="acct-table ga-al-table">
+          <thead><tr><th>{t("as.enabled")}</th><th>{t("wh.name")}</th><th>{t("wh.url")}</th><th>{t("wh.secret")}</th><th>{t("wh.kinds")}</th><th /></tr></thead>
+          <tbody>{hooks.map((h, i) => (
+            <tr key={i} className={h.enable === false ? "ga-off" : ""}>
+              <td><input type="checkbox" checked={h.enable !== false} onChange={(e) => patch(i, { enable: e.target.checked })} /></td>
+              <td><input className={"mono" + bad(i, "name")} value={h.name} placeholder="noc" onChange={(e) => patch(i, { name: e.target.value.trim() })} /></td>
+              <td><input className={"mono ga-wh-url" + bad(i, "url")} value={h.url} placeholder="https://host/path" onChange={(e) => patch(i, { url: e.target.value.trim() })} /></td>
+              <td><input className={"mono" + bad(i, "secret")} type="password" autoComplete="new-password" value={h.secret ?? ""} onFocus={(e) => e.target.select()} onChange={(e) => patch(i, { secret: e.target.value })} /></td>
+              <td className="ga-wh-kinds">{A.WH_KINDS.map((k) => (
+                <label key={k}><input type="checkbox" checked={(h.events ?? []).includes(k)}
+                  onChange={(e) => patch(i, { events: e.target.checked ? [...(h.events ?? []), k] : (h.events ?? []).filter((x) => x !== k) })} /> {t("ev.kind." + k)}</label>))}</td>
+              <td className="mgr-nowrap">
+                <button className="copy-btn" disabled={dirty || test?.busy} title={dirty ? t("wh.testApplied") : ""} onClick={() => sendTest(h.name)}>
+                  {test?.busy && test.name === h.name ? t("wh.testing") : t("wh.test")}</button>{" "}
+                <button className="copy-btn" onClick={() => setHooks((hs) => hs.filter((_, j) => j !== i))}>{t("as.remove")}</button>
+                {test && !test.busy && test.name === h.name && <div className={"ga-wh-res " + (test.ok ? "ok" : "bad")}>{test.ok ? t("wh.sent") : t("wh.failed") + (test.error ? ": " + test.error : "")}</div>}
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      <div className="mgr-buttons left">
+        <button className="copy-btn" disabled={hooks.length >= A.MAX_WEBHOOKS}
+          onClick={() => setHooks((hs) => [...hs, { name: "", url: "", secret: "", events: [], enable: true }])}>{t("wh.add")}</button>
+      </div>
+      {probs.length > 0 && <p className="set-hint warn">{t("wh.bad")}</p>}
+      {err && <p className="set-hint err">{err}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      <div className="mgr-buttons left">
+        <button className="copy-btn" disabled={!dirty || busy} onClick={() => setHooks(base)}>{t("as.revert")}</button>
+        <button className="sys-refresh" disabled={!dirty || probs.length > 0 || busy} onClick={save}>{busy ? t("common.working") : t("as.apply")}</button>
+      </div>
+    </div>
   );
 }
 

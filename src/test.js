@@ -16,7 +16,7 @@ import { I18N, makeT } from "./i18n.js";
 import * as MG from "./manager/mgr-core.js";
 import { MI18N } from "./manager/manager-i18n.js";
 import * as GA from "./grisma/grisma-core.js";
-import { AI18N } from "./grisma/grisma-i18n.js";
+import { AI18N, makeAT } from "./grisma/grisma-i18n.js";
 import { readFileSync } from "node:fs";
 
 let _pass = 0, _fail = 0;
@@ -7046,6 +7046,31 @@ group("GRISM-A diff, ports, formats");
     && GA.revState({ rev: 5 }, 5, null) === "current" && GA.revState({ rev: 3, confirmed: { ts: 1 } }, 5, null) === "confirmed");
   check("memPct", GA.memPct([1000, 250]) === 75 && GA.memPct(null) === null);
   check("roleOf", GA.roleOf(15) === "admin" && GA.roleOf(10) === "config" && GA.roleOf(5) === "operator" && GA.roleOf(1) === "view");
+}
+group("GRISM-A alert settings");
+{
+  const rules = GA.parseAlertRules({ rules: [{ id: "cpu", enable: true, threshold: 90, clear: 10, sustain: 60 },
+    { id: "link_down", enable: false, sustain: 10 }, { id: "nope", enable: true }] });
+  check("parseAlertRules keeps the known rules and their fields", rules.length === 2 && rules[1].enable === false && !("threshold" in rules[1]));
+  check("alertRulesProblems: a clear margin at the threshold", GA.alertRulesProblems([{ id: "cpu", enable: true, threshold: 5, clear: 5, sustain: 0 }])
+    .some((p) => p.field === "clear"));
+  check("alertRulesProblems: a fractional sustain", GA.alertRulesProblems([{ id: "fan", enable: true, sustain: 1.5 }]).length === 1);
+  check("alertRulesProblems: good rules", GA.alertRulesProblems(rules).length === 0);
+  check("alertRulesPayload: numbers", JSON.stringify(GA.alertRulesPayload([{ id: "cpu", enable: true, threshold: "80", clear: "5", sustain: "30" }]))
+    === JSON.stringify([{ id: "cpu", enable: true, threshold: 80, clear: 5, sustain: 30 }]));
+  check("trapTargetsProblems", GA.trapTargetsProblems([{ host: "10.0.0.1", port: 162, community: "public" }, { host: "a b", port: 0, community: "" }])
+    .map((p) => p.field).join() === "host,port,community");
+  const m = GA.parseAlertEmail({ enable: false, server: "", to: [] }, "zh-TW");
+  check("parseAlertEmail: a fresh set mails in the page's language", m.lang === "zh" && m.to === "" && m.password === "");
+  check("alertEmailProblems: an enabled set must be whole", GA.alertEmailProblems({ ...m, enable: true }).join() === "server,from,to");
+  check("alertEmailProblems: recipients one a line", GA.alertEmailProblems({ ...m, enable: true, server: "smtp.x.com", from: "a@x.com", to: "b@x.com\nc@x.com" }).length === 0
+    && GA.alertEmailPayload({ ...m, to: "b@x.com\n c@x.com, " }).to.join() === "b@x.com,c@x.com");
+  check("alertEmailSecurity: the usual port follows", GA.alertEmailSecurity({ port: 587 }, "ssl").port === 465 && GA.alertEmailSecurity({ port: 2525 }, "ssl").port === 2525);
+  check("webhookProblems", GA.webhookProblems([{ name: "noc", url: "https://h/p" }, { name: "noc", url: "ftp://x" }]).map((p) => p.field).join() === "name,url");
+  const tz = makeAT("zh-TW"), te = makeAT("en");
+  check("alertText: a port without link, in Chinese", GA.alertText({ rule: "link_down", subject: "P1", value: true, detail: "in,out" }, tz) === "P1 沒有連線(封包處理的入口與出口)");
+  check("alertText: drops, in English", GA.alertText({ rule: "in_drops", subject: "P2", value: 1.234, detail: 500 }, te) === "P2 drops 1.23% of what arrives (500 packets/s)");
+  check("alertText: an unknown rule keeps the agent's text", GA.alertText({ rule: "x", text: "as written" }, tz) === "as written");
 }
 group("GRISM-A words");
 {

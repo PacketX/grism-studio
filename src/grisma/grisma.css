@@ -271,3 +271,23 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-icmp-how{margin:6px 0 12px 20px; padding:0; font-size:13px; line-height:1.65;}
 .ga-icmp-how li{margin:2px 0;}
 .ga-mb{margin-bottom:8px;}
+/* alert settings (告警與事件 › 告警設定) and the acknowledged alerts */
+.ga-al-table td{vertical-align:middle; padding:4px 8px;}
+.ga-al-table input:not([type=checkbox]){background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 7px; font-size:12.5px;}
+.ga-al-table input.mono:not(.ga-num){width:170px;}
+.ga-al-table input.bad, .ga-mail-grid input.bad, .ga-mail-grid textarea.bad{border-color:var(--notmatch);}
+.ga-al-table tr.ga-off td{opacity:.55;}
+.ga-al-table input.ga-wh-url{width:260px;}
+.ga-dotted{border-bottom:1px dotted var(--txt-dim); cursor:help;}
+.ga-wh-kinds{display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px;}
+.ga-wh-kinds label{display:inline-flex; align-items:center; gap:3px; white-space:nowrap;}
+.ga-wh-res{font-size:12px; margin-top:3px;} .ga-wh-res.ok{color:var(--match);} .ga-wh-res.bad{color:var(--notmatch);}
+.ga-trap-results{list-style:none; margin:8px 0; padding:0; font-size:12.5px;}
+.ga-trap-results li.ok{color:var(--match);} .ga-trap-results li.bad{color:var(--notmatch);}
+.ga-mail-grid{display:grid; grid-template-columns:repeat(3, minmax(160px, 1fr)); gap:10px 14px; max-width:820px;}
+.ga-mail-grid .ml.wide{grid-column:span 3;}
+.ga-mail-grid .ml.wide input{max-width:420px;}
+.ga-mail-grid textarea{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:6px 9px;}
+.ga-mail-opts{display:flex; flex-wrap:wrap; gap:8px 22px; margin:12px 0 4px;}
+.ga-mail-note{font-size:12px; align-self:center;}
+tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
