@@ -337,7 +337,6 @@ function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout, call }) {
   const [open, setOpen] = useState(false);
   const [pw, setPw] = useState(false);
   const [pwDone, setPwDone] = useState(false);
-  const goUrl = `https://${location.hostname.includes(":") ? "[" + location.hostname + "]" : location.hostname}/`;
   return (
     <div className="mgr-user">
       <button className={"acct-btn" + (open ? " on" : "")} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
@@ -352,7 +351,6 @@ function UserMenu({ t, me, lang, setLang, theme, setTheme, onLogout, call }) {
             <div className="mgr-menu-who"><span className="mgr-dim">{t("menu.signedIn")}</span> <b>{me.username}</b>
               <span className="mgr-role">{t("role." + A.roleOf(me.priv))}</span></div>
             {me.source !== "tacacs" && me.auth === "session" && <button className="mgr-menu-item" onClick={() => { setOpen(false); setPw(true); }}>{t("acc.myPassword")}</button>}
-            <a className="mgr-menu-item ga-menu-link" href={goUrl} target="_blank" rel="noopener noreferrer">{t("menu.goConsole")}</a>
             <div className="mgr-menu-row"><span>{t("menu.language")}</span>
               <span className="acct-seg">
                 <button className={lang === "zh-TW" ? "on" : ""} onClick={() => setLang("zh-TW")}>中文</button>
@@ -2468,7 +2466,7 @@ function AutomationView({ ctx }) {
   return (
     <>
       <p className="set-hint">{t("au.lead")}</p>
-      <p className={"set-hint " + (data.serve_443 ? "ok" : "warn")}>{data.serve_443 ? t("au.owner") : t("au.goWww")}</p>
+      {!data.serve_443 && <p className="set-hint warn">{t("au.goWww")}</p>}
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-toolbar">
         <h2 className="mgr-h2">{t("au.triggers")}</h2>

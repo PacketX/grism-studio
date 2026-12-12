@@ -9,7 +9,6 @@
 .ga-num{width:76px; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 7px; font-family:var(--mono);}
 .ga-select{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 7px; font-size:12.5px;}
 .ga-seg{margin:4px 0;}
-.ga-menu-link{text-decoration:none; display:block;}
 .ga-modal-wide{width:min(900px,100%);}
 table.acct-table td.num, table.acct-table th.num{text-align:right;}
 
