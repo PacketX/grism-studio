@@ -24,7 +24,7 @@ const CFG_PAGES = ["history", "saved"];
 const PORT_PAGES = ["optics"];
 // 告警與事件's other pages: the logs on the switch (the user: 告警與事件是不是少了一些log -> 都做), and the alert
 // settings -- rules, SNMP traps, e-mail, webhooks, as GRISM's (the user, 2026-12-12: GRISM-A能否也提供跟GRISM一樣的告警功能?)
-const EVT_PAGES = ["logs", "alertset"];
+const EVT_PAGES = ["logs", "alertset", "automation"];
 let scrollToRow = null;                               // a port card's 在列表中查看: that module's row, once the page is drawn
 const pageOf = (id) => (id === "records" ? "events" : id);
 const scrollToId = (id) => {
@@ -2209,8 +2209,10 @@ function EventsTab({ ctx }) {
         <button type="button" className={page === "events" ? "on" : ""} onClick={() => ctx.setTab("events")}>{t("tab.events")}</button>
         <button type="button" className={page === "logs" ? "on" : ""} onClick={() => ctx.setTab("logs")}>{t("lg.title")}</button>
         <button type="button" className={page === "alertset" ? "on" : ""} onClick={() => ctx.setTab("alertset")}>{t("as.title")}</button>
+        <button type="button" className={page === "automation" ? "on" : ""} onClick={() => ctx.setTab("automation")}>{t("au.title")}</button>
       </nav>
-      {page === "logs" ? <LogsView ctx={ctx} /> : page === "alertset" ? <AlertSettingsView ctx={ctx} /> : <EventsView ctx={ctx} />}
+      {page === "logs" ? <LogsView ctx={ctx} /> : page === "alertset" ? <AlertSettingsView ctx={ctx} />
+        : page === "automation" ? <AutomationView ctx={ctx} /> : <EventsView ctx={ctx} />}
     </div>
   );
 }
@@ -2422,6 +2424,218 @@ function AlertSettingsView({ ctx }) {
       {cfg ? <AlertMailCard ctx={ctx} lang={lang} /> : <div className="sys-card ga-mt2"><div className="sys-card-title">{t("mail.title")}</div><p className="set-hint mgr-dim">{t("mail.config")}</p></div>}
       {cfg && <WebhooksCard ctx={ctx} />}
     </>
+  );
+}
+
+/* 自動動作: the old web page's event triggers (www.json EventTrigger) as the agent runs them (automation.py) -- each
+   trigger its events ("when") and its actions ("then"), in the Go www's own shape so the Go www reads them too. */
+function AutomationView({ ctx }) {
+  const { t, call, priv } = ctx;
+  const cfg = priv >= A.PRIV.config;
+  const [data, setData] = useState(null);
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [warn, setWarn] = useState([]);
+  const load = useCallback(async (keep) => {
+    try {
+      const r = await call("/grisma/automation");
+      setData(r);
+      if (!keep) setList(r.triggers);
+      setErr("");
+    } catch (e) { setErr(e.message); }
+  }, [call]);
+  useEffect(() => { if (cfg) load(false); }, [load, cfg]);
+  useInterval(() => load(true), 10000, cfg && !!data);
+  if (!cfg) return <><p className="set-hint">{t("au.lead")}</p><p className="set-hint mgr-dim">{t("au.readOnly")}</p></>;
+  if (!data || !list) return err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
+  const cat = data.catalogue;
+  const probs = A.auProblems(list, { ports: data.ports, saved: data.saved });
+  const dirty = JSON.stringify(list) !== JSON.stringify(data.triggers);
+  const setTr = (ti, p) => setList((l) => l.map((x, i) => (i === ti ? { ...x, ...p } : x)));
+  const setAct = (ti, ai, p, replace) => setList((l) => l.map((x, i) => (i !== ti ? x
+    : { ...x, Actions: x.Actions.map((a, j) => (j !== ai ? a : replace ? p : { ...a, ...p })) })));
+  const apply = async () => {
+    setBusy(true); setErr(""); setMsg(""); setWarn([]);
+    try {
+      const r = await call("/grisma/automation", { method: "POST", body: { triggers: A.auPayload(list) } });
+      setData(r); setList(r.triggers); setMsg(t("au.saved")); setWarn(r.warnings || []);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const kindOf = (key) => { const a = cat.actions.find((x) => x.key === key); return a ? t("au.k." + A.AU_KINDS[a.n]) : key; };
+  const runs = data.status?.runs || [];
+  return (
+    <>
+      <p className="set-hint">{t("au.lead")}</p>
+      <p className={"set-hint " + (data.serve_443 ? "ok" : "warn")}>{data.serve_443 ? t("au.owner") : t("au.goWww")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      <div className="mgr-toolbar">
+        <h2 className="mgr-h2">{t("au.triggers")}</h2>
+        <button className="copy-btn ga-ml-auto" disabled={list.length >= A.AU_MAX_TRIGGERS}
+          onClick={() => setList((l) => [...l, A.auBlankTrigger()])}>{t("au.add")}</button>
+      </div>
+      {list.length === 0 && <p className="mgr-empty">{t("au.none")}</p>}
+      {list.map((tr, ti) => (
+        <AuTrigger key={ti} t={t} tr={tr} ti={ti} cat={cat} data={data} call={call} probs={probs.filter((p) => p.ti === ti)}
+          set={(p) => setTr(ti, p)} setAct={(ai, p, r) => setAct(ti, ai, p, r)}
+          remove={() => setList((l) => l.filter((_, i) => i !== ti))} />
+      ))}
+      {probs.length > 0 && <p className="set-hint warn">{t("au.bad")}</p>}
+      {msg && <p className="set-hint ok">{msg}</p>}
+      {warn.map((w, i) => <p key={i} className="set-hint warn">{w}</p>)}
+      <div className="mgr-buttons left">
+        <button className="copy-btn" disabled={!dirty || busy} onClick={() => { setList(data.triggers); setMsg(""); }}>{t("au.revert")}</button>
+        <button className="sys-refresh" disabled={!dirty || busy || probs.length > 0} onClick={apply}>{busy ? t("common.working") : t("au.apply")}</button>
+      </div>
+      <div className="mgr-toolbar ga-mt2">
+        <h2 className="mgr-h2">{t("au.runs")}</h2>
+        {data.status?.queued > 0 && <span className="mgr-dim">{t("au.queue", { n: data.status.queued })}</span>}
+      </div>
+      {runs.length === 0 ? <p className="mgr-empty">{t("au.noRuns")}</p> : (
+        <table className="acct-table mgr-table mgr-ev-table">
+          <thead><tr><th>{t("au.r.time")}</th><th>{t("au.r.trigger")}</th><th>{t("au.r.event")}</th><th>{t("au.r.action")}</th><th>{t("au.r.result")}</th></tr></thead>
+          <tbody>{runs.map((r, i) => (
+            <tr key={i} className={r.ok ? "" : "ga-ev-err"}>
+              <td className="mono mgr-nowrap">{A.fmtTime(r.ts)}</td>
+              <td className="mgr-nowrap">#{r.trigger}{r.name ? " " + r.name : ""}</td>
+              <td>{A.auEventLabel(t, r.event, cat)}</td>
+              <td>{kindOf(r.kind)}</td>
+              <td className={r.ok ? "" : "ga-bad-text"}>{r.ok ? r.what : r.error}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+/* One trigger: on/off, its name, its events, its actions. */
+function AuTrigger({ t, tr, ti, cat, data, call, probs, set, setAct, remove }) {
+  const bad = (ai, f) => probs.some((p) => p.ai === ai && p.field === f);
+  return (
+    <div className={"sys-card ga-mt ga-au-card" + (tr.Activate ? "" : " ga-off")}>
+      <div className="ga-au-head">
+        <label className="ga-au-on"><input type="checkbox" checked={!!tr.Activate} onChange={(e) => set({ Activate: e.target.checked })} /> {t("au.on")}</label>
+        <input className={"ga-au-name" + (bad(-1, "Name") ? " bad" : "")} value={tr.Name || ""} placeholder={t("au.namePh")} maxLength={80}
+          onChange={(e) => set({ Name: e.target.value })} />
+        <span className="mgr-dim mono">#{ti + 1}</span>
+        <button className="copy-btn ga-ml-auto" onClick={remove}>{t("au.remove")}</button>
+      </div>
+      <div className="ga-au-row">
+        <span className="ga-au-label">{t("au.events")}</span>
+        <AuEvents t={t} cat={cat} items={tr.EventTypes || []} setItems={(v) => set({ EventTypes: v })} />
+      </div>
+      <div className="ga-au-row">
+        <span className="ga-au-label">{t("au.actions")}</span>
+        <div className="ga-au-actions">
+          {(tr.Actions || []).map((a, ai) => (
+            <AuAction key={ai} t={t} a={a} cat={cat} data={data} call={call} events={tr.EventTypes || []} bad={(f) => bad(ai, f)}
+              set={(p, r) => setAct(ai, p, r)} remove={() => set({ Actions: tr.Actions.filter((_, j) => j !== ai) })} />
+          ))}
+          <div><button className="copy-btn" disabled={(tr.Actions || []).length >= A.AU_MAX_ACTIONS}
+            onClick={() => set({ Actions: [...(tr.Actions || []), A.auBlankAction(1)] })}>{t("au.addAction")}</button></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* The events as chips with their words, picked from a list grouped by kind; one nothing here produces is dimmed. */
+function AuEvents({ t, cat, items, setItems }) {
+  const chosen = new Set(items.map(Number));
+  const byN = new Map(cat.events.map((e) => [e.n, e]));
+  return (
+    <span className="ga-picker">
+      {items.length === 0 && <span className="mgr-dim">{t("au.noEvents")}</span>}
+      {items.map((n) => {
+        const e = byN.get(Number(n));
+        return (
+          <span key={n} className={"ga-chip edit" + (e && !e.source ? " ga-au-nosrc" : "")} title={e && !e.source ? t("au.noSource") : "#" + n}>
+            {A.auEventLabel(t, n, cat)}
+            <button className="ga-x" onClick={() => setItems(items.filter((x) => Number(x) !== Number(n)))} aria-label={t("common.delete")}>×</button>
+          </span>
+        );
+      })}
+      <select className="ga-select ga-pick" value="" onChange={(e) => e.target.value && setItems([...items, Number(e.target.value)])}>
+        <option value="">{t("au.eventsPick")}</option>
+        {A.AU_GROUPS.map((g) => {
+          const evs = cat.events.filter((e) => e.group === g && e.source && !chosen.has(e.n));
+          return evs.length ? <optgroup key={g} label={t("au.g." + g)}>
+            {evs.map((e) => <option key={e.n} value={e.n}>{A.auEventLabel(t, e.n, cat)}</option>)}</optgroup> : null;
+        })}
+      </select>
+    </span>
+  );
+}
+
+/* One action: its kind and what that kind needs; a syslog line or another switch's sign-in can be tried. */
+function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
+  const k = Number(a.ActionType);
+  const [test, setTest] = useState(null);
+  const inp = (f, props = {}) => (
+    <input className={"mono" + (props.type === "number" ? " ga-num" : "") + (bad(f) ? " bad" : "")} value={a[f] ?? ""}
+      onChange={(e) => set({ [f]: props.type === "number" ? e.target.value : e.target.value.trim() })} {...props} />);
+  const field = (label, el, tip) => <label className="ga-au-field" title={tip}><span>{label}</span>{el}</label>;
+  const ports = (f, label, tip) => field(label, (
+    <span className={bad(f) ? "ga-au-bad" : ""}>
+      <ChipPicker t={t} items={a[f] || []} setItems={(v) => set({ [f]: v })} options={data.ports} placeholder={t("au.f.portPick")}
+        emptyText={t("au.f.anyPort")} />
+    </span>), tip);
+  const files = data.saved.includes(a.SetLocalTaskFilename) || !a.SetLocalTaskFilename ? data.saved : [a.SetLocalTaskFilename, ...data.saved];
+  const never = events.length > 0 && !A.auRunsFor(cat, k, events);
+  const tryIt = async () => {
+    setTest({ busy: true });
+    try {
+      const body = { action: A.auPayload([{ Actions: [a] }])[0].Actions[0] };
+      const r = await call("/grisma/automation/test", { method: "POST", body });
+      setTest({ ok: k === 1 ? t("au.testSent", { to: r.sent }) : t("au.testSignedIn", { host: r.host + ":" + r.port }) });
+    } catch (e) { setTest({ error: e.message }); }
+  };
+  return (
+    <div className={"ga-au-action" + (a.Activate ? "" : " ga-off")}>
+      <div className="ga-au-line">
+        <input type="checkbox" checked={!!a.Activate} title={t("au.on")} onChange={(e) => set({ Activate: e.target.checked })} />
+        <select className="ga-select" value={k} onChange={(e) => set(A.auChangeKind(a, e.target.value), true)}>
+          {Object.entries(A.AU_KINDS).map(([n, key]) => <option key={n} value={n}>{t("au.k." + key)}</option>)}
+        </select>
+        {(k === 1 || k === 3) && <button className="copy-btn" disabled={test?.busy} onClick={tryIt}>{test?.busy ? t("au.testing") : t("au.test")}</button>}
+        <button className="ga-x ga-ml-auto" onClick={remove} aria-label={t("common.delete")}>×</button>
+      </div>
+      <div className="ga-au-fields">
+        {k === 1 && <>
+          {field(t("au.f.server"), inp("SendSyslogDestinationIpAddress", { placeholder: "192.168.1.56" }))}
+          {field(t("au.f.port"), inp("SendSyslogDestinationPort", { type: "number", min: 1, max: 65535 }))}
+          {field(t("au.f.srcPort"), inp("SendSyslogSourcePort", { type: "number", min: 0, max: 65535 }), t("au.f.srcPortTip"))}
+        </>}
+        {k === 2 && field(t("au.f.file"), (
+          <select className={"ga-select" + (bad("SetLocalTaskFilename") ? " bad" : "")} value={a.SetLocalTaskFilename || ""}
+            onChange={(e) => set({ SetLocalTaskFilename: e.target.value })}>
+            <option value="">{t("au.f.filePick")}</option>
+            {files.map((f) => <option key={f} value={f}>{f.replace(/\.zip$/, "")}</option>)}
+          </select>))}
+        {k === 3 && <>
+          {field(t("au.f.host"), inp("SetRemoteTaskHostname", { placeholder: "192.168.1.141" }))}
+          {field(t("au.f.port"), inp("SetRemoteTaskPort", { type: "number", min: 1, max: 65535 }))}
+          {field(t("au.f.user"), inp("SetRemoteTaskUsername"))}
+          {field(t("au.f.password"), <input type="password" autoComplete="new-password" className={bad("Password") ? "bad" : ""}
+            value={a.Password || ""} placeholder={a.SetRemoteTaskPasswordHash ? t("au.f.passwordKept") : ""}
+            onChange={(e) => set({ Password: e.target.value })} />)}
+          {field(t("au.f.remoteFile"), inp("SetRemoteTaskFilename", { placeholder: "Normal.zip" }))}
+        </>}
+        {k === 10 && field(t("au.f.follow"), (
+          <select className={"ga-select" + (bad("LinkStateSyncUpPort") ? " bad" : "")} value={a.LinkStateSyncUpPort || ""}
+            onChange={(e) => set({ LinkStateSyncUpPort: e.target.value })}>
+            <option value="">{t("au.f.portPick")}</option>
+            {data.ports.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>))}
+        {A.AU_TARGET.has(k) && ports("LinkStateTargetPort", t("au.f.targets"))}
+        {A.AU_WATCH.has(k) && ports("LinkStateWatchPort", t("au.f.watch"), t("au.f.watchTip"))}
+      </div>
+      {never && a.Activate && <p className="set-hint warn">{t("au.neverRuns")}</p>}
+      {test?.ok && <p className="set-hint ok">{test.ok}</p>}
+      {test?.error && <p className="set-hint err">{test.error}</p>}
+    </div>
   );
 }
 

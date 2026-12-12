@@ -7072,6 +7072,33 @@ group("GRISM-A alert settings");
   check("alertText: drops, in English", GA.alertText({ rule: "in_drops", subject: "P2", value: 1.234, detail: 500 }, te) === "P2 drops 1.23% of what arrives (500 packets/s)");
   check("alertText: an unknown rule keeps the agent's text", GA.alertText({ rule: "x", text: "as written" }, tz) === "as written");
 }
+group("GRISM-A automatic actions");
+{
+  const cat = { events: [{ n: 17, key: "link_down", group: "link", source: true }, { n: 34, key: "in_discarded_100", group: "traffic", source: true },
+    { n: 40, key: "in_discarded_100000000", group: "traffic", source: true }],
+  actions: [{ n: 1, key: "send_syslog", events: [17, 34, 40] }, { n: 8, key: "keep_enable_link", events: [1] }, { n: 7, key: "sync_link", events: [16, 17, 18, 31] }] };
+  const tz = makeAT("zh-TW"), te = makeAT("en");
+  check("auEventLabel: its words, a traffic event's threshold short", GA.auEventLabel(tz, 17, cat) === "埠斷線"
+    && GA.auEventLabel(te, 34, cat) === "In: drops > 100 pps" && GA.auEventLabel(te, 40, cat) === "In: drops > 100M pps" && GA.auEventLabel(te, 99, cat) === "#99");
+  check("auRunsFor: an every-second action never runs for a port event", !GA.auRunsFor(cat, 8, [17]) && GA.auRunsFor(cat, 7, [17]) && GA.auRunsFor(cat, 1, [34]));
+  const a = GA.auChangeKind({ ActionType: 6, Activate: false, LinkStateWatchPort: ["P1"], LinkStateTargetPort: ["P2"] }, "10");
+  check("auChangeKind: the ports kept, the new kind's fields added", a.ActionType === 10 && a.LinkStateTargetPort.join() === "P2" && !("LinkStateWatchPort" in a)
+    && a.LinkStateSyncUpPort === "" && a.Activate === false);
+  const tr = [{ Name: "x", Activate: true, EventTypes: [17], Actions: [
+    { ActionType: 1, Activate: true, SendSyslogDestinationIpAddress: "10.0.0", SendSyslogDestinationPort: "514", SendSyslogSourcePort: 0 },
+    { ActionType: 2, Activate: true, LinkStateWatchPort: ["P1"], SetLocalTaskFilename: "gone.zip" },
+    { ActionType: 3, Activate: true, SetRemoteTaskHostname: "10.0.0.2", SetRemoteTaskPort: 443, SetRemoteTaskUsername: "u", SetRemoteTaskPasswordHash: "", SetRemoteTaskFilename: "a.zip" },
+    { ActionType: 6, Activate: true, LinkStateWatchPort: ["P9"], LinkStateTargetPort: [] },
+    { ActionType: 1, Activate: false, SendSyslogDestinationIpAddress: "", SendSyslogDestinationPort: 514, SendSyslogSourcePort: 0 }] }];
+  check("auProblems: what an action switched on lacks; one switched off is let be",
+    GA.auProblems(tr, { ports: ["P1", "P2"], saved: ["Normal.zip"] }).map((p) => p.ai + ":" + p.field).join()
+      === "0:SendSyslogDestinationIpAddress,1:SetLocalTaskFilename,2:Password,3:LinkStateTargetPort,3:LinkStateWatchPort");
+  const pl = GA.auPayload([{ Activate: true, EventTypes: ["17"], Actions: [{ ActionType: "3", SetRemoteTaskPort: "8443", Password: "pw", SetRemoteTaskPasswordHash: "keep:ab" },
+    { ActionType: 3, SetRemoteTaskPort: 443, Password: "", SetRemoteTaskPasswordHash: "keep:ab" }] }]);
+  check("auPayload: numbers as numbers; a typed password goes, else the one kept",
+    pl[0].EventTypes[0] === 17 && pl[0].Actions[0].SetRemoteTaskPort === 8443 && pl[0].Actions[0].Password === "pw" && !("SetRemoteTaskPasswordHash" in pl[0].Actions[0])
+      && pl[0].Actions[1].SetRemoteTaskPasswordHash === "keep:ab" && !("Password" in pl[0].Actions[1]));
+}
 group("GRISM-A words");
 {
   const en = Object.keys(AI18N.en), zh = Object.keys(AI18N["zh-TW"]);

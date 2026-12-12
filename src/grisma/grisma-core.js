@@ -897,3 +897,99 @@ export function alertText(a, t) {
     pps: numText(a.detail) });
   return s === "at." + a.rule ? a.text ?? "" : s;
 }
+
+/* 自動動作: the Go www's event triggers (www.json EventTrigger) as the agent runs them (automation.py). The page edits
+   them in the Go www's own shape; what the events and actions are comes from the agent (`catalogue`). */
+export const AU_KINDS = { 1: "syslog", 2: "local", 3: "remote", 4: "switch", 5: "enable", 6: "disable", 7: "sync",
+  8: "keepEnable", 9: "keepDisable", 10: "keepSync" };
+export const AU_GROUPS = ["link", "traffic", "resource", "power", "system", "access", "config", "files"];
+export const AU_WATCH = new Set([2, 3, 4, 5, 6, 7]);
+export const AU_TARGET = new Set([4, 5, 6, 7, 8, 9, 10]);
+export const AU_MAX_TRIGGERS = 64, AU_MAX_ACTIONS = 16;
+const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+export const auIsIp = (s) => IPV4.test(String(s ?? "")) || /^[0-9A-Fa-f:]+:[0-9A-Fa-f:.]*$/.test(String(s ?? ""));
+export function auThreshold(n) {
+  const v = Number(n);
+  return v >= 1e9 ? v / 1e9 + "G" : v >= 1e6 ? v / 1e6 + "M" : v >= 1e3 ? v / 1e3 + "k" : String(v);
+}
+/* An event's words: its own key (au.ev.<key>), the traffic ones from their kind and threshold. */
+export function auEventLabel(t, n, cat) {
+  const e = (cat?.events ?? []).find((x) => x.n === Number(n));
+  if (!e) return "#" + n;
+  if (e.group === "traffic") {
+    const m = /^(.*)_(\d+)$/.exec(e.key);
+    return t("au.tr." + m[1], { n: auThreshold(m[2]) });
+  }
+  const s = t("au.ev." + e.key);
+  return s === "au.ev." + e.key ? e.key : s;
+}
+export function auBlankAction(kind = 1) {
+  const k = Number(kind);
+  const a = { ActionType: k, Activate: true };
+  if (k === 1) Object.assign(a, { SendSyslogDestinationIpAddress: "", SendSyslogDestinationPort: 514, SendSyslogSourcePort: 0 });
+  if (AU_WATCH.has(k)) a.LinkStateWatchPort = [];
+  if (AU_TARGET.has(k)) a.LinkStateTargetPort = [];
+  if (k === 2) a.SetLocalTaskFilename = "";
+  if (k === 3) Object.assign(a, { SetRemoteTaskHostname: "", SetRemoteTaskPort: 443, SetRemoteTaskUsername: "",
+    SetRemoteTaskPasswordHash: "", SetRemoteTaskFilename: "" });
+  if (k === 10) a.LinkStateSyncUpPort = "";
+  return a;
+}
+/* An action changed to another kind keeps what the two kinds share (the watched and the target ports). */
+export function auChangeKind(a, kind) {
+  const b = auBlankAction(kind);
+  for (const f of ["LinkStateWatchPort", "LinkStateTargetPort"]) if (f in b && Array.isArray(a[f])) b[f] = a[f];
+  b.Activate = a.Activate;
+  return b;
+}
+export const auBlankTrigger = () => ({ Name: "", Activate: true, EventTypes: [], Actions: [auBlankAction(1)] });
+/* Whether an action of this kind runs for any of the events (the catalogue's per-kind list). */
+export function auRunsFor(cat, kind, events) {
+  const a = (cat?.actions ?? []).find((x) => x.n === Number(kind));
+  return !!a && (events ?? []).some((e) => a.events.includes(Number(e)));
+}
+/* What keeps a list from being applied: [{ti, ai, field}] (ai -1: the trigger itself). An action switched off, or in a
+   trigger switched off, only needs its numbers to be numbers -- the Go www kept placeholders in those. */
+export function auProblems(triggers, { ports = [], saved = null } = {}) {
+  const out = [], known = new Set(ports);
+  const port = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 65535; };
+  (triggers ?? []).forEach((tr, ti) => {
+    if (String(tr.Name ?? "").length > 80) out.push({ ti, ai: -1, field: "Name" });
+    (tr.Actions ?? []).forEach((a, ai) => {
+      const on = tr.Activate && a.Activate, k = Number(a.ActionType);
+      const bad = (field) => out.push({ ti, ai, field });
+      if (k === 1) {
+        if (on && !auIsIp(a.SendSyslogDestinationIpAddress)) bad("SendSyslogDestinationIpAddress");
+        if (!port(a.SendSyslogDestinationPort)) bad("SendSyslogDestinationPort");
+        const sp = Number(a.SendSyslogSourcePort);
+        if (!(Number.isInteger(sp) && sp >= 0 && sp <= 65535)) bad("SendSyslogSourcePort");
+      }
+      if (k === 2 && on && (!a.SetLocalTaskFilename || (saved && !saved.includes(a.SetLocalTaskFilename)))) bad("SetLocalTaskFilename");
+      if (k === 3) {
+        if (on && !/^[A-Za-z0-9.:\-_]+$/.test(String(a.SetRemoteTaskHostname ?? ""))) bad("SetRemoteTaskHostname");
+        if (!port(a.SetRemoteTaskPort)) bad("SetRemoteTaskPort");
+        if (on && !String(a.SetRemoteTaskUsername ?? "").trim()) bad("SetRemoteTaskUsername");
+        if (on && !a.Password && !a.SetRemoteTaskPasswordHash) bad("Password");
+        if (on && !String(a.SetRemoteTaskFilename ?? "").trim()) bad("SetRemoteTaskFilename");
+      }
+      if (AU_TARGET.has(k) && on && !(a.LinkStateTargetPort ?? []).length) bad("LinkStateTargetPort");
+      if (k === 10 && on && !a.LinkStateSyncUpPort) bad("LinkStateSyncUpPort");
+      if (on && ports.length) for (const f of ["LinkStateWatchPort", "LinkStateTargetPort"])
+        if ((a[f] ?? []).some((p) => !known.has(p))) bad(f);
+    });
+  });
+  return out;
+}
+/* The list as sent: numbers as numbers, a typed password as `Password` (the agent hashes it), the kept one's
+   fingerprint otherwise. */
+export function auPayload(triggers) {
+  return (triggers ?? []).map((tr) => ({
+    ...tr, EventTypes: (tr.EventTypes ?? []).map(Number),
+    Actions: (tr.Actions ?? []).map((a) => {
+      const b = { ...a, ActionType: Number(a.ActionType) };
+      for (const f of ["SendSyslogDestinationPort", "SendSyslogSourcePort", "SetRemoteTaskPort"]) if (f in b) b[f] = Number(b[f]);
+      if (b.Password) delete b.SetRemoteTaskPasswordHash; else delete b.Password;
+      return b;
+    }),
+  }));
+}

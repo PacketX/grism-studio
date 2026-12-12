@@ -291,3 +291,23 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-mail-opts{display:flex; flex-wrap:wrap; gap:8px 22px; margin:12px 0 4px;}
 .ga-mail-note{font-size:12px; align-self:center;}
 tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
+/* 自動動作 */
+.ga-au-card .ga-au-head{display:flex; align-items:center; gap:10px; margin-bottom:8px;}
+.ga-au-card.ga-off .ga-au-row{opacity:.55;}
+.ga-au-on{display:inline-flex; align-items:center; gap:4px; font-size:13px; white-space:nowrap;}
+.ga-au-name{flex:0 1 320px; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 8px;}
+.ga-au-name.bad, .ga-au-action .bad{border-color:var(--notmatch);}
+.ga-au-row{display:grid; grid-template-columns:36px 1fr; gap:10px; align-items:start; padding:6px 0; border-top:1px solid var(--line);}
+.ga-au-label{font-size:12px; color:var(--txt-dim); padding-top:4px;}
+.ga-au-actions{display:flex; flex-direction:column; gap:8px;}
+.ga-au-action{border:1px solid var(--line-2); border-radius:8px; padding:8px 10px;}
+.ga-au-action.ga-off{opacity:.6;}
+.ga-au-line{display:flex; align-items:center; gap:8px;}
+.ga-au-fields{display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:8px;}
+.ga-au-fields:empty{display:none;}
+.ga-au-field{display:inline-flex; align-items:center; gap:6px; font-size:12.5px;}
+.ga-au-field > span:first-child{color:var(--txt-dim); white-space:nowrap;}
+.ga-au-field input:not([type=checkbox]):not(.ga-num){width:150px; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 7px;}
+.ga-au-bad .ga-picker{outline:1px solid var(--notmatch); border-radius:6px; padding:1px 3px;}
+.ga-au-nosrc{opacity:.5; border-style:dashed;}
+.ga-bad-text{color:var(--notmatch);}
