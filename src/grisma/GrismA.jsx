@@ -2890,43 +2890,138 @@ function SnmpSyslogView({ ctx }) {
   );
 }
 
+/* The ICMP check (the user, 2026-12-11: ICMP偵測需要搭配規則設定才能使用 ... 能否說明並協助user設定, and 切換能否改成不要用
+   heartbeat帳號登入): done by the agent since 0.13.0, a commit of its own when it switches. The page says how it works
+   with this switch's br0 and port, whether each of the two saved configurations carries the way to the target and
+   back, puts the rules in where they are missing, and shows the check's state and last switches. */
 function IcmpView({ ctx }) {
-  const { t, priv } = ctx;
+  const { t, priv, caps } = ctx;
   const ic = useSetting(ctx, "icmp");
   const [f, setF] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [port, setPort] = useState("");
+  const [ask, setAsk] = useState(false);
   const cfg = priv >= A.PRIV.config;
   useEffect(() => { if (ic.data && !f) setF({ enable: ic.data.enable, sip: ic.data.sip, netmask: ic.data.netmask, target: ic.data.target, normal: ic.data.normal, fail: ic.data.fail }); }, [ic.data, f]);
+  useEffect(() => { if (ic.data && !port) setPort(ic.data.port || ""); }, [ic.data, port]);
+  useInterval(ic.load, 3000, !!ic.data?.enable);
   const save = async () => {
-    setBusy(true); ic.setErr(""); setMsg("");
-    try { await ic.save(f); setMsg(t("common.saved")); ic.load(); } catch (e) { ic.setErr(e.message); } finally { setBusy(false); }
+    setBusy("save"); ic.setErr(""); setMsg("");
+    try { await ic.save(f); setMsg(t("common.saved")); ic.load(); } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
+  };
+  const addRules = async () => {
+    setBusy("rules"); ic.setErr(""); setMsg(""); setAsk(false);
+    try {
+      const r = await ctx.call("/grisma/settings/icmp/rules", { method: "POST", body: { port, names: [ic.data.normal, ic.data.fail].filter(Boolean) } });
+      setMsg(r.done.map((d) => d.name + ":" + (d.added.length ? d.added.join(";") : t("icmp.rulesHad"))).join(" · "));
+      ic.load();
+    } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
   };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const sv = ic.data?.saved || [];
+  const w = ic.data?.watch || {};
+  const br = ic.data?.bridge || {};
+  const ports = (caps?.ports || []).map((x) => x.name).sort(A.comparePorts);
+  const P = port || "P?";
+  const dirty = f && ic.data && ["enable", "sip", "netmask", "target", "normal", "fail"].some((k) => f[k] !== ic.data[k]);
+  const ruleLine = (key) => {
+    const name = ic.data?.[key];
+    if (!name) return <span className="mgr-dim">{t("icmp.noneChosen")}</span>;
+    const st = ic.data?.rules?.[key];
+    if (!st) return <span className="mgr-dim">–</span>;
+    if (st.error) return <span className="mgr-bad">{st.error}</span>;
+    if (st.ok && (!port || st.port === port)) return <span className="mgr-ok">✓ {t("icmp.rulesOk", { p: st.port, f: st.back })}</span>;
+    const miss = [];
+    if (!st.out || (port && st.port !== port)) miss.push(t("icmp.missOut", { p: P }));
+    if (!st.back || (port && st.port !== port)) miss.push(t("icmp.missBack", { p: P }));
+    return <span className="mgr-bad">✗ {t("icmp.rulesMiss", { m: miss.join("、") })}</span>;
+  };
+  const both = ic.data?.normal && ic.data?.fail;
+  const allOk = both && ["normal", "fail"].every((k) => ic.data.rules?.[k]?.ok && (!port || ic.data.rules[k].port === port));
+  const state = !ic.data ? "" : !ic.data.enable ? t("icmp.st.off") : w.mode === "fail" ? t("icmp.st.fail") : w.mode === "normal" ? t("icmp.st.normal") : t("icmp.st.none");
   return (
-    <div className="sys-card">
-      <div className="sys-card-title">{t("icmp.title")}
-        <span className={"ga-ml-auto " + (ic.data?.daemon ? "mgr-ok" : "mgr-bad")}>{ic.data ? (ic.data.daemon ? t("icmp.running") : t("icmp.notRunning")) : ""}</span></div>
-      <p className="set-hint">{t("icmp.lead")}</p>
-      {ic.data && !ic.data.heartbeat && <p className="set-hint warn">{t("icmp.noHeartbeat")}</p>}
-      {f && (
-        <fieldset disabled={!cfg} className="ga-fieldset">
-          <label className="ga-switch"><input type="checkbox" checked={f.enable} onChange={set("enable")} /> {t("icmp.enable")}</label>
-          <div className="mgr-row2 ga-mt">
-            <label className="ml"><span>{t("icmp.sip")}</span><input className="mono" value={f.sip} onChange={set("sip")} /></label>
-            <label className="ml"><span>{t("net.mask")}</span><input className="mono" value={f.netmask} onChange={set("netmask")} /></label>
-            <label className="ml"><span>{t("icmp.target")}</span><input className="mono" value={f.target} onChange={set("target")} /></label>
+    <>
+      <div className="sys-card">
+        <div className="sys-card-title">{t("icmp.title")}
+          <span className={"ga-ml-auto " + (!ic.data?.enable ? "mgr-dim" : w.mode === "fail" ? "mgr-bad" : "mgr-ok")}>{state}</span></div>
+        <p className="set-hint">{t("icmp.lead")}</p>
+        <ol className="ga-icmp-how">
+          <li>{t("icmp.how1", { mac: br.mac || "?", sip: f?.sip || "?" })}</li>
+          <li>{t("icmp.how2", { p: P, target: f?.target || "?" })}</li>
+          <li>{t("icmp.how3", { n: w.fail_try || 2 })}</li>
+          <li><b>{t("icmp.how4")}</b></li>
+        </ol>
+        {f && (
+          <fieldset disabled={!cfg} className="ga-fieldset">
+            <label className="ga-switch"><input type="checkbox" checked={f.enable} onChange={set("enable")} /> {t("icmp.enable")}</label>
+            <div className="mgr-row2 ga-mt">
+              <label className="ml"><span>{t("icmp.sip")}</span><input className="mono" value={f.sip} onChange={set("sip")} /></label>
+              <label className="ml"><span>{t("net.mask")}</span><input className="mono" value={f.netmask} onChange={set("netmask")} /></label>
+              <label className="ml"><span>{t("icmp.target")}</span><input className="mono" value={f.target} onChange={set("target")} /></label>
+            </div>
+            <div className="mgr-row2">
+              <label className="ml"><span>{t("icmp.normal")}</span><select value={f.normal} onChange={set("normal")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
+              <label className="ml"><span>{t("icmp.fail")}</span><select value={f.fail} onChange={set("fail")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
+            </div>
+          </fieldset>
+        )}
+        {cfg && <Saver t={t} busy={busy === "save"} err={ic.err} msg={msg} onSave={save} disabled={!dirty} />}
+        {!cfg && ic.err && <p className="set-hint err">{ic.err}</p>}
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">{t("icmp.rulesTitle")}</div>
+        <p className="set-hint">{t("icmp.rulesLead", { mac: br.mac || "?" })}</p>
+        <div className="ga-inline ga-mb">
+          <span>{t("icmp.port")}</span>
+          <select className="ga-select" value={port} disabled={!cfg} onChange={(e) => setPort(e.target.value)}>
+            <option value="">–</option>{ports.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </div>
+        <dl className="mgr-kv">
+          <dt>{t("icmp.normal")}{ic.data?.normal ? " · " + ic.data.normal.replace(/\.zip$/, "") : ""}</dt><dd>{ruleLine("normal")}</dd>
+          <dt>{t("icmp.fail")}{ic.data?.fail ? " · " + ic.data.fail.replace(/\.zip$/, "") : ""}</dt><dd>{ruleLine("fail")}</dd>
+        </dl>
+        {cfg && (
+          <div className="mgr-buttons left">
+            <button className="sys-refresh" disabled={!!busy || !both || !port || allOk || dirty} onClick={() => setAsk(true)}>
+              {busy === "rules" ? t("common.working") : t("icmp.addRules")}</button>
+            {dirty && <span className="mgr-dim">{t("icmp.saveFirst")}</span>}
           </div>
-          <div className="mgr-row2">
-            <label className="ml"><span>{t("icmp.normal")}</span><select value={f.normal} onChange={set("normal")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
-            <label className="ml"><span>{t("icmp.fail")}</span><select value={f.fail} onChange={set("fail")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
-          </div>
-        </fieldset>
+        )}
+      </div>
+      {ic.data?.enable && (
+        <div className="sys-card ga-mt2">
+          <div className="sys-card-title">{t("icmp.watchTitle")}</div>
+          <dl className="mgr-kv">
+            <dt>{t("icmp.state")}</dt><dd>{state}{w.fails ? " · " + t("icmp.fails", { n: w.fails, of: w.fail_try || 2 }) : ""}</dd>
+            <dt>{t("icmp.lastOk")}</dt><dd className="mono">{w.last_ok ? A.fmtTime(w.last_ok) : "–"}</dd>
+            {w.error && <><dt>{t("icmp.error")}</dt><dd className="mgr-bad">{w.error}</dd></>}
+          </dl>
+          {(w.switches || []).length > 0 && (
+            <table className="acct-table mgr-table ga-mt">
+              <thead><tr><th>{t("ev.time")}</th><th>{t("icmp.to")}</th><th>{t("icmp.why")}</th><th>{t("hist.rev", { rev: "" }).replace(/\s*#?\s*$/, "")}</th></tr></thead>
+              <tbody>{w.switches.slice().reverse().map((x, i) => (
+                <tr key={i}><td className="mono mgr-nowrap">{A.fmtTime(x.ts)}</td>
+                  <td className={x.to === "fail" ? "mgr-bad" : "mgr-ok"}>{x.name}</td><td>{x.why}</td><td className="mono">#{x.rev}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
       )}
-      {cfg && <Saver t={t} busy={busy} err={ic.err} msg={msg} onSave={save} />}
-      {!cfg && ic.err && <p className="set-hint err">{ic.err}</p>}
-    </div>
+      {ask && (
+        <Modal title={t("icmp.addRules")} onClose={() => setAsk(false)}>
+          <div className="mgr-form">
+            <p>{t("icmp.askRules", { p: port, mac: br.mac, a: ic.data.normal.replace(/\.zip$/, ""), b: ic.data.fail.replace(/\.zip$/, "") })}</p>
+            <pre className="ga-pre mono">{`filter F…\n  eth.dst == ${br.mac}\nrules local\n  to ${port}\nrules ${port}\n  match F… to local`}</pre>
+            <div className="mgr-buttons">
+              <button className="copy-btn" onClick={() => setAsk(false)}>{t("common.cancel")}</button>
+              <button className="sys-refresh" onClick={addRules}>{t("icmp.addRules")}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 

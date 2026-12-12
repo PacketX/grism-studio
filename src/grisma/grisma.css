@@ -268,3 +268,6 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-evnav{margin-bottom:10px;}
 .ga-dns .ga-inline{display:flex; gap:8px; align-items:center;}
 .ga-dns input.mono{max-width:280px;}
+.ga-icmp-how{margin:6px 0 12px 20px; padding:0; font-size:13px; line-height:1.65;}
+.ga-icmp-how li{margin:2px 0;}
+.ga-mb{margin-bottom:8px;}
