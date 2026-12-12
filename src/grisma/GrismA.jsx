@@ -9,6 +9,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { makeAT } from "./grisma-i18n.js";
 import * as A from "./grisma-core.js";
+import { PageFooter } from "../PageFooter.jsx";
+import { STUDIO_VERSION } from "../i18n.js";
 
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -264,6 +266,8 @@ export default function GrismA() {
                   {tab === "backup" && <BackupView ctx={ctx} />}
                   {tab === "firmware" && <FirmwareView ctx={ctx} />}
                 </div>) : <SystemView ctx={ctx} />)}
+              {tab !== "terminal" && <PageFooter lang={lang} product={"GRISM-A Studio " + STUDIO_VERSION
+                + (caps?.device?.firmware ? " · GRISM-A " + caps.device.firmware : "") + (caps?.device?.agent ? " (agent " + caps.device.agent + ")" : "")} />}
             </main>
           </>
         )}
@@ -2587,7 +2591,9 @@ function NameServersCard({ ctx, cfg }) {
     try {
       const r = await dns.save({ servers: list, search: f.search.trim() });
       setMsg(r.nothing ? t("net.nothing") : t("dns.saved", { s: r.servers.join(", ") || t("dns.none") }));
-      setF(null); dns.load();
+      // the fields from what was saved (the switch's answer), not from the data read before it
+      dns.setData({ servers: r.servers, search: r.search });
+      setF({ servers: [0, 1, 2].map((i) => r.servers[i] || ""), search: r.search || "" });
     } catch (e) { dns.setErr(e.message); } finally { setBusy(""); }
   };
   const test = async () => {

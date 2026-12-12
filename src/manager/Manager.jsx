@@ -7,6 +7,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { fmtBytes, fmtSpeed, fmtUptime } from "../grism-core.js";
 import { STUDIO_VERSION } from "../i18n.js";
 import { makeMT } from "./manager-i18n.js";
+import { PageFooter } from "../PageFooter.jsx";
 import * as M from "./mgr-core.js";
 
 const PREFS_KEY = "grism-studio-prefs";     // the Studio's: one choice of language and theme for both
@@ -52,6 +53,8 @@ export default function Manager() {
   useEffect(() => { if (tab.startsWith("px:") && !plugins.some((p) => "px:" + p.name === tab && p.running)) setTab("nodes"); }, [plugins, tab]);
 
   useEffect(() => { api("/api/v1/me").then(setMe).catch(() => setMe(null)); }, []);
+  const [ver, setVer] = useState(null);             // the manager's own version, for the foot of the page
+  useEffect(() => { if (me) api("/api/v1/version").then(setVer).catch(() => {}); }, [me]);
   useEffect(() => { document.documentElement.lang = lang === "zh-TW" ? "zh-Hant" : "en"; writePrefs({ lang }); }, [lang]);
   useEffect(() => { writePrefs({ theme }); }, [theme]);
   useEffect(() => { document.title = t("app.title"); }, [t]);
@@ -133,6 +136,7 @@ export default function Manager() {
               {tab === "accounts" && admin && <AccountsView t={t} call={call} me={me} />}
               {tab === "audit" && admin && <AuditView t={t} call={call} />}
               {tab === "settings" && <SettingsView t={t} call={call} me={me} />}
+              {!tab.startsWith("px:") && <PageFooter lang={lang} product={(ver?.manager ? "GRISM Manager " + ver.manager + " · " : "") + "GRISM Studio " + STUDIO_VERSION} />}
             </main>
           </>
         )}
