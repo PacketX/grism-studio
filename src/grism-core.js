@@ -1238,7 +1238,64 @@ const DEV_MSG_ZH = [
     "$2 還寫在 $1 上:先把它們從設定拿掉(引擎會拒絕輸出指向已停用儲存空間的整份設定)"],
   [/^switching (\S+) on or off takes a reboot on this model .*$/, "這個機種啟用或停用 $1 要重開機(引擎只在開機時算儲存空間):請用「儲存並重新開機」"],
   [/^the watcher did not apply the settings within 15 s: restart the engine once it has$/, "設定 15 秒內還沒生效,引擎沒有重新啟動:生效後請到「服務」重新啟動 grism"],
+  // the firmware images kept on the device's disk (pywww fwkeep.py, 1.50.57 / 1.48.64)
+  [/^an update is on its way \((.+)\): wait until the box runs it$/, "有一個更新正在進行($1):等裝置執行它之後再說"],
+  [/^an image is waiting for the watcher to install it$/, "有一個映像檔正等著安裝"],
+  [/^no earlier firmware is kept on this box$/, "這台裝置沒有保留更早的韌體"],
+  [/^the kept image is for (\S+), this box is (\S+)$/, "保留的映像是 $1 用的,這台是 $2"],
+  [/^the box already runs (\S+)$/, "裝置已經在執行 $1"],
+  [/^the kept image of (\S+) is gone from (\S+)$/, "$1 的保留映像已經不在 $2"],
+  [/^the kept image of (\S+) is damaged .*$/, "$1 的保留映像已損壞(md5 和保留時不同)"],
+  [/^not enough space in (\S+) for the image: it needs (.+), (.+) is free$/, "$1 空間不足:映像需要 $2,只剩 $3"],
+  [/^the image could not be put in place: (.*)$/, "映像檔無法放到安裝位置:$1"],
+  [/^a firmware download is running$/, "線上更新的下載還在進行"],
+  [/^the settings could not be exported: (.*)$/, "設定無法匯出:$1"],
+  [/^not kept: the image needs (.+) and (.+) must stay free, (.+) is free on (\S+)$/, "沒有保留:映像需要 $1,且 $4 至少要留 $2 空間,目前只剩 $3"],
+  [/^not kept: (.*)$/, "沒有保留:$1"],
 ];
+/* The firmware images the device keeps on its disk (pywww fwkeep.py, get_firmware_kept), as the
+   firmware page's 回到上一個版本 card reads them: the image it can go back to, whether it can now, an
+   update or a going-back still on its way, and the note of an image that could not be kept. null for an
+   answer that is not such a status (an older pywww answers 404, and the card is not shown). */
+export function firmwareKeptView(st) {
+  if (!st || typeof st !== "object" || !st.running) return null;
+  const slot = (m) => (m && typeof m === "object" && m.version ? m : null);
+  const back = slot(st.previous);
+  const p = st.pending && typeof st.pending === "object" ? st.pending : null;
+  return {
+    back,
+    current: slot(st.current),
+    running: String(st.running.version || ""),
+    runningKept: !!st.running_kept,
+    canBack: !!(st.can_rollback && back),
+    why: st.can_rollback ? "" : String(st.why || ""),
+    pending: p ? (p.kind === "rollback"
+      ? { kind: "rollback", version: String(p.to?.version || "") }
+      : { kind: "update", name: String(p.name || "") }) : null,
+    note: st.note && st.note.text ? String(st.note.text) : "",
+  };
+}
+
+/* Whether firmware version a is older than b, part by part (7.6.260922 before 7.6.260922.1, as pywww's
+   inner_version_tuple reads them). Different lines (6.6 against 7.6) compare as numbers too. */
+export function firmwareOlder(a, b) {
+  const parts = (v) => String(v || "").trim().split(".").map((x) => parseInt(x.replace(/\D/g, ""), 10) || 0);
+  const x = parts(a), y = parts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? -1) - (y[i] ?? -1);
+    if (d) return d < 0;
+  }
+  return false;
+}
+
+/* A kept image's time (seconds) as the page shows it: YYYY-MM-DD HH:MM in the browser's zone. */
+export function fwKeptTime(sec) {
+  const n = Number(sec);
+  if (!n) return "";
+  const d = new Date(n * 1000), p = (v) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 const devSub = (tpl, m) => tpl.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "");
 const devOne = (text) => {
   const t = String(text ?? "").trim();

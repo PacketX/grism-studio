@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.410.0";
+export const STUDIO_VERSION = "2.411.0";
 
 export const I18N = {
   en: {
@@ -347,6 +347,22 @@ export const I18N = {
     "set.bkRestoringBody": "The device is applying the configuration and restarting. Reload this page once it is back.",
     "set.chooseFile": "Choose file…", "set.noFile": "no file selected", "set.fileNameHint": "expected",
     "set.fwBuild": "Build of the day", "set.fwRevision": "Built from commit",
+    "set.fwBack": "Go back to the earlier firmware",
+    "set.fwBackNote": "Every image installed through this page, the online update or GRISM Manager is kept on the device's own disk, together with the one it replaced. Going back installs that one the way an update does; the settings and accounts carry over.",
+    "set.fwBackTo": "Go back to {v}",
+    "set.fwBackNone": "No earlier firmware is kept yet. From this version on the device keeps each image it installs: after the next update, the firmware before it can be gone back to.",
+    "set.fwBackVersion": "Version", "set.fwBackKept": "Kept since", "set.fwBackFrom": "Came in by", "set.fwBackSize": "Size",
+    "set.fwBackVia.upload": "upload", "set.fwBackVia.online": "online update",
+    "set.fwBackRunningKept": "The image of the running firmware is kept as well.",
+    "set.fwBackRunningNotKept": "The running firmware did not come in through this page, so its image is not kept: once the device has gone back, it cannot be brought forward to it from here.",
+    "set.fwBackPending": "An update is on its way ({n}): the device keeps its image once it runs it.",
+    "set.fwBackPendingRb": "Going back to {v} is on its way.",
+    "set.fwBackTitle": "Go back to the earlier firmware?",
+    "set.fwBackBody": "The device installs the kept image of {v} and reboots, as an update does. Traffic stops for several minutes — do not power it off.",
+    "set.fwBackBodyR": "The device installs the kept image of {v} and restarts the services it replaced — it does not reboot. Traffic stops for a few seconds; do not power it off.",
+    "set.fwBackOlder": "{v} is older than the running {cur}: settings and features added since then do not take effect on it. The settings and accounts carry over as they are.",
+    "set.fwBackNoForward": "The running {cur} is not kept, so once on {v} this page cannot take the device back to {cur}.",
+    "set.fwBackRefused": "Not gone back",
     "set.fwCurrent": "Installed firmware",
     "set.fwOnline": "Online update", "set.fwOnlineNote": "Check the update server for a newer release, download it, then install.",
     "set.fwCheck": "Check for updates", "set.fwChecking": "Checking…",
@@ -1739,6 +1755,22 @@ export const I18N = {
     "set.bkRestoringBody": "裝置正在套用設定並重新啟動,完成後請重新整理此頁。",
     "set.chooseFile": "選擇檔案…", "set.noFile": "尚未選擇檔案", "set.fileNameHint": "預期檔名為",
     "set.fwBuild": "當天版次", "set.fwRevision": "建置自 commit",
+    "set.fwBack": "回到上一個版本",
+    "set.fwBackNote": "經由本頁、線上更新或 GRISM Manager 安裝的韌體映像,裝置會連同被取代的上一版一起保留在自己的磁碟上。回到上一個版本的安裝方式和更新相同,設定與帳號都會沿用。",
+    "set.fwBackTo": "回到 {v}",
+    "set.fwBackNone": "目前還沒有保留更早的韌體。從這一版起,裝置會保留每次安裝的映像;再更新一次之後,就能回到更新前的版本。",
+    "set.fwBackVersion": "版本", "set.fwBackKept": "保留於", "set.fwBackFrom": "來源", "set.fwBackSize": "大小",
+    "set.fwBackVia.upload": "手動上傳", "set.fwBackVia.online": "線上更新",
+    "set.fwBackRunningKept": "目前執行版本的映像也已保留。",
+    "set.fwBackRunningNotKept": "目前執行的版本不是經由網頁安裝的,裝置沒有它的映像:回到上一個版本之後,無法再從這裡切回來。",
+    "set.fwBackPending": "更新進行中({n}):裝置執行它之後才會保留映像。",
+    "set.fwBackPendingRb": "正在回到 {v}。",
+    "set.fwBackTitle": "回到上一個版本?",
+    "set.fwBackBody": "裝置會安裝保留的 {v} 映像並重新開機,和更新韌體相同。流量中斷數分鐘,期間請勿關閉電源。",
+    "set.fwBackBodyR": "裝置會安裝保留的 {v} 映像,並重新啟動被更新到的服務 — 不會重開機。流量會中斷數秒,期間請勿關閉電源。",
+    "set.fwBackOlder": "{v} 比目前執行的 {cur} 舊:之後新增的設定與功能在 {v} 上不會生效;設定與帳號會照原樣沿用。",
+    "set.fwBackNoForward": "目前的 {cur} 沒有保留映像,回到 {v} 之後,無法再從這裡切回 {cur}。",
+    "set.fwBackRefused": "沒有回到上一個版本",
     "set.fwCurrent": "目前韌體",
     "set.fwOnline": "線上更新", "set.fwOnlineNote": "向更新伺服器確認是否有新版本,下載後再安裝。",
     "set.fwCheck": "檢查更新", "set.fwChecking": "檢查中…",

@@ -7061,6 +7061,52 @@ group("GRISM-A words");
   check("the Chinese words are Traditional", !/[这们设备连删机过录选项检认组规则]/.test(zhVals));
 }
 
+/* ---------- the firmware images the device keeps (pywww fwkeep.py, 2.411.0) ---------- */
+group("firmware kept to go back to");
+{
+  const st = {
+    running: { version: "6.6.261210.1", revision: "66b4b385f488505f1619840e415bbf25eee1f4f9" }, model: "T12S-MEC",
+    current: { version: "6.6.261210.1", revision: "66b4b385", file: "img-a.tgz", size: 59329273 },
+    previous: { version: "6.6.261209.2", revision: "69b593cf", kept: 1765300000, via: "upload", who: "gmadmin", size: 59329273 },
+    pending: null, note: null, running_kept: true, can_rollback: true, why: "",
+  };
+  const v = C.firmwareKeptView(st);
+  check("the image to go back to and the running one read", v.back.version === "6.6.261209.2" && v.running === "6.6.261210.1"
+    && v.canBack && v.runningKept && v.why === "" && v.pending === null && v.note === "");
+  const none = C.firmwareKeptView({ ...st, previous: null, can_rollback: false, why: "no earlier firmware is kept on this box" });
+  check("nothing kept: no image, cannot go back, the device's reason kept", none.back === null && !none.canBack
+    && none.why === "no earlier firmware is kept on this box");
+  const up = C.firmwareKeptView({ ...st, pending: { kind: "update", name: "grism-bin-T12S-MEC-6.6.261211.1.tgz" }, can_rollback: false, why: "an update is on its way (x): wait until the box runs it" });
+  check("an update on its way names its file and blocks going back", up.pending.kind === "update"
+    && up.pending.name === "grism-bin-T12S-MEC-6.6.261211.1.tgz" && !up.canBack);
+  const rb = C.firmwareKeptView({ ...st, pending: { kind: "rollback", to: { version: "6.6.261209.2" } } });
+  check("a going-back on its way names the version", rb.pending.kind === "rollback" && rb.pending.version === "6.6.261209.2");
+  check("can_rollback without an image is not offered", !C.firmwareKeptView({ ...st, previous: null }).canBack);
+  check("a note of an image that was not kept", C.firmwareKeptView({ ...st, note: { at: 1, text: "not kept: x" } }).note === "not kept: x");
+  check("not a status: null", C.firmwareKeptView(null) === null && C.firmwareKeptView({}) === null && C.firmwareKeptView("x") === null);
+  check("older: by parts", C.firmwareOlder("6.6.261209.2", "6.6.261210.1") && !C.firmwareOlder("6.6.261210.1", "6.6.261209.2")
+    && C.firmwareOlder("7.6.260922", "7.6.260922.1") && !C.firmwareOlder("7.6.260922.1", "7.6.260922.1")
+    && C.firmwareOlder("6.6.261210.1", "7.6.260101.1"));
+  check("kept time as YYYY-MM-DD HH:MM", /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(C.fwKeptTime(1765300000)) && C.fwKeptTime(0) === "");
+  const zh = (x) => C.deviceMsg(x, "zh-TW");
+  check("the refusals read in Chinese", zh("no earlier firmware is kept on this box") === "這台裝置沒有保留更早的韌體"
+    && zh("the box already runs 6.6.261210.1") === "裝置已經在執行 6.6.261210.1"
+    && zh("the kept image is for G8S-MEC, this box is T12S-MEC") === "保留的映像是 G8S-MEC 用的,這台是 T12S-MEC"
+    && zh("an update is on its way (grism-bin.tgz): wait until the box runs it").startsWith("有一個更新正在進行(grism-bin.tgz)")
+    && zh("the kept image of 6.6.261209.2 is damaged (its md5 is not what was kept)").startsWith("6.6.261209.2 的保留映像已損壞"));
+  check("the note of an image not kept reads in Chinese",
+    zh("not kept: the image needs 57 MB and 1434 MB must stay free, 300 MB is free on /usr/local/grism/firmware")
+      === "沒有保留:映像需要 57 MB,且 /usr/local/grism/firmware 至少要留 1434 MB 空間,目前只剩 300 MB");
+  const jsx = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8");
+  check("the card reads get_firmware_kept and goes back by POST rollback_firmware",
+    /fetch\("\/grism\/task\/get_firmware_kept"/.test(jsx) && /fetch\("\/grism\/task\/rollback_firmware", \{ method: "POST"/.test(jsx));
+  check("going back is waited for like an update", /if \(k === "fwBack"\) \{[\s\S]{0,400}setWait\(fwWait\(\)\)/.test(jsx));
+  const keys = ["set.fwBack", "set.fwBackNote", "set.fwBackTo", "set.fwBackNone", "set.fwBackTitle", "set.fwBackBody", "set.fwBackBodyR",
+    "set.fwBackOlder", "set.fwBackNoForward", "set.fwBackRefused", "set.fwBackPending", "set.fwBackPendingRb", "set.fwBackRunningKept",
+    "set.fwBackRunningNotKept", "set.fwBackVia.upload", "set.fwBackVia.online"];
+  check("every string in both languages", keys.every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
+}
+
 /* ---------- results ---------- */
 console.log("\n" + "=".repeat(40));
 console.log(`  ${_pass} passed, ${_fail} failed`);

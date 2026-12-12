@@ -61,6 +61,7 @@ import {
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
   parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, firmwareRestartsOnly,
   XMLRPC_PORT, SNMP_EXAMPLES, snmpCommand, parseFirmwareVersion,
+  firmwareKeptView, firmwareOlder, fwKeptTime,
   parseSnmpV3, mkSnmpV3User, snmpV3Problems, buildSnmpV3Body, snmpV3Changed, snmpV3OnDefaults,
   FIRMWARE_RESTART_HOLD_SECONDS, firmwareHoldLeft,
   SWITCH_MODES, SWITCH_RESTART_SECONDS,
@@ -4013,6 +4014,25 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
     };
   };
 
+  /* The firmware images the device keeps on its disk (pywww fwkeep.py): read while the firmware page is
+     open, every 15 s -- an update's image is kept a little after the device comes back on it. A device
+     whose pywww has no such call (404) shows no card. */
+  const [kept, setKept] = React.useState(null);
+  const [backErr, setBackErr] = React.useState("");
+  const loadKept = React.useCallback(async () => {
+    try {
+      const r = await fetch("/grism/task/get_firmware_kept", { credentials: "include", cache: "no-store" });
+      if (!r.ok) { if (r.status === 404) setKept({ none: true }); return; }
+      setKept(firmwareKeptView(await r.json()) || { none: true });
+    } catch (e) { warnFetch("firmware kept", e); }
+  }, []);
+  React.useEffect(() => {
+    if (!loggedIn || section !== "firmware" || !isAdmin || wait) return undefined;
+    loadKept();
+    const id = setInterval(loadKept, 15000);
+    return () => clearInterval(id);
+  }, [loggedIn, section, isAdmin, wait, loadKept]);
+
   /* One tick a second while a hold is running, so the count on screen moves.
      The poll behind it is every two seconds and would make it stutter. */
   const holdUntil = wait?.holdUntil ?? 0;
@@ -6759,6 +6779,43 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
             </div>
           </section>
 
+          {kept && !kept.none && (
+            <section className="sys-card" id="sec-fwback">
+              <h3 className="sys-card-title">{tr("set.fwBack")}</h3>
+              <p className="set-hint">{tr("set.fwBackNote")}</p>
+              {kept.back && (
+                <div className="sess-figures">
+                  <div><span className="sess-k">{tr("set.fwBackVersion")}</span><span className="sess-v mono">{kept.back.version}</span></div>
+                  {kept.back.revision && <div><span className="sess-k">{tr("set.fwRevision")}</span>
+                    <span className="sess-v mono" title={kept.back.revision}>{kept.back.revision.slice(0, 8)}</span></div>}
+                  {kept.back.kept > 0 && <div><span className="sess-k">{tr("set.fwBackKept")}</span>
+                    <span className="sess-v mono">{fwKeptTime(kept.back.kept)}</span></div>}
+                  {kept.back.via && <div><span className="sess-k">{tr("set.fwBackFrom")}</span>
+                    <span className="sess-v">{["upload", "online"].includes(kept.back.via) ? tr("set.fwBackVia." + kept.back.via) : kept.back.via}
+                      {kept.back.who ? ` (${kept.back.who})` : ""}</span></div>}
+                  {kept.back.size > 0 && <div><span className="sess-k">{tr("set.fwBackSize")}</span>
+                    <span className="sess-v mono">{fmtBytes(kept.back.size)}</span></div>}
+                </div>
+              )}
+              {!kept.back && !kept.pending && <p className="sys-note dim">{tr("set.fwBackNone")}</p>}
+              {kept.pending && <p className="sys-note">{kept.pending.kind === "rollback"
+                ? tr("set.fwBackPendingRb").replace("{v}", kept.pending.version)
+                : tr("set.fwBackPending").replace("{n}", kept.pending.name || "grism-bin.tgz")}</p>}
+              {kept.back && !kept.pending && <p className="set-hint">{tr(kept.runningKept ? "set.fwBackRunningKept" : "set.fwBackRunningNotKept")}</p>}
+              {kept.note && <p className="set-hint err">{deviceMsg(kept.note, lang)}</p>}
+              {kept.back && !kept.canBack && kept.why && !kept.pending && <p className="set-hint err">{deviceMsg(kept.why, lang)}</p>}
+              {backErr && <p className="set-hint err">{tr("set.fwBackRefused")}: {deviceMsg(backErr, lang)}</p>}
+              {kept.back && (
+                <div className="set-actions">
+                  <button className="del" disabled={!kept.canBack || submit.state === "sending"}
+                    onClick={() => setConfirm({ kind: "fwBack", v: kept.back.version, cur: kept.running,
+                      older: firmwareOlder(kept.back.version, kept.running), noForward: !kept.runningKept })}>
+                    {tr("set.fwBackTo").replace("{v}", kept.back.version)}</button>
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="sys-card">
             <h3 className="sys-card-title">{tr("set.fwManual")}</h3>
             <p className="set-hint">{tr("set.fwManualNote")}</p>
@@ -6885,12 +6942,15 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           {/* data-kind so the read-only rule can single one out: this dialog is
               shared by every write on the tab, and changePw is the exception. */}
           <div className="modal modal-warn" data-kind={confirm.kind} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-title">{confirm.kind === "ip" ? tr("set.confirmTitle") : confirm.kind === "ports" ? tr("set.confirmPortsTitle") : confirm.kind === "raw" ? tr("set.confirmXmlTitle") : confirm.kind === "reboot" ? tr("set.confirmRebootTitle") : confirm.kind === "halt" ? tr("set.confirmHaltTitle") : confirm.kind === "template" ? tr("set.tplConfirmTitle") : confirm.kind === "vport" ? tr("set.vportConfirmTitle") : confirm.kind === "speed" ? tr("set.speedConfirmTitle") : confirm.kind === "portMode" ? tr("set.portModeConfirmTitle") : confirm.kind === "bypass" ? tr("set.bypassConfirmTitle") : confirm.kind === "delUser" ? tr("set.acctConfirmDeleteTitle") : ["restoreFile","factory","fwUpload","fwOnline","switchMode","switchRows","switchCustom","cpssRestart","changePw","upload","mgmtAccess","syslogd","snmpV3","xtunnel"].includes(confirm.kind) ? tr("set." + confirm.kind + "Title") : tr("set.confirmApplyTitle")}</div>
+            <div className="modal-title">{confirm.kind === "ip" ? tr("set.confirmTitle") : confirm.kind === "ports" ? tr("set.confirmPortsTitle") : confirm.kind === "raw" ? tr("set.confirmXmlTitle") : confirm.kind === "reboot" ? tr("set.confirmRebootTitle") : confirm.kind === "halt" ? tr("set.confirmHaltTitle") : confirm.kind === "template" ? tr("set.tplConfirmTitle") : confirm.kind === "vport" ? tr("set.vportConfirmTitle") : confirm.kind === "speed" ? tr("set.speedConfirmTitle") : confirm.kind === "portMode" ? tr("set.portModeConfirmTitle") : confirm.kind === "bypass" ? tr("set.bypassConfirmTitle") : confirm.kind === "delUser" ? tr("set.acctConfirmDeleteTitle") : ["restoreFile","factory","fwUpload","fwOnline","fwBack","switchMode","switchRows","switchCustom","cpssRestart","changePw","upload","mgmtAccess","syslogd","snmpV3","xtunnel"].includes(confirm.kind) ? tr("set." + confirm.kind + "Title") : tr("set.confirmApplyTitle")}</div>
             <p className="modal-body">{confirm.kind === "ip" ? `${confirm.iface.fields.name || confirm.iface.role} (${confirm.iface.fields.ip || "—"}) — ${tr("set.confirmBody")}`
               : ["switchMode", "switchRows", "switchCustom", "cpssRestart"].includes(confirm.kind)
               ? `${tr("set." + confirm.kind + "Body")} ${tr("set.switchRestartNote").replace("{n}", String(SWITCH_RESTART_SECONDS))}`
               : confirm.kind === "ports" ? [tr("set.confirmPortsBody"), portEnableChanged ? tr("set.portsNeedReboot") : "", sideChangedPorts(portsBase, ports).length > 0 ? tr("set.portsSideReload") : ""].filter(Boolean).join(" ") : confirm.kind === "raw" ? tr("set.confirmXmlBody") : confirm.kind === "reboot" ? tr("set.confirmRebootBody") : confirm.kind === "halt" ? tr("set.confirmHaltBody") : confirm.kind === "template" ? `${confirm.label} — ${tr("set.tplConfirmBody")}` : confirm.kind === "vport" ? `${vpAdds.map((a) => "+" + a.name).concat(vpDeletes.map((n) => "−" + n)).join(" ")} — ${tr("set.vportConfirmBody")}` : confirm.kind === "speed" ? `${spChanged.map((g) => `${g.ports.join(" · ")} → ${formatPortSpeed(spDraft[g.qlm])}`).join("; ")} — ${tr("set.speedConfirmBody")}` : confirm.kind === "portMode" ? `${pmWant ? pmWant.label : ""} — ${tr(pmWant && pmWant.mode === portMode.mode ? "set.portModeFecConfirmBody" : "set.portModeConfirmBody")}` : confirm.kind === "bypass" ? `${confirm.pair.ports.join(" · ")} — ${confirm.on ? tr("set.bypassConfirmOff") : tr("set.bypassConfirmOn")}` : confirm.kind === "delUser" ? `${tr("set.acctConfirmDeleteBody")} (${confirm.name})` : confirm.kind === "services" && changedServices(svcBase, svc).some((x) => x.name === "pyhttpd" && !x.enable)
               ? `${tr("set.confirmApplyBody")} ${tr("set.svcWebWarn")}`
+              : confirm.kind === "fwBack" ? [tr("set.fwBackBody" + (firmwareRestartsOnly(fw.version) ? "R" : "")).replace("{v}", confirm.v),
+                  confirm.older ? tr("set.fwBackOlder").replace(/\{v\}/g, confirm.v).replace("{cur}", confirm.cur) : "",
+                  confirm.noForward ? tr("set.fwBackNoForward").replace(/\{v\}/g, confirm.v).replace(/\{cur\}/g, confirm.cur) : ""].filter(Boolean).join(" ")
               : confirm.kind === "upload" ? `${tr("set.uploadBody")} (${confirm.target} · ${confirm.name})` : ["fwUpload","fwOnline"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body" + (firmwareRestartsOnly(fw.version) ? "R" : "")) : confirm.kind === "factory" ? tr(factoryKeepIp ? "set.factoryBodyKeep" : "set.factoryBody") : ["restoreFile","changePw","xtunnel"].includes(confirm.kind) ? tr("set." + confirm.kind + "Body")
               : confirm.kind === "snmpV3" ? tr("set.snmpV3Body").replace("{list}", v3Users.map((u) => `${u.name.trim()} (${tr("snmp.v3Ro")})`).join(", ") || tr("snmp.v3None"))
               : confirm.kind === "mgmtAccess" ? (confirm.entries.length
@@ -6954,6 +7014,20 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                 // exactly what will not work once the address has moved
                 setWait({ title: tr("set.bkResetting"), body: tr("set.factoryResetBody"),
                           phase: "updating", factory: true }); return;
+              }
+              if (k === "fwBack") {
+                /* The request copies the kept image into place and writes the .ok last, so it answers
+                   before the watcher starts: any HTTP status but 200 is a refusal, shown on the card. */
+                setBackErr("");
+                setWait(fwWait());
+                fetch("/grism/task/rollback_firmware", { method: "POST", credentials: "include" })
+                  .then(async (r) => {
+                    if (r.ok) return;
+                    const why = (await r.text().catch(() => "")) || ("HTTP " + r.status);
+                    setWait(null); setBackErr(why.trim()); loadKept();
+                  })
+                  .catch(() => {});
+                return;
               }
               if (k === "fwOnline") {
                 // GET, like every other update endpoint. This one is a Django view
