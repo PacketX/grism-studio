@@ -309,7 +309,9 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-au-row.ga-au-icmp{grid-template-columns:auto auto; justify-content:start; align-items:center;}
 .ga-au-row.ga-au-icmp .ga-au-label{white-space:nowrap;}
 .ga-icmp-targets{margin-top:4px;}
-.ga-icmp-targets input, .ga-icmp-targets select{width:100%; box-sizing:border-box;}
+.ga-icmp-targets td{vertical-align:middle; padding:4px 8px;}
+.ga-icmp-targets input{width:100%; box-sizing:border-box; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 7px; font-size:12.5px;}
+.ga-icmp-targets select{width:100%; box-sizing:border-box;}
 .ga-icmp-targets td:nth-child(1){width:22%;} .ga-icmp-targets td:nth-child(2){width:22%;}
 .ga-icmp-targets td:nth-child(3){width:12%;} .ga-icmp-targets td:last-child{width:28px;}
 .ga-icmp-targets input.bad, .ga-icmp-targets select.bad, .ga-fieldset input.bad{border-color:var(--notmatch);}
