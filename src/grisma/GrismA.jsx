@@ -111,6 +111,10 @@ function useInterval(fn, ms, on = true) {
 }
 
 /* ================================================================== the page */
+// Held while the firmware page waits: going back to the Go console, the Go www answers 401 to every call the
+// pages still make, and the sign-out that follows took the page and its overlay away (.140, 2026-12-14).
+const signOutHold = { on: false };
+
 export default function GrismA() {
   const [lang, setLang] = useState(() => readPrefs().lang ?? "zh-TW");
   const [theme, setTheme] = useState(() => readPrefs().theme ?? "light");
@@ -144,7 +148,7 @@ export default function GrismA() {
     return () => window.removeEventListener("hashchange", h);
   }, []);
 
-  const lost = useCallback((why) => { setMe(null); setNotice(why); }, []);
+  const lost = useCallback((why) => { if (!signOutHold.on) { setMe(null); setNotice(why); } }, []);
   const call = useCallback(async (path, opts) => {
     try { return await api(path, opts); } catch (e) {
       // a session that ended answers 401 to everything; a level too low answers 401 too, so ask who we are
@@ -4077,6 +4081,7 @@ function FirmwareView({ ctx }) {
     try { setSt(await call("/grisma/firmware")); setErr(""); } catch (e) { setErr(e.message); }
   }, [call]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { signOutHold.on = !!wait; return () => { signOutHold.on = false; }; }, [wait]);
   // waiting for the agent to come back as the version asked for: get_version answers without a session
   useInterval(async () => {
     if (!wait) return;
