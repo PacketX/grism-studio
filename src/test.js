@@ -7104,7 +7104,7 @@ group("GRISM-A words");
   const en = Object.keys(AI18N.en), zh = Object.keys(AI18N["zh-TW"]);
   check("both languages have the same keys", en.length === zh.length && en.every((k) => k in AI18N["zh-TW"]));
   check("no Chinese entry still holds the English text", en.filter((k) => AI18N.en[k] === AI18N["zh-TW"][k]
-    && /[a-z]{4}/.test(AI18N.en[k]) && !["app.title", "tab.openflow"].includes(k)).length === 0);
+    && /[a-z]{4}/.test(AI18N.en[k]) && !["app.title", "cfg.openflow"].includes(k)).length === 0);
   const src = readFileSync(new URL("./grisma/GrismA.jsx", import.meta.url), "utf8");
   const used = [...src.matchAll(/\bt\("([a-zA-Z]+\.[a-zA-Z0-9.-]+)"/g)].map((m) => m[1]).filter((k) => !k.endsWith("."));
   const missing = [...new Set(used)].filter((k) => !(k in AI18N.en));

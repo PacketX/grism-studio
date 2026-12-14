@@ -18,7 +18,9 @@ const writePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify
 // the version history (#history) and Export / Import (#saved) are the configuration's, pages of the Configuration
 // tab (the user, 2026-12-11: 匯入/匯出應該是指設定檔的部分, 版本記錄感覺跟設定檔比較有關); the alerts & events are a
 // tab of their own again. #records, an address of the Records tab they shared for a while, opens the events.
-const CFG_PAGES = ["history", "saved"];
+// OpenFlow, what the configuration became on the switch, is a page of the tab too (the user, 2026-12-14:
+// openflow放到 封包處理裡面); #openflow still opens it.
+const CFG_PAGES = ["openflow", "history", "saved"];
 // The Ports tab's transceivers are a page of their own, #optics, switched to under the tab like the 系統 pages (the
 // user: 光模組 放連結 可以點過去直接看, then 能否做成按鈕的感覺 就像系統內切換設定的感覺).
 const PORT_PAGES = ["optics"];
@@ -213,7 +215,7 @@ export default function GrismA() {
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["openflow", 1], ["terminal", 1], ["events", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["terminal", 1], ["events", 1], ["system", 1]];
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
@@ -244,7 +246,6 @@ export default function GrismA() {
               {tab === "overview" && <Overview ctx={ctx} />}
               {(tab === "ports" || PORT_PAGES.includes(tab)) && <PortsView ctx={ctx} />}
               {(tab === "config" || CFG_PAGES.includes(tab)) && <ConfigView ctx={ctx} />}
-              {tab === "openflow" && <OpenFlowView ctx={ctx} />}
               {(tab === "events" || EVT_PAGES.includes(tab)) && <EventsTab ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
               {tab === "system" && <SystemView ctx={ctx} />}
@@ -839,7 +840,7 @@ function ConfigView({ ctx }) {
     </>
   );
   const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["macros", cfg.macros.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
-    ["history", null], ["saved", null]];
+    ["openflow", null], ["history", null], ["saved", null]];
   return (
     <div className="ga-page ga-config">
       {lists}
@@ -880,6 +881,7 @@ function ConfigView({ ctx }) {
       {sub === "text" && <TextTab t={t} call={call} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
         errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
       {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
+      {sub === "openflow" && <OpenFlowView ctx={ctx} />}
       {sub === "history" && <HistoryView ctx={ctx} />}
       {sub === "saved" && <SavedView ctx={ctx} embedded />}
       {commitOpen && <CommitDialog ctx={ctx} text={text} onClose={() => setCommitOpen(false)}
@@ -2178,9 +2180,8 @@ function OpenFlowView({ ctx }) {
   const lines = String(text || "").split("\n").filter((l) => l.trim());
   const shown = q ? lines.filter((l) => l.toLowerCase().includes(q.toLowerCase())) : lines;
   return (
-    <div className="ga-page">
+    <div>
       <div className="mgr-toolbar">
-        <h2 className="mgr-h2">OpenFlow</h2>
         <span className="acct-seg ga-seg">
           {["flows", "groups", "ports"].map((w) => <button key={w} className={what === w ? "on" : ""} onClick={() => setWhat(w)}>{t("of." + w)}</button>)}
         </span>
