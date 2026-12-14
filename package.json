@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "build:manager": "vite build -c vite.manager.config.js",
     "dev:manager": "vite -c vite.manager.config.js",
-    "build:grisma": "vite build -c vite.grisma.config.js",
+    "build:grisma": "vite build -c vite.grisma.config.js && node scripts/sign-dist.mjs dist-grisma",
     "dev:grisma": "vite -c vite.grisma.config.js"
   },
   "dependencies": {

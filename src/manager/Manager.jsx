@@ -355,7 +355,7 @@ function NodesView({ t, call, me, goTab }) {
                           : <StatusDot t={t} status={st.status} />}</td>
                         <td className="mgr-name">{n.name}{(n.tags || []).map((g) => <span key={g} className="mgr-tag">{g}</span>)}</td>
                         <td className="mono">{n.address}</td>
-                        <td>{n.model}<span className="mgr-line">{M.lineName(n)}</span></td>
+                        <td>{M.modelName(n)}<span className="mgr-line">{M.lineName(n)}</span></td>
                         <td className="mono">{n.firmware}</td>
                         <td className="mono">{st.system?.cpu_avg != null ? st.system.cpu_avg + "%" : "–"}</td>
                         <td className="mono">{st.ports_total ? `${st.ports_up}/${st.ports_total}` : "–"}</td>
@@ -363,10 +363,10 @@ function NodesView({ t, call, me, goTab }) {
                         <td>{M.nodeAlerts(n) ? <span className="mgr-badge warn">{M.nodeAlerts(n)}</span> : <span className="mgr-dim">0</span>}</td>
                         <td className="mgr-dim" title={M.fmtTime(st.last_ok)}>{st.last_ok ? M.fmtAgo(st.last_ok) : "–"}</td>
                         <td className="mgr-act" onClick={(e) => e.stopPropagation()}>
-                          {M.isGrismA(n) ? <a className="copy-btn" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
+                          {M.isGrismA(n) && !M.gaStudioHere(n) ? <a className="copy-btn" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
                             title={t(n.web_ui ? "node.gaStudioHint" : "node.consoleHint")}>{t(n.web_ui ? "node.gaStudio" : "node.console")}</a>
-                            : M.canOpenStudio(n) ? <a className="copy-btn" href={`/n/${n.id}/grism-studio/`}>{t("node.open")}</a>
-                            : <button className="copy-btn" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t("node.open")}</button>}
+                            : M.canOpenStudio(n) ? <a className="copy-btn" href={`/n/${n.id}/grism-studio/`}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</a>
+                            : <button className="copy-btn" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</button>}
                         </td>
                       </tr>
                     );
@@ -524,10 +524,10 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
         </div>
       )}
       <div className="mgr-buttons left">
-        {M.isGrismA(n) ? <a className="sys-refresh" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
+        {M.isGrismA(n) && !M.gaStudioHere(n) ? <a className="sys-refresh" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
           title={t(n.web_ui ? "node.gaStudioHint" : "node.consoleHint")}>{t(n.web_ui ? "node.gaStudio" : "node.console")}</a>
-          : M.canOpenStudio(n) ? <a className="sys-refresh" href={`/n/${n.id}/grism-studio/`}>{t("node.open")}</a>
-          : <button className="sys-refresh" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t("node.open")}</button>}
+          : M.canOpenStudio(n) ? <a className="sys-refresh" href={`/n/${n.id}/grism-studio/`}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</a>
+          : <button className="sys-refresh" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</button>}
         {me.priv >= 5 && <button className="copy-btn" disabled={!!busy}
           onClick={() => act("poll", async () => { setN(await call(`/api/v1/nodes/${id}/poll`, { method: "POST", body: {} })); })}>
           {busy === "poll" ? t("node.polling") : t("node.poll")}</button>}
@@ -538,7 +538,7 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
       <h4 className="mgr-h4">{t("node.device")}</h4>
       <dl className="mgr-kv">
         <dt>{t("col.address")}</dt><dd className="mono">{n.address}:{n.port}</dd>
-        <dt>{t("col.model")}</dt><dd>{n.model} <span className="mgr-line">{M.lineName(n)}</span></dd>
+        <dt>{t("col.model")}</dt><dd>{M.modelName(n)} <span className="mgr-line">{M.lineName(n)}</span></dd>
         <dt>{t("col.firmware")}</dt><dd className="mono">{n.firmware}</dd>
         <dt>{t("node.revision")}</dt><dd className="mono mgr-trunc" title={n.revision}>{(n.revision || "").slice(0, 12)}</dd>
         {caps.device?.engine && <><dt>{t("node.engine")}</dt><dd className="mono">{caps.device.engine} · pywww {caps.device.pywww}</dd></>}
@@ -1317,7 +1317,7 @@ function FirmwareView({ t, call }) {
               return (
                 <tr key={n.id} className={has ? "" : "mgr-dim"}>
                   <td><input type="checkbox" disabled={!has} checked={sel.has(n.id)} onChange={() => toggle(n.id)} /></td>
-                  <td className="mgr-name">{n.name}</td><td>{n.model}<span className="mgr-line">{M.lineName(n)}</span></td>
+                  <td className="mgr-name">{n.name}</td><td>{M.modelName(n)}<span className="mgr-line">{M.lineName(n)}</span></td>
                   <td className="mono">{n.firmware}</td>
                   <td className="mono">{!has ? t("fw.noImageFor") : p ? (p.same && !opts.force ? t("fw.sameSkip") : p.image.version) : ""}</td>
                   <td>{n.maintenance ? t("st.maint." + n.maintenance) : <StatusDot t={t} status={n.state?.status} />}</td>
@@ -2817,7 +2817,7 @@ function NodeStorageCard({ t, call }) {
                   checked={form.picked.includes(row.id)} onChange={() => pick(row.id)} /></td>
                 <td><b>{row.name}</b></td>
                 <td className="mono">{row.address}</td>
-                <td>{row.model}<span className="mgr-dim"> · {M.isGrismA(row) ? "GRISM-A" : row.line === "master" ? "MIPS" : "arm64"}</span></td>
+                <td>{M.modelName(row)}<span className="mgr-dim"> · {M.isGrismA(row) ? M.lineName(row) : row.line === "master" ? "MIPS" : "arm64"}</span></td>
                 <td className="mono" title={row.nfs.known ? "" : t("ns.nfsGuess")}>{nfsText(row)}</td>
                 <td className="mono mgr-dim">{(form.dir.trim() || saved.dir) + "/" + row.folder}</td>
                 <td className={h2[row.id]?.error ? "set-hint err" : ""}>{h2Text(row)}</td>

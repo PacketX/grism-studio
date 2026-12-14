@@ -748,7 +748,9 @@ export async function fwGoBackStep(w, now, fetchFn = fetch) {
   let ans = null;
   try {
     const r = await fetchFn("/grism/task/get_version", { cache: "no-store" });
-    ans = { ok: r.ok, status: r.status, text: (await r.text()).split("\n")[0].trim() };
+    // opened through GRISM Manager, a switch it cannot reach is answered by the manager itself, with X-GM-Proxy:
+    // nothing answered, not the Go console
+    ans = r.headers?.get?.("x-gm-proxy") ? null : { ok: r.ok, status: r.status, text: (await r.text()).split("\n")[0].trim() };
   } catch { ans = null; }
   return fwGoBackNext(w, now, ans);
 }

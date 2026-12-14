@@ -9,7 +9,7 @@
 
    Links (<a href>) are not requests the page makes, so the few that point at the
    device -- downloads -- go through apiUrl() themselves. */
-import { prefixApiPath } from "./grism-core.js";
+import { prefixApiPath } from "./api-path.js";
 
 const w = typeof window !== "undefined" ? window : null;
 export const API_BASE = w && typeof w.GRISM_API_BASE === "string" ? w.GRISM_API_BASE.replace(/\/+$/, "") : "";
@@ -38,5 +38,5 @@ if (API_BASE && w) {
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     return open.call(this, method, typeof url === "string" ? apiUrl(url) : url, ...rest);
   };
-  if (MANAGER && MANAGER.node && MANAGER.node.name) document.title = MANAGER.node.name + " · GRISM Studio";
+  if (MANAGER && MANAGER.node && MANAGER.node.name) document.title = MANAGER.node.name + " · " + (MANAGER.product || "GRISM Studio");
 }

@@ -27,7 +27,11 @@ export function isProblem(n) {
    web UI at the node's own port (https://<address>:<port>/ -- 443 since agent 0.19.0, 8443 before) once the manager says the agent serves one
    (`web_ui`, from its capabilities' agent.ui -- agent 0.3.0, phase 3), else the Go www on its port 443. */
 export const isGrismA = (n) => String(n?.line || "").toLowerCase() === "grism-a";
-export const canOpenStudio = (n) => nodeStatus(n) === "online" && !isGrismA(n);
+/* ... unless the switch carries a GRISM-A Studio PacketX signed (agent 0.21.7, Studio 2.423.0; manager 0.22.0): the
+   manager then serves that one at /n/<id>/grism-studio/ in this page, as a GRISM node's own Studio (the user,
+   2026-12-14: 從manager開啟GRISM-A Studio 可以像GRISM一樣同頁面直接開啟). */
+export const gaStudioHere = (n) => isGrismA(n) && n?.studio?.source === "node";
+export const canOpenStudio = (n) => nodeStatus(n) === "online" && (!isGrismA(n) || gaStudioHere(n));
 export function deviceConsoleUrl(n) {
   const a = String(n?.address || "").trim();
   const host = a.includes(":") && !a.startsWith("[") ? "[" + a + "]" : a;
@@ -83,16 +87,25 @@ export function restoreProblem(b, node) {
    null for a manager that does not say. */
 export function studioOf(n) {
   const s = n && n.studio;
-  if (!s || typeof s !== "object" || isGrismA(n)) return null;     // a GRISM-A switch is opened by no Studio
+  if (!s || typeof s !== "object" || (isGrismA(n) && !gaStudioHere(n))) return null;   // no manager copy of GRISM-A's
   if (s.source === "node") return { version: s.version || "", own: true, why: "", v: s.version || "" };
   const reason = ["setting", "unchecked", "unreachable", "unsigned", "signature", "older"].includes(s.reason) ? s.reason : "error";
   return { version: s.version || "", own: false, why: "node.studioWhy." + reason, v: s.node_version || "" };
 }
 
+/* A node's model as the pages show it: a GRISM-A switch's agent says GRISM-AH6T48, shown AH6T48 (the user,
+   2026-12-14: manager顯示GRISM-A的型號 也改成AH6T48 x86_64); the model itself -- what images and backups are matched
+   by -- is untouched. */
+export function modelName(n) {
+  const m = String(n?.model || "");
+  return isGrismA(n) ? m.replace(/^GRISM-(?=A)/, "") : m;
+}
+
 /* The line a node runs, named the way the release notes name it: the 7.x
-   line is the arm64 one, 6.x the MIPS64 one, whatever the capabilities say. */
+   line is the arm64 one, 6.x the MIPS64 one, whatever the capabilities say; a GRISM-A switch is an x86_64
+   whitebox (the only packages there are; the AS4610 is not one). */
 export function lineName(n) {
-  if (isGrismA(n)) return "GRISM-A";
+  if (isGrismA(n)) return "x86_64";
   const fw = String(n?.firmware || "");
   if (fw.startsWith("7.")) return "ARM64";
   if (fw.startsWith("6.")) return "MIPS64";

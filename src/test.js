@@ -6087,7 +6087,14 @@ group("manager: node list");
     && MG.lineName({ line: "dpdk" }) === "ARM64" && MG.lineName({}) === "");
   {
     const ga = { id: 9, line: "grism-a", firmware: "5.4.250909", address: "192.168.1.140", state: { status: "online" } };
-    check("a GRISM-A switch: its line, no Studio, its own console", MG.lineName(ga) === "GRISM-A" && MG.isGrismA(ga)
+    check("a GRISM-A switch: its model and line as AH6T48 x86_64, the model itself kept",
+      MG.modelName({ ...ga, model: "GRISM-AH6T48" }) === "AH6T48" && MG.modelName({ model: "GRISM-T" }) === "GRISM-T"
+      && MG.modelName({ model: "Q16" }) === "Q16");
+    const here = { ...ga, studio: { source: "node", version: "2.423.0", reason: "" } };
+    check("a GRISM-A switch with its signed Studio: opened in this page through the manager, while online",
+      MG.gaStudioHere(here) && MG.canOpenStudio(here) && !MG.canOpenStudio({ ...here, state: { status: "offline" } })
+      && MG.studioOf(here)?.own && !MG.gaStudioHere({ ...ga, studio: { source: "manager", reason: "unsigned" } }));
+    check("a GRISM-A switch: its line, no Studio, its own console", MG.lineName(ga) === "x86_64" && MG.isGrismA(ga)
       && !MG.canOpenStudio(ga) && MG.deviceConsoleUrl(ga) === "https://192.168.1.140/"
       && MG.studioOf({ ...ga, studio: { source: "manager", version: "2.388.3", reason: "unchecked" } }) === null
       && MG.deviceConsoleUrl({ address: "fd00::5" }) === "https://[fd00::5]/");
@@ -6308,7 +6315,7 @@ group("lint");
   const { execFileSync } = await import("node:child_process");
   let out = "", failed = false;
   try {
-    execFileSync("npx", ["eslint", "GrismStudio.jsx", "grism-core.js", "i18n.js", "test.js", "api-base.js", "main.jsx",
+    execFileSync("npx", ["eslint", "GrismStudio.jsx", "grism-core.js", "i18n.js", "test.js", "api-base.js", "api-path.js", "main.jsx",
       "manager/Manager.jsx", "manager/mgr-core.js", "manager/manager-i18n.js", "manager/main.jsx",
       "grisma/GrismA.jsx", "grisma/grisma-core.js", "grisma/grisma-i18n.js", "grisma/main.jsx"],
       { cwd: new URL(".", import.meta.url).pathname, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -7256,6 +7263,27 @@ group("firmware kept to go back to");
     "set.fwBackOlder", "set.fwBackNoForward", "set.fwBackRefused", "set.fwBackPending", "set.fwBackPendingRb", "set.fwBackRunningKept",
     "set.fwBackRunningNotKept", "set.fwBackVia.upload", "set.fwBackVia.online"];
   check("every string in both languages", keys.every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
+}
+
+group("GRISM-A Studio through GRISM Manager");
+{
+  const res = (status, text, headers = {}) => ({ ok: status < 300, status, text: async () => text, headers: { get: (k) => headers[k.toLowerCase()] ?? null } });
+  const w0 = { goback: true, since: 0, to: "5.3.250711" };
+  const viaMgr = await GA.fwGoBackStep(w0, 70000, async () => res(502, "AH6T48: unreachable", { "x-gm-proxy": "unreachable" }));
+  check("go-back wait: the manager's own 502 is nothing answering", viaMgr.gone && !viaMgr.goSince);
+  const goAns = await GA.fwGoBackStep(w0, 70000, async () => res(401, '{"ErrorMessage":"Unauthorized"}'));
+  check("go-back wait: the Go console's 401 passed on by the manager is an answer", goAns.gone && goAns.goSince === 70000);
+  const ga = readFileSync(new URL("./grisma/GrismA.jsx", import.meta.url), "utf8");
+  const main = readFileSync(new URL("./grisma/main.jsx", import.meta.url), "utf8");
+  check("GRISM-A: api-base.js is imported before anything can fetch", /^import "\.\.\/api-base\.js";/.test(main));
+  check("GRISM-A: every link to the switch goes through apiUrl()", !/href=(?:"\/|\{`\/|\{"\/)/.test(ga));
+  check("GRISM-A: the way back to the manager, as GRISM Studio has it", /MANAGER && \(\s*<a className="mgr-back"/.test(ga));
+  const zh = makeAT("zh-TW"), en = makeAT("en");
+  check("GRISM-A: the manager link's words in both languages", ["mgr.back", "mgr.backTip", "mgr.node", "mgr.via"].every((k) => zh(k) !== k && en(k) !== k && zh(k) !== en(k)));
+  const vite = readFileSync(new URL("../vite.grisma.config.js", import.meta.url), "utf8");
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  check("GRISM-A build: names its version and kind, and is signed", /grism-studio-version/.test(vite) && /content: 'grisma'/.test(vite)
+    && /sign-dist\.mjs dist-grisma/.test(pkg.scripts["build:grisma"]));
 }
 
 /* ---------- results ---------- */

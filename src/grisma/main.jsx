@@ -1,3 +1,4 @@
+import "../api-base.js";   // first: served by GRISM Manager, the switch is reached through the manager (/n/<id>/...)
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../index.css";

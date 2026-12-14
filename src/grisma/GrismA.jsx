@@ -11,6 +11,7 @@ import { makeAT } from "./grisma-i18n.js";
 import * as A from "./grisma-core.js";
 import { PageFooter } from "../PageFooter.jsx";
 import { STUDIO_VERSION } from "../i18n.js";
+import { apiUrl, MANAGER } from "../api-base.js";
 
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -134,7 +135,7 @@ export default function GrismA() {
 
   useEffect(() => { document.documentElement.lang = lang === "zh-TW" ? "zh-Hant" : "en"; writePrefs({ lang }); }, [lang]);
   useEffect(() => { writePrefs({ theme }); }, [theme]);
-  useEffect(() => { document.title = t("app.title") + (caps?.device?.model ? " · " + caps.device.model : ""); }, [t, caps]);
+  useEffect(() => { document.title = (MANAGER?.node?.name ? MANAGER.node.name + " · " : "") + t("app.title") + (caps?.device?.model ? " · " + caps.device.model : ""); }, [t, caps]);
   useEffect(() => {
     if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab);
     if (tab === "terminal") setTermOpen(true);
@@ -243,6 +244,14 @@ export default function GrismA() {
               </nav>
               <span className="mgr-spacer" />
               {running?.pending && <PendingPill ctx={ctx} p={running.pending} />}
+              {/* Opened through GRISM Manager (the user, 2026-12-14: 從manager開啟GRISM-A Studio 可以像GRISM一樣同頁面直接開啟):
+                  which node this is, and the way back to the list -- GRISM Studio's own link */}
+              {MANAGER && (
+                <a className="mgr-back" href={MANAGER.home || "/"} title={t("mgr.backTip")}>
+                  <span className="mgr-back-arrow" aria-hidden="true">←</span>{t("mgr.back")}
+                  {MANAGER.node?.name && <span className="mgr-node" title={t("mgr.node") + " · " + t("mgr.via")}>{MANAGER.node.name}</span>}
+                </a>
+              )}
               <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} call={call} />
             </header>
             <main className="mgr-main">
@@ -1812,7 +1821,7 @@ function HistoryView({ ctx }) {
               {priv >= A.PRIV.operator && rev?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(rev.cli)}>{t("hist.load")}</button>}
               {priv >= A.PRIV.operator && h.sha !== running?.sha && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAskRb(h)}>{t("hist.rollback")}</button>}
               {priv >= A.PRIV.operator && <button className="copy-btn" onClick={() => setAskSave(h)}>{t("sv.keepRev")}</button>}
-              <a className="copy-btn" href={`/grisma/config/download?rev=${h.rev}&format=cli`} download>{t("sv.download")}</a>
+              <a className="copy-btn" href={apiUrl(`/grisma/config/download?rev=${h.rev}&format=cli`)} download>{t("sv.download")}</a>
             </div>
             <span className="acct-seg ga-seg">
               <button className={view === "diff" ? "on" : ""} onClick={() => setView("diff")}>{t("hist.vsPrev")}</button>
@@ -1894,7 +1903,7 @@ function SavedView({ ctx, embedded }) {
     || String(x.comment || "").toLowerCase().includes(q.toLowerCase()));
   const it = (data?.items || []).find((x) => x.name === sel);
   const op = priv >= A.PRIV.operator;
-  const dl = (name, fmt) => `/grisma/saved/download?name=${encodeURIComponent(name)}&format=${fmt}`;
+  const dl = (name, fmt) => apiUrl(`/grisma/saved/download?name=${encodeURIComponent(name)}&format=${fmt}`);
   const done = (name) => { setAsk(null); load(); if (name !== undefined) setSel(name); };
   return (
     <div className={embedded ? "" : "ga-page"}>
@@ -1903,9 +1912,9 @@ function SavedView({ ctx, embedded }) {
         {op && <button className="sys-refresh" onClick={() => setAsk({ kind: "save" })}>{t("sv.save")}</button>}
         {op && <button className="copy-btn" onClick={() => setAsk({ kind: "import" })}>{t("sv.import")}</button>}
         <span className="ga-dl">{t("sv.exportRunning")}
-          <a className="mgr-link" href="/grisma/config/download?format=cli" download>{t("sv.fmt.cli")}</a>
-          <a className="mgr-link" href="/grisma/config/download?format=xml" download>XML</a>
-          <a className="mgr-link" href="/grisma/config/download?format=zip" download>ZIP</a></span>
+          <a className="mgr-link" href={apiUrl("/grisma/config/download?format=cli")} download>{t("sv.fmt.cli")}</a>
+          <a className="mgr-link" href={apiUrl("/grisma/config/download?format=xml")} download>XML</a>
+          <a className="mgr-link" href={apiUrl("/grisma/config/download?format=zip")} download>ZIP</a></span>
         <span className="mgr-spacer" />
         {data && <span className="mgr-dim">{t("sv.count", { n: data.items.length, max: data.max })}</span>}
         <input className="mgr-search" placeholder={t("sv.search")} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -4024,7 +4033,7 @@ function BackupView({ ctx }) {
         <p className="set-hint">{t("bk.lead")}</p>
         <div className="mgr-buttons left">
           <button className="sys-refresh" disabled={!!busy} onClick={make}>{busy === "make" ? t("common.working") : t("bk.make")}</button>
-          {made && <a className="copy-btn" href="/grism/task/download_backup">{t("bk.download", { n: (made.files || []).length, size: A.fmtBytes(made.size) })}</a>}
+          {made && <a className="copy-btn" href={apiUrl("/grism/task/download_backup")}>{t("bk.download", { n: (made.files || []).length, size: A.fmtBytes(made.size) })}</a>}
         </div>
       </div>
       <div className="sys-card ga-mt2">
