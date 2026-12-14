@@ -818,25 +818,26 @@ export function memPct(mem) {
   return Math.round(((mem[0] - mem[1]) / mem[0]) * 100);
 }
 
-/* A piece of a log on the switch as rows: the agent's ("time [LEVEL] ip who text", a traceback's lines joined to their
-   line) or the Go www's access log ("time ip:port METHOD url proto"; from the switch itself: local). */
-const AGENT_LINE = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[(\w+)\] (\S+) (\S+) ([\s\S]*)$/;
-const WWW_LINE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.\d+Z (\S+?):\d+ (\S+) (\S+) (\S+)$/;
+/* The events page's list: the last 500 (newest first) followed by those read back before them (往前再載入), each
+   once, newest first (agent 0.22.0). */
+export function mergeEvents(recent, older) {
+  if (!recent) return null;
+  const seen = new Set();
+  const out = [];
+  for (const e of [...recent, ...(older || [])]) {
+    if (e && !seen.has(e.id)) { seen.add(e.id); out.push(e); }
+  }
+  return out.sort((a, b) => b.id - a.id);
+}
 
-export function parseLogText(kind, text) {
-  const rows = [];
-  for (const line of text.split("\n")) {
-    if (!line) continue;
-    if (kind === "agent") {
-      const m = AGENT_LINE.exec(line);
-      if (m) rows.push({ ts: m[1], level: m[2].toLowerCase(), ip: m[3] === "-" ? "" : m[3], who: m[4] === "-" ? "" : m[4], text: m[5] });
-      else if (rows.length) rows[rows.length - 1].text += "\n" + line;           // a traceback's lines belong to their line
-      else rows.push({ ts: "", level: "", ip: "", who: "", text: line });
-    } else {
-      const m = WWW_LINE.exec(line);
-      if (m) rows.push({ ts: m[1].replace("T", " ") + " UTC", level: "", ip: m[2], who: "", text: m[3] + " " + m[4], local: m[2] === "127.0.0.1" || m[2] === "[::1]" });
-      else rows.push({ ts: "", level: "", ip: "", who: "", text: line });
-    }
+/* What an event carries besides its line, as [key, value] rows for its open view: its data but the whole text (shown
+   above them) and the log line's own marks. */
+export function eventDetail(e) {
+  const d = e?.data && typeof e.data === "object" ? e.data : {};
+  const rows = [["id", String(e?.id ?? "")]];
+  for (const [k, v] of Object.entries(d)) {
+    if (k === "full" || k === "source" || v === null || v === undefined || v === "") continue;
+    rows.push([k, typeof v === "object" ? JSON.stringify(v) : String(v)]);
   }
   return rows;
 }
@@ -993,8 +994,8 @@ export function alertText(a, t) {
    them in the Go www's own shape; what the events and actions are comes from the agent (`catalogue`). */
 export const AU_KINDS = { 1: "syslog", 2: "local", 3: "remote", 4: "switch", 5: "enable", 6: "disable", 7: "sync",
   8: "keepEnable", 9: "keepDisable", 10: "keepSync" };
-// "log" is the agent's own events 100, every line of its log (the System page's syslog targets until agent 0.18.0),
-// and 101, the alerts' lines; "icmp" its ICMP check's 102 / 103 (agent 0.20.0)
+// "log" is the agent's own events 100, 告警與事件紀錄 -- every event of its list since agent 0.22.0, every line of its
+// log before (the System page's syslog targets until agent 0.18.0) -- and 101, the alerts' lines; "icmp" its ICMP check's 102 / 103 (agent 0.20.0)
 export const AU_GROUPS = ["log", "icmp", "link", "traffic", "resource", "power", "system", "access", "config", "files"];
 export const AU_LOG_EVENT = 100, AU_ALERT_EVENT = 101, AU_ICMP_DOWN = 102, AU_ICMP_UP = 103;
 export const AU_WATCH = new Set([2, 3, 4, 5, 6, 7]);
@@ -1038,11 +1039,11 @@ export function auChangeKind(a, kind) {
 }
 // no action yet: every event can be chosen first, and the action added then starts as a kind that runs for them
 export const auBlankTrigger = () => ({ Name: "", Activate: true, EventTypes: [], Actions: [] });
-// a syslog server getting every line of the switch's log, as a System page target did
+// a syslog server getting every event of the switch (告警與事件紀錄), where a System page target got its log
 export const auLogTrigger = () => ({ Name: "Syslog", Activate: true, EventTypes: [AU_LOG_EVENT], Actions: [auBlankAction(1)] });
 /* What 新增 offers (the user, 2026-12-14: 自動動作 設定有點太複雜): the usual triggers made, the rest to fill in. A
    template may make several (the ICMP check's switch: one trigger for each way). Since agent 0.20.0 a syslog action
-   sends the log's lines alone (系統紀錄, 告警紀錄), so no template sends one for another event. */
+   sends the events alone (告警與事件紀錄, 告警紀錄), so no template sends one for another event. */
 export const AU_TEMPLATES = [
   ["log", auLogTrigger],
   ["alertSyslog", () => ({ Name: "", Activate: true, EventTypes: [AU_ALERT_EVENT], Actions: [auBlankAction(1)] })],

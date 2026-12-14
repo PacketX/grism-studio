@@ -262,6 +262,11 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-textmode{flex:none;}
 .ga-ev-warn td:last-child{color:var(--warn, #b7791f);}
 .ga-ev-err td:last-child{color:var(--notmatch, #c0392b);}
+/* an event opens in place on a click: its whole text and what it carries (agent 0.22.0) */
+.ga-ev-row{cursor:pointer;}
+.ga-ev-row.on td{background:var(--bg-2, rgba(127,127,127,.08));}
+.ga-ev-detail td{background:var(--bg-2, rgba(127,127,127,.08)); padding:8px 14px 12px;}
+.ga-ev-full{margin:0 0 8px; white-space:pre-wrap; word-break:break-word; font-size:12px; max-height:320px; overflow:auto;}
 .mgr-tag.lv-warning{color:var(--warn, #b7791f); border-color:currentColor;}
 .mgr-tag.lv-error{color:var(--notmatch, #c0392b); border-color:currentColor;}
 .ga-lg-text{white-space:pre-wrap; word-break:break-word;}

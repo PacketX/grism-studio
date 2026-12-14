@@ -27,9 +27,10 @@ const CFG_PAGES = ["openflow", "history", "saved"];
 const PORT_PAGES = ["optics"];
 // 告警與事件's other pages: the logs on the switch (the user: 告警與事件是不是少了一些log -> 都做), and the alert
 // settings -- rules, SNMP traps, e-mail, webhooks, as GRISM's (the user, 2026-12-12: GRISM-A能否也提供跟GRISM一樣的告警功能?)
-const EVT_PAGES = ["logs", "alertset", "automation"];
+const EVT_PAGES = ["alertset", "automation"];
 let scrollToRow = null;                               // a port card's 在列表中查看: that module's row, once the page is drawn
-const pageOf = (id) => (id === "records" ? "events" : id);
+// the 系統紀錄 page is gone (agent 0.22.0): a link to it opens the events, which hold what it showed
+const pageOf = (id) => (id === "records" || id === "logs" ? "events" : id);
 const scrollToId = (id) => {
   const el = document.getElementById(id);
   if (!el) return false;
@@ -2247,11 +2248,10 @@ function EventsTab({ ctx }) {
     <div className="ga-page">
       <nav className="mgr-subnav ga-subnav ga-evnav">
         <button type="button" className={page === "events" ? "on" : ""} onClick={() => ctx.setTab("events")}>{t("tab.events")}</button>
-        <button type="button" className={page === "logs" ? "on" : ""} onClick={() => ctx.setTab("logs")}>{t("lg.title")}</button>
         <button type="button" className={page === "alertset" ? "on" : ""} onClick={() => ctx.setTab("alertset")}>{t("as.title")}</button>
         <button type="button" className={page === "automation" ? "on" : ""} onClick={() => ctx.setTab("automation")}>{t("au.title")}</button>
       </nav>
-      {page === "logs" ? <LogsView ctx={ctx} /> : page === "alertset" ? <AlertSettingsView ctx={ctx} />
+      {page === "alertset" ? <AlertSettingsView ctx={ctx} />
         : page === "automation" ? <AutomationView ctx={ctx} /> : <EventsView ctx={ctx} />}
     </div>
   );
@@ -2264,17 +2264,39 @@ function evWho(e) {
   return [who, d.ip || ""].filter(Boolean).join(" · ");
 }
 
+/* 告警與事件 › 事件: the alerts in force, and the events newest first -- the last 500, every 10 s, and since agent
+   0.22.0 the ones kept before them on demand (往前再載入) and an event's whole content on a click: the 系統紀錄 page,
+   agent.log itself, is gone (the user, 2026-12-14: 系統紀錄是否可以考慮拿掉 -> 依你建議做). */
 function EventsView({ ctx }) {
   const { t, call, priv } = ctx;
   const [alerts, setAlerts] = useState(null);
-  const [events, setEvents] = useState(null);
+  const [recent, setRecent] = useState(null);       // the last 500, newest first
+  const [older, setOlder] = useState([]);           // read back with 往前再載入, newest first
+  const [more, setMore] = useState(false);
+  const [busyOld, setBusyOld] = useState(false);
+  const [open, setOpen] = useState(null);           // the id of the event shown whole
   const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
   const load = useCallback(async () => {
     const [a, e] = await Promise.allSettled([call("/grism/task/get_alerts"), call("/grism/task/get_events?limit=500")]);
     if (a.status === "fulfilled") setAlerts(a.value);
-    if (e.status === "fulfilled") setEvents((e.value.events || []).slice().reverse());
-  }, [call]);
+    if (e.status === "fulfilled") {
+      setRecent((e.value.events || []).slice().reverse());
+      setMore((m) => (older.length ? m : !!e.value.more));
+    }
+  }, [call, older.length]);
+  const events = useMemo(() => A.mergeEvents(recent, older), [recent, older]);
+  const loadOlder = async () => {
+    const first = events?.[events.length - 1];
+    if (!first) return;
+    setBusyOld(true);
+    try {
+      const r = await call(`/grism/task/get_events?before=${first.id}&limit=500`);
+      setOlder((o) => [...o, ...(r.events || []).slice().reverse()]);
+      setMore(!!r.more);
+    } catch { /* the next try says it again */ }
+    setBusyOld(false);
+  };
   useEffect(() => { load(); }, [load]);
   useInterval(load, 10000);
   const act = A.sortAlerts(alerts?.active);
@@ -2319,14 +2341,29 @@ function EventsView({ ctx }) {
         <table className="acct-table mgr-table mgr-ev-table">
           <thead><tr><th>{t("ev.time")}</th><th>{t("ev.kind")}</th><th>{t("ev.who")}</th><th>{t("ev.what")}</th></tr></thead>
           <tbody>{shown.map((e) => (
-            <tr key={e.id} className={e.data?.level === "error" ? "ga-ev-err" : e.data?.level === "warning" ? "ga-ev-warn" : ""}>
-              <td className="mono mgr-nowrap">{A.fmtTime(e.ts)}</td>
-              <td><span className="mgr-tag">{t("ev.kind." + e.kind) === "ev.kind." + e.kind ? e.kind : t("ev.kind." + e.kind)}</span></td>
-              <td className="mgr-nowrap mgr-dim">{evWho(e) || "–"}</td>
-              <td>{e.text}</td></tr>
+            <Fragment key={e.id}>
+              <tr className={"ga-ev-row" + (e.data?.level === "error" ? " ga-ev-err" : e.data?.level === "warning" ? " ga-ev-warn" : "")
+                + (open === e.id ? " on" : "")} title={t("ev.openTip")} onClick={() => setOpen(open === e.id ? null : e.id)}>
+                <td className="mono mgr-nowrap">{A.fmtTime(e.ts)}</td>
+                <td><span className="mgr-tag">{t("ev.kind." + e.kind) === "ev.kind." + e.kind ? e.kind : t("ev.kind." + e.kind)}</span></td>
+                <td className="mgr-nowrap mgr-dim">{evWho(e) || "–"}</td>
+                <td>{e.text}{e.data?.full && <span className="mgr-dim"> …</span>}</td></tr>
+              {open === e.id && (
+                <tr className="ga-ev-detail"><td colSpan={4}>
+                  {e.data?.full && <pre className="ga-ev-full">{e.data.full}</pre>}
+                  <dl className="mgr-kv">{A.eventDetail(e).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{v}</dd></Fragment>)}</dl>
+                </td></tr>
+              )}
+            </Fragment>
           ))}</tbody>
         </table>
       )}
+      {events && (more ? (
+        <div className="mgr-buttons left ga-mt">
+          <button className="copy-btn" disabled={busyOld} onClick={loadOlder}>{busyOld ? t("app.loading") : t("ev.earlier")}</button>
+          <span className="mgr-dim">{t("ev.shownN", { n: events.length })}</span>
+        </div>
+      ) : events.length > 0 && <p className="mgr-dim ga-mt">{t("ev.allShown", { n: events.length })}</p>)}
     </>
   );
 }
@@ -2924,101 +2961,6 @@ function WebhooksCard({ ctx }) {
   );
 }
 
-/* 系統紀錄: the logs on the switch -- the agent's own, and the old web page's access log (what goes through it, the ICMP
-   check's switches among it) -- read from their end, earlier pieces on demand, what is new every 10 s. */
-const LOG_PIECE = 512 << 10;
-function LogsView({ ctx }) {
-  const { t, call } = ctx;
-  const [files, setFiles] = useState(null);
-  const [file, setFile] = useState(() => readPrefs().logFile || "agent.log");
-  const [view, setView] = useState(() => readPrefs().logView || "rows");
-  const [buf, setBuf] = useState(null);           // { file, start, end, size, text }
-  const [err, setErr] = useState("");
-  const [q, setQ] = useState("");
-  const [level, setLevel] = useState("");
-  const [shownN, setShownN] = useState(500);
-  const cur = (files || []).find((f) => f.name === file);
-  const kind = cur?.kind || (file.startsWith("agent") ? "agent" : "www");
-  useEffect(() => { call("/grisma/logs").then((r) => setFiles(r.files || [])).catch((e) => setErr(e.message)); }, [call]);
-  const readTail = useCallback(async () => {
-    try {
-      const r = await call(`/grisma/logs/read?file=${encodeURIComponent(file)}&size=${LOG_PIECE}`);
-      setBuf({ ...r }); setErr("");
-    } catch (e) { setErr(e.message); setBuf(null); }
-  }, [call, file]);
-  useEffect(() => { setBuf(null); setShownN(500); readTail(); writePrefs({ logFile: file }); }, [file, readTail]);
-  // what is new, every 10 s, on a live file
-  useInterval(async () => {
-    if (!buf || !cur?.live) return;
-    try {
-      const r = await call(`/grisma/logs/read?file=${encodeURIComponent(file)}&after=${buf.end}`);
-      if (r.reset) { readTail(); return; }
-      if (r.text) setBuf((b) => (b && b.file === r.file ? { ...b, text: b.text + r.text, end: r.end, size: r.size } : b));
-    } catch { /* the next try */ }
-  }, 10000);
-  const earlier = async () => {
-    try {
-      const r = await call(`/grisma/logs/read?file=${encodeURIComponent(file)}&size=${LOG_PIECE}&end=${buf.start}`);
-      setBuf((b) => ({ ...b, text: r.text + b.text, start: r.start }));
-    } catch (e) { setErr(e.message); }
-  };
-  const rows = useMemo(() => (buf ? A.parseLogText(kind, buf.text).reverse() : []), [buf, kind]);
-  const qq = q.trim().toLowerCase();
-  // the level filter is the agent log's (the access log has no levels, nor the menu)
-  const lv = kind === "agent" ? level : "";
-  const shown = rows.filter((r) => (!lv || (lv === "warning" ? r.level === "warning" || r.level === "error" : r.level === lv))
-    && (!qq || (r.ts + " " + r.ip + " " + r.who + " " + r.text).toLowerCase().includes(qq)));
-  const setV = (v) => { setView(v); writePrefs({ logView: v }); };
-  const label = (f) => (f.kind === "agent" ? t("lg.agent") : t("lg.www")) + (f.live ? "" : " · " + f.name.split(".log")[1].replace(".", "#"));
-  return (
-    <>
-      <p className="set-hint">{t("lg.lead")}</p>
-      <div className="mgr-toolbar">
-        <select className="ga-select" value={file} onChange={(e) => setFile(e.target.value)}>
-          {(files || [{ name: file, kind, live: true }]).map((f) => <option key={f.name} value={f.name}>{label(f)}{f.size != null ? ` (${A.fmtBytes(f.size)})` : ""}</option>)}
-        </select>
-        <span className="acct-seg ga-seg">
-          <button className={view === "rows" ? "on" : ""} onClick={() => setV("rows")}>{t("lg.rows")}</button>
-          <button className={view === "raw" ? "on" : ""} onClick={() => setV("raw")}>{t("lg.raw")}</button>
-        </span>
-        {view === "rows" && kind === "agent" && (
-          <select className="ga-select" value={level} onChange={(e) => setLevel(e.target.value)}>
-            <option value="">{t("lg.allLevels")}</option>
-            <option value="warning">{t("lg.warnUp")}</option>
-            <option value="error">{t("lg.errors")}</option>
-          </select>
-        )}
-        {view === "rows" && <input className="mgr-search" placeholder={t("ev.search")} value={q} onChange={(e) => setQ(e.target.value)} />}
-      </div>
-      {err && <p className="set-hint err">{err}</p>}
-      {buf && (
-        <p className="set-hint ga-lg-span">
-          {buf.start > 0 ? t("lg.partial", { got: A.fmtBytes(buf.end - buf.start), all: A.fmtBytes(buf.size) }) : t("lg.whole", { all: A.fmtBytes(buf.size) })}
-          {buf.start > 0 && <button className="copy-btn ga-eg-fix" onClick={earlier}>{t("lg.earlier")}</button>}
-        </p>
-      )}
-      {!buf ? (!err && <p className="mgr-dim">{t("app.loading")}</p>)
-        : view === "raw" ? <pre className="ga-pre mono ga-lg-raw">{buf.text || t("lg.empty")}</pre>
-        : shown.length === 0 ? <p className="mgr-empty">{rows.length ? t("ev.none") : t("lg.empty")}</p> : (
-          <>
-            <table className="acct-table mgr-table mgr-ev-table ga-lg-table">
-              <thead><tr><th>{t("ev.time")}</th>{kind === "agent" && <th>{t("lg.level")}</th>}<th>{t("ev.who")}</th><th>{t("ev.what")}</th></tr></thead>
-              <tbody>{shown.slice(0, shownN).map((r, i) => (
-                <tr key={i} className={r.level === "error" ? "ga-ev-err" : r.level === "warning" ? "ga-ev-warn" : ""}>
-                  <td className="mono mgr-nowrap">{r.ts}</td>
-                  {kind === "agent" && <td>{r.level ? <span className={"mgr-tag lv-" + r.level}>{t("lg.lv." + r.level) === "lg.lv." + r.level ? r.level : t("lg.lv." + r.level)}</span> : null}</td>}
-                  <td className="mgr-nowrap mgr-dim">{[r.who, r.ip].filter(Boolean).join(" · ") || "–"}{r.local ? <span className="mgr-tag ga-ml">{t("lg.local")}</span> : null}</td>
-                  <td className="ga-lg-text">{r.text}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-            {shown.length > shownN && <button className="copy-btn ga-add" onClick={() => setShownN((n) => n + 500)}>{t("lg.more", { n: shown.length - shownN })}</button>}
-          </>
-        )}
-    </>
-  );
-}
-
 /* ================================================================== the terminal */
 function TerminalView({ ctx, hidden, onChanged }) {
   const { t, call } = ctx;
@@ -3140,6 +3082,12 @@ function SystemView({ ctx }) {
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.versions")}</div>
           <dl className="mgr-kv">{vers && A.versionRows(vers, STUDIO_VERSION).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></Fragment>)}</dl>
+          {/* the switch's logs for whoever looks into a problem (agent 0.22.0): the 系統紀錄 page that read them is gone */}
+          {priv >= A.PRIV.admin && (
+            <div className="mgr-buttons left ga-mt">
+              <a className="copy-btn" href={apiUrl("/grisma/logs/download")} download title={t("sys.logsTip")}>{t("sys.logsDownload")}</a>
+            </div>
+          )}
         </div>
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.status")}<span className="sys-card-metric">{sys?.uptime}</span></div>
@@ -3550,7 +3498,7 @@ function SnmpSyslogView({ ctx }) {
         <p className="set-hint">{t("snmp.trapMoved")}</p>
         <button className="copy-btn" onClick={() => ctx.setTab("alertset")}>{t("snmp.trapGo")}</button>
       </div>
-      {/* the syslog targets are automatic actions on 系統紀錄 since agent 0.18.0 (the user, 2026-12-14: 請把syslog合併到自動動作) */}
+      {/* the syslog targets are automatic actions on event 100 (告警與事件紀錄 since agent 0.22.0) since agent 0.18.0 (the user, 2026-12-14: 請把syslog合併到自動動作) */}
       <div className="sys-card ga-mt2 ga-sl-moved">
         <div className="sys-card-title">Syslog</div>
         <p className="set-hint">{t("sl.moved")}</p>

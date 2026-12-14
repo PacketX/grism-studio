@@ -6991,13 +6991,13 @@ group("GRISM-A rule lines");
       toQ.val === "" && GA.outputKindChange({ tag: "Q", val: "200", attrs: [["priority", "2"]] }, "QinQ").val === "200"
       && back.val === "vlan" && back.attrs.length === 0
       && GA.outputProblems({ items: [{ tag: "port", val: "P1", attrs: [] }, toQ] }).map((x) => x[0]).join() === "outputs.vlanNeeded");
-    const ag = GA.parseLogText("agent", "2022-08-07 21:41:39 [INFO] 192.168.1.56 packetx login (admin)\n2022-08-07 21:44:12 [ERROR] - - boom\nTraceback (most recent call last):\n  File x\n");
-    const ww = GA.parseLogText("www", "2022-08-07T21:34:07.569304Z 192.168.1.239:55112 POST /file_manager/mkdir HTTP/2.0\n2022-08-07T21:35:00.1Z 127.0.0.1:40000 GET /export_import/restore?file=a.zip HTTP/1.1\n");
-    check("parseLogText: the agent's lines (who, address, level, a traceback joined), the access log's (local marked)",
-      ag.length === 2 && ag[0].who === "packetx" && ag[0].ip === "192.168.1.56" && ag[0].text === "login (admin)" && ag[1].level === "error"
-      && ag[1].who === "" && ag[1].text.split("\n").length === 3
-      && ww.length === 2 && ww[0].text === "POST /file_manager/mkdir" && ww[0].ip === "192.168.1.239" && !ww[0].local && ww[1].local
-      && ww[0].ts === "2022-08-07 21:34:07 UTC");
+    const rec = [{ id: 9, text: "c" }, { id: 8, text: "b" }];
+    const merged = GA.mergeEvents(rec, [{ id: 8, text: "b" }, { id: 5, text: "a" }]);
+    check("mergeEvents: the last ones then those read back, each once, newest first",
+      merged.map((e) => e.id).join() === "9,8,5" && GA.mergeEvents(null, []) === null);
+    check("eventDetail: the data as rows but the whole text and the log's own marks",
+      JSON.stringify(GA.eventDetail({ id: 3, data: { source: "log", level: "error", who: "t", full: "x\ny", rev: 5, o: { a: 1 }, e: "" } }))
+        === JSON.stringify([["id", "3"], ["level", "error"], ["who", "t"], ["rev", "5"], ["o", '{"a":1}']]));
     check("expandPorts: ranges, _all and drop as the compiler reads them",
       GA.expandPorts("P1-3, P7 drop P49_all").join() === "P1,P2,P3,P7,P49_1,P49_2,P49_3,P49_4" && GA.expandPorts("P5, P5").join() === "P5");
     const eg = "filter F1\n  ip.src == 10.0.0.1\nrules P1, P5\n  match F1 to P20\n  to P21\nrules P2\n  to P4\nrules P11\n  to P22\nrules P9\n  to P8\n";
@@ -7091,13 +7091,13 @@ group("GRISM-A automatic actions");
     { n: 40, key: "in_discarded_100000000", group: "traffic", source: true }],
   actions: [{ n: 1, key: "send_syslog", events: [17, 34, 40] }, { n: 8, key: "keep_enable_link", events: [1] }, { n: 7, key: "sync_link", events: [16, 17, 18, 31] }] };
   const tz = makeAT("zh-TW"), te = makeAT("en");
-  // the System page's syslog targets as automatic actions (agent 0.18.0): event 100, every line of the log
+  // the System page's syslog targets as automatic actions (agent 0.18.0): event 100, 告警與事件紀錄 since agent 0.22.0
   const lt = GA.auLogTrigger();
-  check("auLogTrigger: on 系統紀錄, one syslog action to fill in", lt.Activate && lt.EventTypes.length === 1
+  check("auLogTrigger: on 告警與事件紀錄, one syslog action to fill in", lt.Activate && lt.EventTypes.length === 1
     && lt.EventTypes[0] === GA.AU_LOG_EVENT && GA.AU_LOG_EVENT === 100 && lt.Actions.length === 1 && lt.Actions[0].ActionType === 1);
   check("its group comes first, with its words; the ICMP check's next", GA.AU_GROUPS[0] === "log" && tz("au.g.log") === "紀錄"
     && GA.AU_GROUPS[1] === "icmp" && tz("au.g.icmp") === "ICMP 偵測"
-    && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "system_log", group: "log", source: true }] }) === "系統紀錄(每一行)"
+    && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "event_log", group: "log", source: true }] }) === "告警與事件紀錄(事件清單的每一筆)"
     && GA.auEventLabel(tz, 101, { events: [{ n: 101, key: "alert_log", group: "log", source: true }] }) === "告警紀錄(發生與解除)"
     && GA.auEventLabel(te, 102, { events: [{ n: 102, key: "icmp_down", group: "icmp", source: true }] }) === "The ICMP target stops answering");
   // agent 0.20.0 (the user: 送出syslog 就直接支援 選擇事件的系統紀錄以及告警紀錄 ... 其他不支援的就disable)
