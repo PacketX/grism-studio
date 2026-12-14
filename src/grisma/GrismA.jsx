@@ -3693,6 +3693,7 @@ function IcmpView({ ctx }) {
     return <span className="mgr-bad">✗ {t("icmp.rulesMiss", { m: miss.join(";") })}</span>;
   };
   const allOk = files.length > 0 && files.every((k) => ic.data.rules[k]?.ok);
+  const showRunning = saved.length > 0 && !!ic.data?.running;
   const noPort = saved.some((x, i) => !x.port && !(i === 0 && ic.data?.port));
   const overall = !ic.data ? "" : !ic.data.enable ? "off" : rows.some((r) => r.state === "down") ? "down"
     : rows.length && rows.every((r) => r.state === "up") ? "up" : "none";
@@ -3748,12 +3749,13 @@ function IcmpView({ ctx }) {
         <div className="ga-icmp-rules">
           <div className="ga-icmp-sub">{t("icmp.rulesTitle")}</div>
           <p className="set-hint">{t("icmp.rulesLead2", { mac: br.mac || "?" })}</p>
-          {saved.length > 0 && ic.data?.running && (
-            <dl className="mgr-kv ga-icmp-running">
-              <dt>{t("icmp.running")}</dt><dd>{ruleLine("", ic.data.running)}</dd>
+          {(files.length > 0 || showRunning) && (
+            <dl className="mgr-kv">
+              {showRunning && <><dt>{t("icmp.running")}</dt><dd className="ga-icmp-running">{ruleLine("", ic.data.running)}</dd></>}
+              {files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}
             </dl>
           )}
-          {saved.length > 0 && ic.data?.running && !ic.data.running.ok && !ic.data.running.error && <>
+          {showRunning && !ic.data.running.ok && !ic.data.running.error && <>
             <p className="set-hint warn">{t(files.length ? "icmp.runningMiss" : "icmp.runningMissNoFiles")}</p>
             {cfg && files.length > 0 && allOk && ic.data.enable && (
               <div className="mgr-buttons left">
@@ -3761,9 +3763,7 @@ function IcmpView({ ctx }) {
               </div>
             )}
           </>}
-          {files.length ? (
-            <dl className="mgr-kv">{files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}</dl>
-          ) : <p className="mgr-dim">{t("icmp.noFiles")}</p>}
+          {!files.length && <p className="mgr-dim">{t("icmp.noFiles")}</p>}
           {cfg && files.length > 0 && (
             <div className="mgr-buttons left">
               <button className="sys-refresh" disabled={!!busy || allOk || dirty || noPort || !saved.length} onClick={() => setAsk(true)}>
