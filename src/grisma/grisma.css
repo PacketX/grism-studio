@@ -377,6 +377,6 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 /* the bar's alert bell and its panel (GRISM Studio's, in the manager's menu frame) */
 .ga-bell{margin-right:6px;}
 .ga-bell .alert-btn{display:flex; align-items:center; height:30px;}
-.ga-bell-panel{width:400px; max-width:calc(100vw - 24px);}
+.ga-bell-panel{width:400px; max-width:calc(100vw - 24px); padding:12px 14px; box-sizing:border-box;}
 .ga-bell-panel .alert-what .ga-sev{margin-right:4px;}
 .ga-bell-foot{display:flex; justify-content:flex-end; margin-top:10px; padding-top:8px; border-top:1px solid var(--line);}
