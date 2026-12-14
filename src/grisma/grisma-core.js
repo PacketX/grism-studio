@@ -947,6 +947,45 @@ export function auChangeKind(a, kind) {
 export const auBlankTrigger = () => ({ Name: "", Activate: true, EventTypes: [], Actions: [auBlankAction(1)] });
 // a syslog server getting every line of the switch's log, as a System page target did
 export const auLogTrigger = () => ({ Name: "Syslog", Activate: true, EventTypes: [AU_LOG_EVENT], Actions: [auBlankAction(1)] });
+/* What 新增 offers (the user, 2026-12-14: 自動動作 設定有點太複雜): the usual triggers made, the rest to fill in. */
+export const AU_TEMPLATES = [
+  ["log", auLogTrigger],
+  ["linkSyslog", () => ({ Name: "", Activate: true, EventTypes: [17, 18], Actions: [auBlankAction(1)] })],
+  ["linkFollow", () => ({ Name: "", Activate: true, EventTypes: [16], Actions: [auBlankAction(7)] })],
+  ["linkTask", () => ({ Name: "", Activate: true, EventTypes: [17], Actions: [auBlankAction(2)] })],
+  ["blank", auBlankTrigger],
+];
+/* The kinds of action in three groups, for the kind's list. */
+export const AU_KIND_GROUPS = [["notify", [1]], ["config", [2, 3]], ["port", [6, 5, 4, 7, 9, 8, 10]]];
+/* A trigger's events in a few words: a group chosen whole by its name, the rest by theirs, past `max` a count. */
+export function auEventsSummary(t, events, cat, max = 4) {
+  const chosen = new Set((events ?? []).map(Number));
+  if (!chosen.size) return t("au.noEvents");
+  const parts = [];
+  for (const g of AU_GROUPS) {
+    const all = (cat?.events ?? []).filter((e) => e.group === g);
+    const sel = all.filter((e) => chosen.has(e.n));
+    if (!sel.length) continue;
+    if (sel.length === all.length && all.length > 1) parts.push(t("au.sumGroup", { g: t("au.g." + g) }));
+    else for (const e of sel) parts.push(auEventLabel(t, e.n, cat));
+  }
+  for (const n of chosen) if (!(cat?.events ?? []).some((e) => e.n === n)) parts.push("#" + n);
+  const sep = t("au.sep");
+  return parts.length > max ? parts.slice(0, max).join(sep) + t("au.andMore", { n: parts.length - max }) : parts.join(sep);
+}
+/* An action in words: what it does and to what. */
+export function auActionSummary(t, a) {
+  const k = Number(a?.ActionType);
+  const ports = (v) => ((v ?? []).length ? v.join(t("au.sep")) : t("au.s.noPort"));
+  const watch = AU_WATCH.has(k) && (a.LinkStateWatchPort ?? []).length ? t("au.s.watch", { p: a.LinkStateWatchPort.join(t("au.sep")) }) : "";
+  const ip = String(a?.SendSyslogDestinationIpAddress ?? "").trim();
+  const s = k === 1 ? (ip ? t("au.s.syslog", { to: ip + ":" + (Number(a.SendSyslogDestinationPort) || 514) }) : t("au.s.syslogNone"))
+    : k === 2 ? t("au.s.local", { f: String(a.SetLocalTaskFilename || "?").replace(/\.zip$/, "") })
+    : k === 3 ? t("au.s.remote", { host: a.SetRemoteTaskHostname || "?", f: String(a.SetRemoteTaskFilename || "?").replace(/\.zip$/, "") })
+    : k === 10 ? t("au.s.keepSync", { p: ports(a.LinkStateTargetPort), f: a.LinkStateSyncUpPort || "?" })
+    : AU_KINDS[k] ? t("au.s." + AU_KINDS[k], { p: ports(a.LinkStateTargetPort) }) : "#" + k;
+  return (a?.Activate ? "" : t("au.s.off")) + s + watch;
+}
 /* Whether an action of this kind runs for any of the events (the catalogue's per-kind list). */
 export function auRunsFor(cat, kind, events) {
   const a = (cat?.actions ?? []).find((x) => x.n === Number(kind));

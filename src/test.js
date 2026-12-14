@@ -7086,6 +7086,25 @@ group("GRISM-A automatic actions");
     && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "system_log", group: "log", source: true }] }) === "系統紀錄(每一行)");
   check("a syslog server not filled in is a problem", GA.auProblems([lt], { ports: [], saved: [] })
     .some((p) => p.field === "SendSyslogDestinationIpAddress"));
+  // a trigger read as a line (Studio 2.417.0, the user: 自動動作 設定有點太複雜)
+  const cat2 = { events: [16, 17, 18, 31].map((n, i) => ({ n, key: ["link_change", "link_down", "link_up", "admin_state"][i], group: "link", source: true }))
+    .concat([{ n: 5, key: "login", group: "access", source: true }, { n: 6, key: "login_failed", group: "access", source: true },
+      { n: 7, key: "logout", group: "access", source: true }]) };
+  check("auEventsSummary: a whole group in a word, the rest by name, a count past the limit, nothing chosen said so",
+    GA.auEventsSummary(tz, [16, 17, 18, 31, 5], cat2) === "任何埠事件、有人登入" && GA.auEventsSummary(te, [17, 5, 6], cat2) === "A port's link goes down, Someone signs in, A sign-in fails"
+    && GA.auEventsSummary(tz, [16, 17, 5, 6], cat2, 3) === "埠連線狀態改變、埠斷線、有人登入、另 1 項" && GA.auEventsSummary(tz, [], cat2) === "尚未選擇事件"
+    && GA.auEventsSummary(tz, [99], cat2) === "#99", [GA.auEventsSummary(tz, [16, 17, 18, 31, 5], cat2), GA.auEventsSummary(te, [17, 5, 6], cat2),
+      GA.auEventsSummary(tz, [16, 17, 5, 6], cat2, 3), GA.auEventsSummary(tz, [], cat2), GA.auEventsSummary(tz, [99], cat2)].join(" | "));
+  check("auActionSummary: what it does and to what, off said first",
+    GA.auActionSummary(tz, { ActionType: 1, Activate: true, SendSyslogDestinationIpAddress: "10.0.0.9", SendSyslogDestinationPort: 5514 }) === "送 syslog 到 10.0.0.9:5514"
+    && GA.auActionSummary(tz, { ActionType: 1, Activate: false, SendSyslogDestinationIpAddress: "" }) === "(停用)送 syslog(尚未填伺服器)"
+    && GA.auActionSummary(tz, { ActionType: 7, Activate: true, LinkStateTargetPort: ["P2", "P3"], LinkStateWatchPort: ["P1"] }) === "P2、P3 跟隨事件的埠(限 P1)"
+    && GA.auActionSummary(te, { ActionType: 6, Activate: true, LinkStateTargetPort: [] }) === "disable (no port yet)"
+    && GA.auActionSummary(tz, { ActionType: 3, Activate: true, SetRemoteTaskHostname: "10.1.1.1", SetRemoteTaskFilename: "a.zip" }) === "在 10.1.1.1 套用 a",
+    GA.auActionSummary(tz, { ActionType: 7, Activate: true, LinkStateTargetPort: ["P2", "P3"], LinkStateWatchPort: ["P1"] }));
+  check("AU_TEMPLATES: each makes a trigger with an action; every kind is in one group of the kinds' list",
+    GA.AU_TEMPLATES.every(([k, mk]) => { const x = mk(); return tz("au.tpl." + k) !== "au.tpl." + k && x.Actions.length === 1 && Array.isArray(x.EventTypes); })
+    && GA.AU_KIND_GROUPS.flatMap(([, ks]) => ks).sort((x, y) => x - y).join() === Object.keys(GA.AU_KINDS).join());
   check("auEventLabel: its words, a traffic event's threshold short", GA.auEventLabel(tz, 17, cat) === "埠斷線"
     && GA.auEventLabel(te, 34, cat) === "In: drops > 100 pps" && GA.auEventLabel(te, 40, cat) === "In: drops > 100M pps" && GA.auEventLabel(te, 99, cat) === "#99");
   check("auRunsFor: an every-second action never runs for a port event", !GA.auRunsFor(cat, 8, [17]) && GA.auRunsFor(cat, 7, [17]) && GA.auRunsFor(cat, 1, [34]));

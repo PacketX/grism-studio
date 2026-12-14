@@ -307,4 +307,25 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-au-field input:not([type=checkbox]):not(.ga-num){width:150px; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 7px;}
 .ga-au-bad .ga-picker{outline:1px solid var(--notmatch); border-radius:6px; padding:1px 3px;}
 .ga-au-nosrc{opacity:.5; border-style:dashed;}
+/* 自動動作: a trigger reads as a line; the one opened is edited */
+.ga-au-list{display:flex; flex-direction:column; gap:6px; margin-top:8px;}
+.ga-au-card.ga-au-closed{display:flex; align-items:center; gap:10px; padding:7px 12px; border:1px solid var(--line-2); border-radius:8px; background:var(--panel);}
+.ga-au-card.ga-au-closed.ga-off .ga-au-sum{opacity:.55;}
+.ga-au-sum{flex:1; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; text-align:left; background:none; border:0; color:var(--txt); cursor:pointer; padding:2px 0; font:inherit;}
+.ga-au-sum:hover .ga-au-swhen, .ga-au-sum:hover .ga-au-sthen{text-decoration:underline; text-decoration-color:var(--line-2);}
+.ga-au-sname{white-space:nowrap;}
+.ga-au-sthen{color:var(--txt-dim);}
+.ga-au-card.ga-au-open{margin:4px 0;}
+.ga-au-new{width:auto;}
+.ga-au-evs{display:flex; flex-direction:column; gap:6px;}
+.ga-au-evsum{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; padding-top:3px;}
+.ga-au-evpanel{border:1px solid var(--line-2); border-radius:8px; padding:8px 10px; display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; align-items:start;}
+.ga-au-evgroup{display:contents;}
+.ga-au-evg{font-size:12.5px; font-weight:600; display:inline-flex; gap:4px; align-items:center; white-space:nowrap;}
+.ga-au-evlist{display:flex; flex-wrap:wrap; gap:4px 12px;}
+.ga-au-ev{display:inline-flex; align-items:center; gap:4px; font-size:12.5px; white-space:nowrap; cursor:pointer;}
+.ga-au-ev.on{color:var(--accent, var(--txt)); font-weight:600;}
+.ga-au-thr{border-collapse:collapse;}
+.ga-au-thr th{font-weight:normal; font-size:12px; color:var(--txt-dim); text-align:left; padding:1px 10px 1px 0; white-space:nowrap;}
+.ga-au-thr td{padding:1px 8px 1px 0;}
 .ga-bad-text{color:var(--notmatch);}

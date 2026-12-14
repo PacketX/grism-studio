@@ -2437,6 +2437,7 @@ function AutomationView({ ctx }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [warn, setWarn] = useState([]);
+  const [open, setOpen] = useState(null);          // the one trigger being edited; the others read as a line each
   const load = useCallback(async (keep) => {
     try {
       const r = await call("/grisma/automation");
@@ -2459,10 +2460,16 @@ function AutomationView({ ctx }) {
     setBusy(true); setErr(""); setMsg(""); setWarn([]);
     try {
       const r = await call("/grisma/automation", { method: "POST", body: { triggers: A.auPayload(list) } });
-      setData(r); setList(r.triggers); setMsg(t("au.saved")); setWarn(r.warnings || []);
+      setData(r); setList(r.triggers); setMsg(t("au.saved")); setWarn(r.warnings || []); setOpen(null);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const kindOf = (key) => { const a = cat.actions.find((x) => x.key === key); return a ? t("au.k." + A.AU_KINDS[a.n]) : key; };
+  const add = (key) => {
+    const mk = A.AU_TEMPLATES.find(([k]) => k === key)?.[1];
+    if (!mk || list.length >= A.AU_MAX_TRIGGERS) return;
+    setOpen(list.length);
+    setList([...list, mk()]);
+  };
   const runs = data.status?.runs || [];
   return (
     <>
@@ -2471,22 +2478,25 @@ function AutomationView({ ctx }) {
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-toolbar">
         <h2 className="mgr-h2">{t("au.triggers")}</h2>
-        <button className="copy-btn ga-ml-auto" disabled={list.length >= A.AU_MAX_TRIGGERS} title={t("au.addLogTip")}
-          onClick={() => setList((l) => [...l, A.auLogTrigger()])}>{t("au.addLog")}</button>
-        <button className="copy-btn" disabled={list.length >= A.AU_MAX_TRIGGERS}
-          onClick={() => setList((l) => [...l, A.auBlankTrigger()])}>{t("au.add")}</button>
+        <select className="ga-select ga-au-new ga-ml-auto" value="" disabled={list.length >= A.AU_MAX_TRIGGERS} onChange={(e) => add(e.target.value)}>
+          <option value="">{t("au.new")}</option>
+          {A.AU_TEMPLATES.map(([k]) => <option key={k} value={k}>{t("au.tpl." + k)}</option>)}
+        </select>
       </div>
       {list.length === 0 && <p className="mgr-empty">{t("au.none")}</p>}
-      {list.map((tr, ti) => (
-        <AuTrigger key={ti} t={t} tr={tr} ti={ti} cat={cat} data={data} call={call} probs={probs.filter((p) => p.ti === ti)}
-          set={(p) => setTr(ti, p)} setAct={(ai, p, r) => setAct(ti, ai, p, r)}
-          remove={() => setList((l) => l.filter((_, i) => i !== ti))} />
-      ))}
+      <div className="ga-au-list">
+        {list.map((tr, ti) => (
+          <AuTrigger key={ti} t={t} tr={tr} ti={ti} cat={cat} data={data} call={call} probs={probs.filter((p) => p.ti === ti)}
+            open={open === ti} onOpen={() => setOpen(ti)} onClose={() => setOpen(null)}
+            set={(p) => setTr(ti, p)} setAct={(ai, p, r) => setAct(ti, ai, p, r)}
+            remove={() => { setList((l) => l.filter((_, i) => i !== ti)); setOpen((o) => (o === ti ? null : o !== null && o > ti ? o - 1 : o)); }} />
+        ))}
+      </div>
       {probs.length > 0 && <p className="set-hint warn">{t("au.bad")}</p>}
       {msg && <p className="set-hint ok">{msg}</p>}
       {warn.map((w, i) => <p key={i} className="set-hint warn">{w}</p>)}
       <div className="mgr-buttons left">
-        <button className="copy-btn" disabled={!dirty || busy} onClick={() => { setList(data.triggers); setMsg(""); }}>{t("au.revert")}</button>
+        <button className="copy-btn" disabled={!dirty || busy} onClick={() => { setList(data.triggers); setMsg(""); setOpen(null); }}>{t("au.revert")}</button>
         <button className="sys-refresh" disabled={!dirty || busy || probs.length > 0} onClick={apply}>{busy ? t("common.working") : t("au.apply")}</button>
       </div>
       <div className="mgr-toolbar ga-mt2">
@@ -2511,17 +2521,40 @@ function AutomationView({ ctx }) {
   );
 }
 
-/* One trigger: on/off, its name, its events, its actions. */
-function AuTrigger({ t, tr, ti, cat, data, call, probs, set, setAct, remove }) {
+/* One trigger. Closed it reads as a line -- on/off, its name, 當 <events> → <actions> in words; opened (one at a time)
+   it is edited: its name, its events picked by group, its actions (the user, 2026-12-14: 自動動作 設定有點太複雜). */
+function AuTrigger({ t, tr, ti, cat, data, call, probs, open, onOpen, onClose, set, setAct, remove }) {
   const bad = (ai, f) => probs.some((p) => p.ai === ai && p.field === f);
+  const acts = tr.Actions || [];
+  if (!open) {
+    // a system-log server says how many lines went, as its action does when opened
+    const logTo = (tr.EventTypes || []).map(Number).includes(A.AU_LOG_EVENT)
+      && acts.find((a) => Number(a.ActionType) === 1 && a.SendSyslogDestinationIpAddress);
+    const st = logTo && data?.log?.sent?.[logTo.SendSyslogDestinationIpAddress + ":" + (Number(logTo.SendSyslogDestinationPort) || 514)];
+    return (
+      <div className={"ga-au-card ga-au-closed" + (tr.Activate ? "" : " ga-off")}>
+        <input type="checkbox" className="ga-au-tog" checked={!!tr.Activate} title={t("au.on")} onChange={(e) => set({ Activate: e.target.checked })} />
+        <button type="button" className="ga-au-sum" onClick={onOpen} title={t("au.edit")}>
+          {tr.Name ? <b className="ga-au-sname">{tr.Name}</b> : null}
+          <span className="ga-au-swhen">{t("au.when")} {A.auEventsSummary(t, tr.EventTypes, cat)}</span>
+          <span className="ga-au-sthen">→ {acts.length ? acts.map((a) => A.auActionSummary(t, a)).join(";") : t("au.noActions")}</span>
+          {st && <span className="mgr-dim ga-au-scount">{t("au.logSent", { n: st.sent ?? 0, f: st.failed ?? 0 })}</span>}
+        </button>
+        {probs.length > 0 && <span className="ga-chip bad">{t("au.needsFix")}</span>}
+        <span className="mgr-dim mono" title={t("au.r.trigger")}>#{ti + 1}</span>
+        <button className="ga-x" onClick={remove} title={t("au.remove")} aria-label={t("au.remove")}>×</button>
+      </div>
+    );
+  }
   return (
-    <div className={"sys-card ga-mt ga-au-card" + (tr.Activate ? "" : " ga-off")}>
+    <div className={"sys-card ga-au-card ga-au-open" + (tr.Activate ? "" : " ga-off")}>
       <div className="ga-au-head">
         <label className="ga-au-on"><input type="checkbox" checked={!!tr.Activate} onChange={(e) => set({ Activate: e.target.checked })} /> {t("au.on")}</label>
         <input className={"ga-au-name" + (bad(-1, "Name") ? " bad" : "")} value={tr.Name || ""} placeholder={t("au.namePh")} maxLength={80}
           onChange={(e) => set({ Name: e.target.value })} />
         <span className="mgr-dim mono">#{ti + 1}</span>
         <button className="copy-btn ga-ml-auto" onClick={remove}>{t("au.remove")}</button>
+        <button className="sys-refresh" onClick={onClose}>{t("au.done")}</button>
       </div>
       <div className="ga-au-row">
         <span className="ga-au-label">{t("au.events")}</span>
@@ -2530,43 +2563,64 @@ function AuTrigger({ t, tr, ti, cat, data, call, probs, set, setAct, remove }) {
       <div className="ga-au-row">
         <span className="ga-au-label">{t("au.actions")}</span>
         <div className="ga-au-actions">
-          {(tr.Actions || []).map((a, ai) => (
+          {acts.map((a, ai) => (
             <AuAction key={ai} t={t} a={a} cat={cat} data={data} call={call} events={tr.EventTypes || []} bad={(f) => bad(ai, f)}
-              set={(p, r) => setAct(ai, p, r)} remove={() => set({ Actions: tr.Actions.filter((_, j) => j !== ai) })} />
+              set={(p, r) => setAct(ai, p, r)} remove={() => set({ Actions: acts.filter((_, j) => j !== ai) })} />
           ))}
-          <div><button className="copy-btn" disabled={(tr.Actions || []).length >= A.AU_MAX_ACTIONS}
-            onClick={() => set({ Actions: [...(tr.Actions || []), A.auBlankAction(1)] })}>{t("au.addAction")}</button></div>
+          <div><button className="copy-btn" disabled={acts.length >= A.AU_MAX_ACTIONS}
+            onClick={() => set({ Actions: [...acts, A.auBlankAction(1)] })}>{t("au.addAction")}</button></div>
         </div>
       </div>
     </div>
   );
 }
 
-/* The events as chips with their words, picked from a list grouped by kind; one nothing here produces is dimmed. */
+/* The events: in words, and picked by group -- a group's box takes all of it, the traffic thresholds as a grid of
+   direction and kind by threshold; one nothing here produces only shows when it is chosen. */
 function AuEvents({ t, cat, items, setItems }) {
+  const [show, setShow] = useState(items.length === 0);
   const chosen = new Set(items.map(Number));
-  const byN = new Map(cat.events.map((e) => [e.n, e]));
+  const order = cat.events.map((e) => e.n);
+  const toggle = (ns, on) => {
+    const next = new Set(chosen);
+    for (const n of ns) { if (on) next.add(n); else next.delete(n); }
+    setItems([...order.filter((n) => next.has(n)), ...[...next].filter((n) => !order.includes(n))]);
+  };
+  const box = (e) => (
+    <label key={e.n} className={"ga-au-ev" + (chosen.has(e.n) ? " on" : "") + (e.source ? "" : " ga-au-nosrc")} title={e.source ? "" : t("au.noSource")}>
+      <input type="checkbox" checked={chosen.has(e.n)} onChange={(x) => toggle([e.n], x.target.checked)} /> {A.auEventLabel(t, e.n, cat)}</label>);
   return (
-    <span className="ga-picker">
-      {items.length === 0 && <span className="mgr-dim">{t("au.noEvents")}</span>}
-      {items.map((n) => {
-        const e = byN.get(Number(n));
-        return (
-          <span key={n} className={"ga-chip edit" + (e && !e.source ? " ga-au-nosrc" : "")} title={e && !e.source ? t("au.noSource") : "#" + n}>
-            {A.auEventLabel(t, n, cat)}
-            <button className="ga-x" onClick={() => setItems(items.filter((x) => Number(x) !== Number(n)))} aria-label={t("common.delete")}>×</button>
-          </span>
-        );
-      })}
-      <select className="ga-select ga-pick" value="" onChange={(e) => e.target.value && setItems([...items, Number(e.target.value)])}>
-        <option value="">{t("au.eventsPick")}</option>
-        {A.AU_GROUPS.map((g) => {
-          const evs = cat.events.filter((e) => e.group === g && e.source && !chosen.has(e.n));
-          return evs.length ? <optgroup key={g} label={t("au.g." + g)}>
-            {evs.map((e) => <option key={e.n} value={e.n}>{A.auEventLabel(t, e.n, cat)}</option>)}</optgroup> : null;
-        })}
-      </select>
-    </span>
+    <div className="ga-au-evs">
+      <div className="ga-au-evsum">
+        <span className={items.length ? "" : "mgr-dim"}>{A.auEventsSummary(t, items, cat, 8)}</span>
+        <button className="mgr-link" onClick={() => setShow(!show)}>{show ? t("au.hideEvents") : t("au.pickEvents")}</button>
+      </div>
+      {show && (
+        <div className="ga-au-evpanel">
+          {A.AU_GROUPS.map((g) => {
+            const all = cat.events.filter((e) => e.group === g && (e.source || chosen.has(e.n)));
+            if (!all.length) return null;
+            const n = all.filter((e) => chosen.has(e.n)).length;
+            return (
+              <div key={g} className="ga-au-evgroup">
+                <label className="ga-au-evg">
+                  <input type="checkbox" checked={n === all.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < all.length; }}
+                    onChange={(e) => toggle(all.map((x) => x.n), e.target.checked)} /> {t("au.g." + g)}
+                  <span className="mgr-dim"> {n}/{all.length}</span></label>
+                {g !== "traffic" ? <span className="ga-au-evlist">{all.map(box)}</span> : (
+                  <table className="ga-au-thr"><tbody>{(cat.traffic || []).map(({ key, base }) => (
+                    <tr key={key}><th>{t("au.trk." + key)}</th>
+                      {(cat.thresholds || []).map((th, i) => {
+                        const ev = base + i;
+                        return <td key={ev}><label className={"ga-au-ev" + (chosen.has(ev) ? " on" : "")} title={A.auEventLabel(t, ev, cat)}>
+                          <input type="checkbox" checked={chosen.has(ev)} onChange={(x) => toggle([ev], x.target.checked)} /> {A.auThreshold(th)}</label></td>;
+                      })}</tr>))}</tbody></table>)}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -2574,6 +2628,7 @@ function AuEvents({ t, cat, items, setItems }) {
 function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
   const k = Number(a.ActionType);
   const [test, setTest] = useState(null);
+  const [adv, setAdv] = useState(false);
   const inp = (f, props = {}) => (
     <input className={"mono" + (props.type === "number" ? " ga-num" : "") + (bad(f) ? " bad" : "")} value={a[f] ?? ""}
       onChange={(e) => set({ [f]: props.type === "number" ? e.target.value : e.target.value.trim() })} {...props} />);
@@ -2600,7 +2655,8 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
       <div className="ga-au-line">
         <input type="checkbox" checked={!!a.Activate} title={t("au.on")} onChange={(e) => set({ Activate: e.target.checked })} />
         <select className="ga-select" value={k} onChange={(e) => set(A.auChangeKind(a, e.target.value), true)}>
-          {Object.entries(A.AU_KINDS).map(([n, key]) => <option key={n} value={n}>{t("au.k." + key)}</option>)}
+          {A.AU_KIND_GROUPS.map(([g, ks]) => <optgroup key={g} label={t("au.kg." + g)}>
+            {ks.map((n) => <option key={n} value={n}>{t("au.k." + A.AU_KINDS[n])}</option>)}</optgroup>)}
         </select>
         {(k === 1 || k === 3) && <button className="copy-btn" disabled={test?.busy} onClick={tryIt}>{test?.busy ? t("au.testing") : t("au.test")}</button>}
         <button className="ga-x ga-ml-auto" onClick={remove} aria-label={t("common.delete")}>×</button>
@@ -2609,7 +2665,9 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
         {k === 1 && <>
           {field(t("au.f.server"), inp("SendSyslogDestinationIpAddress", { placeholder: "192.168.1.56" }))}
           {field(t("au.f.port"), inp("SendSyslogDestinationPort", { type: "number", min: 1, max: 65535 }))}
-          {field(t("au.f.srcPort"), inp("SendSyslogSourcePort", { type: "number", min: 0, max: 65535 }), t("au.f.srcPortTip"))}
+          {adv || Number(a.SendSyslogSourcePort) || bad("SendSyslogSourcePort")
+            ? field(t("au.f.srcPort"), inp("SendSyslogSourcePort", { type: "number", min: 0, max: 65535 }), t("au.f.srcPortTip"))
+            : <button className="mgr-link" onClick={() => setAdv(true)}>{t("au.f.srcPortMore")}</button>}
         </>}
         {k === 2 && field(t("au.f.file"), (
           <select className={"ga-select" + (bad("SetLocalTaskFilename") ? " bad" : "")} value={a.SetLocalTaskFilename || ""}
