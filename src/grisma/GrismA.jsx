@@ -2131,6 +2131,34 @@ function ConfirmDialog({ ctx, title, text, action, warn, run, onClose, onDone })
   );
 }
 
+/* Going back to the Go console (firmware.py GOBACK): what goes, what stays, and a box to tick first. */
+function GoBackDialog({ ctx, v, run, onClose }) {
+  const { t } = ctx;
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try { await run(); } catch (e) { setErr(e.message); setBusy(false); }
+  };
+  return (
+    <Modal title={t("fw.go.title", { v })} warn onClose={busy ? undefined : onClose}>
+      <div className="mgr-form ga-fw-godlg">
+        <p className="set-hint">{t("fw.go.what", { v })}</p>
+        <p className="set-hint"><b>{t("fw.go.keepT")}</b> {t("fw.go.keep")}</p>
+        <p className="set-hint"><b>{t("fw.go.loseT")}</b> {t("fw.go.lose")}</p>
+        <p className="set-hint">{t("fw.go.return")}</p>
+        <label className="ga-check"><input type="checkbox" checked={sure} disabled={busy} onChange={(e) => setSure(e.target.checked)} /> {t("fw.go.sure")}</label>
+        {err && <p className="set-hint err">{err}</p>}
+        <div className="mgr-buttons">
+          <button className="copy-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+          <button className="sys-refresh ga-danger" disabled={busy || !sure} onClick={go}>{busy ? t("common.working") : t("fw.go.button", { v })}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function RestoreDialog({ ctx, it, onClose, onDone }) {
   const { t, call, running } = ctx;
   const [hold, setHold] = useState(false);
@@ -4052,6 +4080,7 @@ function FirmwareView({ ctx }) {
   // waiting for the agent to come back as the version asked for: get_version answers without a session
   useInterval(async () => {
     if (!wait) return;
+    if (wait.goback) { setWait(await A.fwGoBackStep(wait, Date.now())); return; }
     try {
       const r = await fetch("/grism/task/get_version", { cache: "no-store" });
       const v = (await r.text()).split("\n")[0].trim();
@@ -4060,7 +4089,7 @@ function FirmwareView({ ctx }) {
       else if (wait.gone && Date.now() - wait.since > 15000) { setWait({ ...wait, back: v }); }
     } catch { if (!wait.gone) setWait({ ...wait, gone: true }); }
     if (Date.now() - wait.since > 240000) setWait({ ...wait, timeout: true });
-  }, 2000, !!wait && !wait.ok && !wait.back && !wait.timeout);
+  }, wait?.goback ? 3000 : 2000, !!wait && !wait.ok && !wait.back && !wait.timeout);
   const upload = async () => {
     setBusy("up"); setErr(""); setProg(0);
     try { await xhrUpload("/grisma/firmware/upload?filename=" + encodeURIComponent(file.name), file, setProg); await load(); }
@@ -4069,10 +4098,11 @@ function FirmwareView({ ctx }) {
   const go = async () => {
     setBusy(ask); setErr("");
     try {
-      const r = await call("/grisma/firmware/" + ask, { method: "POST", body: {} });
+      const goback = ask === "goback";
+      const r = await call("/grisma/firmware/" + (goback ? "install" : ask), { method: "POST", body: goback ? { goback: true } : {} });
       setAsk("");
-      setWait({ to: r.to, from: r.from, since: Date.now(), what: ask });
-    } catch (e) { setErr(e.message); setAsk(""); } finally { setBusy(""); }
+      setWait({ to: r.to, from: r.from, since: Date.now(), what: ask, goback });
+    } catch (e) { setErr(e.message); setAsk(""); throw e; } finally { setBusy(""); }
   };
   const discard = async () => { await call("/grisma/firmware/discard", { method: "POST", body: {} }).catch(() => {}); load(); };
   if (!st) return err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
@@ -4088,7 +4118,7 @@ function FirmwareView({ ctx }) {
           <dt>{t("fw.arch")}</dt><dd className="mono">{st.arch}</dd>
           <dt>{t("fw.previous")}</dt><dd className="mono">{st.previous ? `${st.previous.version} (${st.previous.revision})` : t("fw.noPrevious")}
             {st.previous && <button className="copy-btn ga-ml" disabled={!!busy || !!wait} onClick={() => setAsk("rollback")}>{t("fw.rollback", { v: st.previous.version })}</button>}</dd>
-          {last && <><dt>{t("fw.last")}</dt><dd>{t(last.action === "rollback" ? "fw.lastRollback" : "fw.lastInstall", { from: last.from, to: last.to })}
+          {last && <><dt>{t("fw.last")}</dt><dd>{t(last.action === "rollback" ? "fw.lastRollback" : last.action === "goback" ? "fw.lastGoBack" : "fw.lastInstall", { from: last.from, to: last.to })}
             {" · "}{last.done ? <span className={last.ok ? "mgr-ok" : "mgr-bad"}>{last.ok ? t("fw.ok") : t("fw.failed")}</span> : t("fw.inProgress")}
             <span className="mgr-dim"> · {A.fmtTime(last.ts)} · {last.who}</span></dd></>}
         </dl>
@@ -4104,10 +4134,11 @@ function FirmwareView({ ctx }) {
             {prog != null && <span className="ga-prog"><i style={{ width: Math.round(prog * 100) + "%" }} /></span>}
           </div>
         )}
-        {st.staged && (
+        {st.staged && st.staged.kind !== "go" && (
           <div className="ga-staged">
             <dl className="mgr-kv">
-              <dt>{t("fw.package")}</dt><dd className="mono">{st.staged.name}</dd>
+              <dt>{t("fw.package")}</dt><dd className="mono">{st.staged.name}
+                {st.staged.via === "bridge" && <span className="mgr-dim ga-fw-via"> · {t("fw.viaBridge")}</span>}</dd>
               <dt>{t("fw.version")}</dt><dd className="mono">{st.staged.version} <span className="mgr-dim">({st.staged.revision})</span>
                 {st.staged.version === st.current.version ? <span className="mgr-dim"> · {t("fw.same")}</span> : null}</dd>
               <dt>{t("fw.size")}</dt><dd className="mono">{A.fmtBytes(st.staged.size)} · sha256 {String(st.staged.sha256).slice(0, 16)}…</dd>
@@ -4118,11 +4149,33 @@ function FirmwareView({ ctx }) {
             </div>
           </div>
         )}
+        {st.staged?.kind === "go" && (
+          <div className="ga-staged ga-fw-go">
+            <p className="set-hint warn"><b>{t("fw.go.title", { v: st.staged.version })}</b></p>
+            <p className="set-hint">{t("fw.go.what", { v: st.staged.version })}</p>
+            <dl className="mgr-kv">
+              <dt>{t("fw.version")}</dt><dd className="mono">{st.staged.version} <span className="mgr-dim">({t("fw.go.kind")})</span></dd>
+              <dt>{t("fw.size")}</dt><dd className="mono">{A.fmtBytes(st.staged.size)} · sha256 {String(st.staged.sha256).slice(0, 16)}…</dd>
+            </dl>
+            <div className="mgr-buttons left">
+              <button className="sys-refresh ga-danger" disabled={!!busy || !!wait} onClick={() => setAsk("goback")}>{t("fw.go.button", { v: st.staged.version })}</button>
+              <button className="copy-btn" disabled={!!busy || !!wait} onClick={discard}>{t("common.cancel")}</button>
+            </div>
+          </div>
+        )}
       </div>
-      {ask && <ConfirmDialog ctx={ctx} title={ask === "install" ? t("fw.install") : t("fw.rollback", { v: st.previous?.version })} warn
+      {ask === "goback" && <GoBackDialog ctx={ctx} v={st.staged?.version} run={go} onClose={() => setAsk("")} />}
+      {ask && ask !== "goback" && <ConfirmDialog ctx={ctx} title={ask === "install" ? t("fw.install") : t("fw.rollback", { v: st.previous?.version })} warn
         text={ask === "install" ? t("fw.askInstall", { v: st.staged?.version }) : t("fw.askRollback", { v: st.previous?.version })}
         action={ask === "install" ? t("fw.install") : t("fw.rollbackShort")} run={go} onClose={() => setAsk("")} onDone={() => {}} />}
-      {wait && (
+      {wait?.goback && (
+        <div className="ga-overlay"><div className="ga-overlay-box ga-fw-goback">
+          <b>{t(A.fwGoBackText(wait).title, { v: wait.to, back: wait.back })}</b>
+          <p className="mgr-dim">{t(A.fwGoBackText(wait).hint, { v: wait.to })}</p>
+          {(wait.ok || wait.back || wait.timeout) && <button className="sys-refresh" onClick={() => location.reload()}>{t("fw.reload")}</button>}
+        </div></div>
+      )}
+      {wait && !wait.goback && (
         <div className="ga-overlay"><div className="ga-overlay-box">
           <b>{wait.ok ? t("fw.waitOk", { v: wait.to }) : wait.back ? t("fw.waitBack", { v: wait.back }) : wait.timeout ? t("fw.waitTimeout") : t("fw.waiting", { v: wait.to })}</b>
           <p className="mgr-dim">{wait.ok ? t("fw.signInAgain") : wait.back || wait.timeout ? t("fw.seeLog") : wait.gone ? t("fw.restarting") : t("fw.installing")}</p>

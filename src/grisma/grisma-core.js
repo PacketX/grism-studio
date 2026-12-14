@@ -714,6 +714,43 @@ export function svcNote(t, s) {
   return "";
 }
 
+/* Going back to the Go console (agent 0.21.0, firmware.py GOBACK): the agent stops, the Go release goes on, the
+   switch reboots twice. get_version tells the two apart: the agent answers its 6.x release, the Go www anything else
+   (it has no such path). The Go www also answers during the first boot, before the boot's rc.sh reboots it once
+   more, so it is "back" only once it has answered for FW_GOBACK_SETTLE without a break. */
+export const FW_GOBACK_SETTLE = 240000;
+export const FW_GOBACK_TIMEOUT = 1200000;
+export function fwGoBackNext(w, now, ans) {
+  const out = { ...w };
+  if (!ans) { out.gone = true; out.goSince = null; }
+  else if (ans.ok && /^6\./.test(ans.text || "")) {
+    // the agent: still there before its stop, or back because the go-back stopped short
+    if (w.gone || now - w.since > 60000) out.back = ans.text;
+  } else {
+    out.gone = true;
+    if (!w.goSince) out.goSince = now;
+    else if (now - w.goSince >= FW_GOBACK_SETTLE) out.ok = true;
+  }
+  if (!out.ok && !out.back && now - w.since > FW_GOBACK_TIMEOUT) out.timeout = true;
+  return out;
+}
+
+export async function fwGoBackStep(w, now, fetchFn = fetch) {
+  let ans = null;
+  try {
+    const r = await fetchFn("/grism/task/get_version", { cache: "no-store" });
+    ans = { ok: r.ok, status: r.status, text: (await r.text()).split("\n")[0].trim() };
+  } catch { ans = null; }
+  return fwGoBackNext(w, now, ans);
+}
+
+export function fwGoBackText(w) {
+  if (w.ok) return { title: "fw.go.ok", hint: "fw.go.okHint" };
+  if (w.back) return { title: "fw.go.failed", hint: "fw.seeLog" };
+  if (w.timeout) return { title: "fw.go.timeout", hint: "fw.go.timeoutHint" };
+  return { title: "fw.go.waiting", hint: w.goSince ? "fw.go.settling" : w.gone ? "fw.go.rebooting" : "fw.go.stopping" };
+}
+
 /* Is this port of a service bound to the loopback address alone? (`local`, agent 0.20.1) */
 export function svcPortLocal(s, port) {
   return Array.isArray(s?.local) && s.local.includes(port);

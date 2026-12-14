@@ -362,3 +362,6 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-svc-down td:nth-child(2){color:var(--notmatch, #d64545); font-weight:600;}
 .ga-svc-off td{opacity:.65;}
 .ga-bad-text{color:var(--notmatch);}
+.ga-fw-go{border-left:3px solid var(--bad, #c0392b); padding-left:10px;}
+.ga-fw-godlg .set-hint{margin:0 0 8px;}
+.ga-fw-godlg .ga-check{margin:6px 0 10px;}

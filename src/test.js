@@ -7115,6 +7115,30 @@ group("GRISM-A automatic actions");
     && GA.svcNote(tz, { key: "ntpd", running: false, detail: {} }) === ""
     && GA.svcNote(te, { key: "snmpd", running: true, detail: { open: false } }) === "answers this box only"
     && GA.svcNote(tz, { key: "www", running: false, expected: false }) === "已由 GRISM-A agent 取代");
+  // going back to the Go console (agent 0.21.0): the agent answers 6.x, the Go www anything else, twice booted
+  {
+    const w0 = { to: "5.3.250711", since: 0, goback: true };
+    const agent = { ok: true, status: 200, text: "6.1.261214.11" }, go = { ok: false, status: 404, text: "<html>" };
+    let w = GA.fwGoBackNext(w0, 2000, agent);
+    const before = !w.gone && !w.back;
+    w = GA.fwGoBackNext(w, 5000, null);
+    const gone = w.gone && GA.fwGoBackText(w).hint === "fw.go.rebooting";
+    w = GA.fwGoBackNext(w, 100000, go);
+    const seen = w.goSince === 100000 && !w.ok && GA.fwGoBackText(w).hint === "fw.go.settling";
+    w = GA.fwGoBackNext(w, 160000, null);                       // the second reboot: the wait starts again
+    const again = w.goSince === null;
+    w = GA.fwGoBackNext(w, 300000, go);
+    w = GA.fwGoBackNext(w, 300000 + GA.FW_GOBACK_SETTLE - 1, go);
+    const notYet = !w.ok;
+    w = GA.fwGoBackNext(w, 300000 + GA.FW_GOBACK_SETTLE, go);
+    const back = GA.fwGoBackNext(GA.fwGoBackNext(w0, 5000, null), 30000, agent);
+    const stuck = GA.fwGoBackNext(w0, 70000, agent);
+    const late = GA.fwGoBackNext({ ...w0, gone: true }, GA.FW_GOBACK_TIMEOUT + 1, null);
+    check("fwGoBackNext: the agent stops, the Go www answers, a second reboot restarts the wait, done after it settles; the agent back is a failure",
+      before && gone && seen && again && notYet && w.ok && GA.fwGoBackText(w).title === "fw.go.ok"
+      && back.back === "6.1.261214.11" && GA.fwGoBackText(back).title === "fw.go.failed" && stuck.back === "6.1.261214.11"
+      && late.timeout && GA.fwGoBackText(late).title === "fw.go.timeout", [before, gone, seen, again, notYet, w, back, stuck, late]);
+  }
   // a port bound to 127.0.0.1 alone (the user, 2026-12-14: 封包轉送(Open vSwitch) 這個沒有對外開放 要註明)
   const ovsS = { key: "ovs", running: true, ports: ["10010/udp"], local: ["10010/udp"], detail: { vswitchd: true, ovsdb: true } };
   check("svcNote / svcPortLocal: a service listening on loopback alone is not open to the network; an older agent says nothing",
