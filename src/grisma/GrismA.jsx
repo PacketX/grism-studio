@@ -52,9 +52,10 @@ const SYS_PAGES = [...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin
 const SYS_IDS = SYS_PAGES.map(([id]) => id);
 // 系統 opens as GRISM Studio's workspaces do: its three parts slide out beside the button -- 狀態, 告警與事件 (with
 // the alert settings and the automations) and 設定 (the pages above) -- and a click on the open button folds them
-// (the user, 2026-12-14: 做出類似GRISM studio 上方那種效果 系統點開出現 狀態 告警及事件 設定)
-const SYS_PARTS = ["status", "events", "settings"];
-const sysPartOf = (tab) => (tab === "status" ? "status" : tab === "events" || EVT_PAGES.includes(tab) ? "events"
+// (the user, 2026-12-14: 做出類似GRISM studio 上方那種效果 系統點開出現 狀態 告警及事件 設定), and the terminal after
+// them (終端機也放到系統裡面; Studio 2.428.0) -- still kept open behind the other pages, its session going on
+const SYS_PARTS = ["status", "events", "settings", "terminal"];
+const sysPartOf = (tab) => (tab === "status" || tab === "terminal" ? tab : tab === "events" || EVT_PAGES.includes(tab) ? "events"
   : SYS_IDS.includes(tab) ? "settings" : null);
 const sysPageFor = (priv) => {
   const last = readPrefs().sysTab;
@@ -240,7 +241,7 @@ export default function GrismA() {
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["terminal", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["system", 1]];
   const sysPart = sysPartOf(tab);
   const [sysOpen, setSysOpen] = useState(true);
   const goSysPart = (k) => setTab(k === "settings" ? sysPageFor(priv) : k);
