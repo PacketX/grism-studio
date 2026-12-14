@@ -164,6 +164,7 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-dl .mgr-link{font-size:12.5px;}
 .ga-danger{color:var(--notmatch); border-color:var(--notmatch);}
 .ga-danger:disabled{opacity:.45;}
+.sys-refresh.ga-danger{background:var(--notmatch); color:#fff;}
 .ga-radio{display:flex; flex-direction:column; gap:6px; margin-bottom:6px;}
 .ga-radio label{display:flex; gap:8px; align-items:center;}
 .mgr-buttons a.copy-btn{text-decoration:none; display:inline-flex; align-items:center;}
