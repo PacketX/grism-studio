@@ -29,8 +29,9 @@ const PORT_PAGES = ["optics"];
 // settings -- rules, SNMP traps, e-mail, webhooks, as GRISM's (the user, 2026-12-12: GRISM-A能否也提供跟GRISM一樣的告警功能?)
 const EVT_PAGES = ["alertset", "automation"];
 let scrollToRow = null;                               // a port card's 在列表中查看: that module's row, once the page is drawn
-// the 系統紀錄 page is gone (agent 0.22.0): a link to it opens the events, which hold what it showed
-const pageOf = (id) => (id === "records" || id === "logs" ? "events" : id);
+// the 系統紀錄 page is gone (agent 0.22.0): a link to it opens the events, which hold what it showed; 系統's 狀態 is
+// the 本機狀態 tab (Studio 2.427.0), so an old #system link opens that
+const pageOf = (id) => (id === "records" || id === "logs" ? "events" : id === "system" ? "status" : id);
 const scrollToId = (id) => {
   const el = document.getElementById(id);
   if (!el) return false;
@@ -40,18 +41,25 @@ const scrollToId = (id) => {
   el.classList.add("ga-flash");
   return true;
 };
-// the System tab's pages: the status and the switch's settings (the Go console's Configuration pages, read by
-// everyone, changed at config) for everyone, then accounts, sign-in, tokens and backup for an administrator
-// (the user, 2026-12-11: accounts and TACACS+ too; the switch's settings in System, not a tab of their own);
-// the tab opens the page last used there
+// the System tab's pages: the switch's settings (the Go console's Configuration pages, read by everyone, changed at
+// config) for everyone, then accounts, sign-in, tokens and backup for an administrator (the user, 2026-12-11:
+// accounts and TACACS+ too; the switch's settings in System, not a tab of their own); the tab opens the page last
+// used there. The status was its first page until Studio 2.427.0, a tab of its own now, 本機狀態, as GRISM
+// Manager's (the user, 2026-12-14: 把GRISM-A 系統 狀態 放到最上面 改成本機狀態 就像manager一樣)
 const SET_PAGES = ["network", "portcfg", "breakout", "snmp", "icmp"];
-const SYS_PAGES = [["system", 1], ...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15],
+const SYS_PAGES = [...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15],
   ["firmware", 15]];
 const SYS_IDS = SYS_PAGES.map(([id]) => id);
+// 系統 opens as GRISM Studio's workspaces do: its three parts slide out beside the button -- 狀態, 告警與事件 (with
+// the alert settings and the automations) and 設定 (the pages above) -- and a click on the open button folds them
+// (the user, 2026-12-14: 做出類似GRISM studio 上方那種效果 系統點開出現 狀態 告警及事件 設定)
+const SYS_PARTS = ["status", "events", "settings"];
+const sysPartOf = (tab) => (tab === "status" ? "status" : tab === "events" || EVT_PAGES.includes(tab) ? "events"
+  : SYS_IDS.includes(tab) ? "settings" : null);
 const sysPageFor = (priv) => {
   const last = readPrefs().sysTab;
   const p = SYS_PAGES.find(([id]) => id === last);
-  return p && priv >= p[1] ? last : "system";
+  return p && priv >= p[1] ? last : SYS_PAGES[0][0];
 };
 const PORT_TAGS = ["port", "pop", "stripping", "Q", "QinQ"];
 
@@ -169,6 +177,17 @@ export default function GrismA() {
     loadRunning();
   }, [me, call, loadRunning]);
   useInterval(loadRunning, 5000, !!me);
+  // the alerts in force for the bell in the bar, every 10 s, as GRISM Studio's
+  const [alerts, setAlerts] = useState(null);
+  const loadAlerts = useCallback(async () => {
+    try { setAlerts(await call("/grism/task/get_alerts")); } catch { /* the bell keeps what it last had */ }
+  }, [call]);
+  useEffect(() => { if (me) loadAlerts(); else setAlerts(null); }, [me, loadAlerts]);
+  useInterval(loadAlerts, 10000, !!me);
+  const ackAlert = useCallback(async (key) => {
+    try { await call("/grism/task/ack_alert", { method: "POST", body: { key } }); } catch { /* shown as it stays */ }
+    loadAlerts();
+  }, [call, loadAlerts]);
 
   /* The candidate and its undo record live in refs and are computed outside any state updater: StrictMode runs an
      updater twice, and one that pushed onto the record would push twice. */
@@ -221,7 +240,10 @@ export default function GrismA() {
   const dirty = cand !== null && running && !A.sameText(cand, running.cli);
   const stale = cand !== null && running && base && base !== running.sha;
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["terminal", 1], ["events", 1], ["system", 1]];
+  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["terminal", 1], ["system", 1]];
+  const sysPart = sysPartOf(tab);
+  const [sysOpen, setSysOpen] = useState(true);
+  const goSysPart = (k) => setTab(k === "settings" ? sysPageFor(priv) : k);
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
@@ -234,12 +256,25 @@ export default function GrismA() {
             <header className="topbar mgr-top">
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
-                {TABS.filter(([, p]) => priv >= p).map(([id]) => (
-                  <button key={id} className={"ws-btn" + ((id === "system" ? SYS_IDS.includes(tab)
-                    : id === "config" ? tab === "config" || CFG_PAGES.includes(tab)
-                    : id === "ports" ? tab === "ports" || PORT_PAGES.includes(tab)
-                    : id === "events" ? tab === "events" || EVT_PAGES.includes(tab) : tab === id) ? " on" : "")}
-                    onClick={() => setTab(id === "system" ? sysPageFor(priv) : pageOf(id))}>
+                {TABS.filter(([, p]) => priv >= p).map(([id]) => id === "system" ? (
+                  <span key={id} className={"ws-item" + (sysPart && sysOpen ? " open" : "")}>
+                    <button className={"ws-btn" + (sysPart ? " on" : "")} aria-expanded={!!(sysPart && sysOpen)}
+                      onClick={() => { if (sysPart) setSysOpen((v) => !v); else { setTab("status"); setSysOpen(true); } }}>
+                      {t("tab.system")}<span className="ws-caret" aria-hidden="true">{sysPart && sysOpen ? "▲" : "▼"}</span>
+                    </button>
+                    {sysPart && sysOpen && (
+                      <nav className="tabs ws-tabs ga-systabs">
+                        {SYS_PARTS.map((k) => (
+                          <button key={k} type="button" className={"tab" + (sysPart === k ? " on" : "")} onClick={() => goSysPart(k)}>
+                            {t("sys.part." + k)}</button>
+                        ))}
+                      </nav>
+                    )}
+                  </span>
+                ) : (
+                  <button key={id} className={"ws-btn" + ((id === "config" ? tab === "config" || CFG_PAGES.includes(tab)
+                    : id === "ports" ? tab === "ports" || PORT_PAGES.includes(tab) : tab === id) ? " on" : "")}
+                    onClick={() => setTab(pageOf(id))}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
@@ -253,6 +288,8 @@ export default function GrismA() {
                   {MANAGER.node?.name && <span className="mgr-node" title={t("mgr.node") + " · " + t("mgr.via")}>{MANAGER.node.name}</span>}
                 </a>
               )}
+              <AlertBell t={t} alerts={alerts} canAck={priv >= A.PRIV.operator} onAck={ackAlert}
+                onOpenEvents={() => { setTab("events"); setSysOpen(true); }} />
               <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} call={call} />
             </header>
             <main className="mgr-main">
@@ -262,7 +299,7 @@ export default function GrismA() {
               {(tab === "config" || CFG_PAGES.includes(tab)) && <ConfigView ctx={ctx} />}
               {(tab === "events" || EVT_PAGES.includes(tab)) && <EventsTab ctx={ctx} />}
               {termOpen && <TerminalView ctx={ctx} hidden={tab !== "terminal"} onChanged={loadRunning} />}
-              {tab === "system" && <SystemView ctx={ctx} />}
+              {tab === "status" && <StatusView ctx={ctx} />}
               {SET_PAGES.includes(tab) && (
                 <div className="ga-page">
                   <SysNav ctx={ctx} />
@@ -273,7 +310,7 @@ export default function GrismA() {
                   {tab === "icmp" && <IcmpView ctx={ctx} />}
                 </div>
               )}
-              {SYS_IDS.includes(tab) && tab !== "system" && !SET_PAGES.includes(tab) && (priv >= A.PRIV.admin ? (
+              {SYS_IDS.includes(tab) && !SET_PAGES.includes(tab) && (priv >= A.PRIV.admin ? (
                 <div className="ga-page">
                   <SysNav ctx={ctx} />
                   {tab === "accounts" && <AccountsView ctx={ctx} />}
@@ -281,7 +318,7 @@ export default function GrismA() {
                   {tab === "tokens" && <TokensCard ctx={ctx} />}
                   {tab === "backup" && <BackupView ctx={ctx} />}
                   {tab === "firmware" && <FirmwareView ctx={ctx} />}
-                </div>) : <SystemView ctx={ctx} />)}
+                </div>) : <div className="ga-page"><SysNav ctx={ctx} /><NetworkView ctx={ctx} /></div>)}
               {tab !== "terminal" && <PageFooter lang={lang} product={"GRISM-A Studio " + STUDIO_VERSION
                 + (caps?.device?.firmware ? " · GRISM-A " + caps.device.firmware : "") + (caps?.device?.agent ? " (agent " + caps.device.agent + ")" : "")} />}
             </main>
@@ -344,6 +381,64 @@ function LoginView({ t, notice, onDone }) {
         {err && <p className="set-hint err">{err}</p>}
         <button className="sys-refresh mgr-wide" disabled={busy || !u.trim() || !p}>{busy ? t("login.busy") : t("login.go")}</button>
       </form>
+    </div>
+  );
+}
+
+/* The bar's alert bell (the user, 2026-12-14: 也做出右邊小鈴鐺的功能), GRISM Studio's: how many alerts are in force,
+   red while any is not acknowledged, amber when all are; a click lists them -- with 確認 for an operator -- and the
+   last changes, and leads to 告警與事件. Acknowledging only quiets it: an alert stays until its condition clears. */
+function AlertBell({ t, alerts, canAck, onAck, onOpenEvents }) {
+  const [open, setOpen] = useState(false);
+  const act = A.sortAlerts(alerts?.active);
+  const unacked = act.filter((a) => !a.acked).length;
+  const recent = (alerts?.events || []).slice(0, 8);
+  return (
+    <div className="mgr-user ga-bell">
+      <button className={"acct-btn alert-btn" + (unacked ? " hot" : act.length ? " warm" : "") + (open ? " on" : "")}
+        onClick={() => setOpen((v) => !v)} title={t("bell.tip")} aria-label={t("bell.tip")} aria-expanded={open}>
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
+        {act.length > 0 && <span className="alert-count">{act.length}</span>}
+      </button>
+      {open && (
+        <>
+          <div className="acct-scrim" onClick={() => setOpen(false)} />
+          <div className="mgr-menu alert-panel ga-bell-panel">
+            <div className="alert-head">
+              <strong>{t("ev.alerts")}</strong>
+              {canAck && unacked > 1 && <button className="copy-btn" onClick={() => onAck("*")}>{t("ev.ackAll")}</button>}
+            </div>
+            {!alerts ? <p className="mgr-dim">{t("app.loading")}</p> : act.length === 0 ? <p className="mgr-dim">{t("ev.noAlerts")}</p> : (
+              <ul className="alert-list">
+                {act.map((a) => (
+                  <li key={a.key} className={"alert-row" + (a.acked ? " acked" : "")}>
+                    <span className="alert-dot" aria-hidden="true" />
+                    <span className="alert-what"><SevTag t={t} s={a.severity} /> {A.alertText(a, t)}</span>
+                    <span className="alert-when mgr-dim">{t("bell.since", { t: A.fmtTime(a.since) })}</span>
+                    {a.acked ? <span className="alert-acked mgr-dim">{t("ev.acked")}</span>
+                      : canAck && <button className="copy-btn alert-ack" title={t("ev.ackTip")} onClick={() => onAck(a.key)}>{t("ev.ack")}</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {recent.length > 0 && (
+              <>
+                <div className="alert-sub">{t("bell.recent")}</div>
+                <ul className="alert-events">
+                  {recent.map((e, i) => (
+                    <li key={i}><span className={"alert-kind " + e.kind}>{t(e.kind === "fired" ? "bell.fired" : "bell.cleared")}</span>
+                      <span>{A.alertText(e, t)}</span><span className="mgr-dim mono">{A.fmtTime(e.ts)}</span></li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="ga-bell-foot">
+              <button type="button" className="copy-btn" onClick={() => { setOpen(false); onOpenEvents(); }}>{t("bell.all")}</button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -3052,7 +3147,8 @@ function TerminalView({ ctx, hidden, onChanged }) {
 }
 
 /* ================================================================== system */
-function SystemView({ ctx }) {
+/* 本機狀態: the switch, its versions and services (the System tab's first page until Studio 2.427.0) */
+function StatusView({ ctx }) {
   const { t, call, caps } = ctx;
   const [sys, setSys] = useState(null);
   const [vers, setVers] = useState(null);
@@ -3070,7 +3166,6 @@ function SystemView({ ctx }) {
   const mem = A.memPct(sys?.mem_usage);
   return (
     <div className="ga-page">
-      <SysNav ctx={ctx} />
       <div className="sys-grid">
         <div className="sys-card">
           <div className="sys-card-title">{t("ov.device")}</div>
