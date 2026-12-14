@@ -2438,6 +2438,7 @@ function AutomationView({ ctx }) {
   const [msg, setMsg] = useState("");
   const [warn, setWarn] = useState([]);
   const [open, setOpen] = useState(null);          // the one trigger being edited; the others read as a line each
+  const [kinds, setKinds] = useState(false);       // 各種動作的說明 shown
   const load = useCallback(async (keep) => {
     try {
       const r = await call("/grisma/automation");
@@ -2490,11 +2491,24 @@ function AutomationView({ ctx }) {
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-toolbar">
         <h2 className="mgr-h2">{t("au.triggers")}</h2>
-        <select className="ga-select ga-au-new ga-ml-auto" value="" disabled={list.length >= A.AU_MAX_TRIGGERS} onChange={(e) => add(e.target.value)}>
+        <button className="mgr-link ga-ml-auto" onClick={() => setKinds(!kinds)}>{kinds ? t("au.kh.hide") : "ⓘ " + t("au.kh.show")}</button>
+        <select className="ga-select ga-au-new" value="" disabled={list.length >= A.AU_MAX_TRIGGERS} onChange={(e) => add(e.target.value)}>
           <option value="">{t("au.new")}</option>
           {A.AU_TEMPLATES.map(([k]) => <option key={k} value={k}>{t("au.tpl." + k)}</option>)}
         </select>
       </div>
+      {kinds && (
+        <div className="sys-card ga-au-kinds">
+          <div className="sys-card-title">{t("au.kh.title")}</div>
+          {A.AU_KIND_GROUPS.map(([g, ks]) => (
+            <div key={g}>
+              <div className="ga-label ga-mt">{t("au.kg." + g)}</div>
+              <dl className="ga-au-kdl">{ks.map((n) => <Fragment key={n}><dt>{t("au.k." + A.AU_KINDS[n])}</dt><dd>{t("au.kh." + A.AU_KINDS[n])}</dd></Fragment>)}</dl>
+            </div>
+          ))}
+          <p className="set-hint">{t("au.kh.portNote")}</p>
+        </div>
+      )}
       {list.length === 0 && <p className="mgr-empty">{t("au.none")}</p>}
       <div className="ga-au-list">
         {list.map((tr, ti) => (
@@ -2719,6 +2733,7 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
         {A.AU_TARGET.has(k) && ports("LinkStateTargetPort", t("au.f.targets"))}
         {A.AU_WATCH.has(k) && (portEvents || (a.LinkStateWatchPort ?? []).length > 0) && ports("LinkStateWatchPort", t("au.f.watch"), t("au.f.watchTip"))}
       </div>
+      <p className="set-hint ga-au-khelp">{t("au.kh." + A.AU_KINDS[k])}{A.AU_TARGET.has(k) ? " " + t("au.kh.portNote") : ""}</p>
       {onLog && <p className="set-hint">{t("au.logHint")}{sent ? " " + t("au.logSent", { n: sent.sent, f: sent.failed }) : ""}
         {sent?.failed > 0 && sent.error ? <span className="ga-bad-text"> {sent.error}</span> : null}</p>}
       {never && a.Activate && <p className="set-hint warn">{t("au.neverRuns")}</p>}
@@ -3138,7 +3153,8 @@ function SystemView({ ctx }) {
 /* 系統 › 狀態's services (the user, 2026-12-14: 狀態沒有目前服務的狀態): each one's state, version, ports and how
    long it has run, from GET /grisma/services. */
 function ServicesCard({ t, data }) {
-  const list = data?.services || [];
+  // the Go www is retired (agent 0.17.0): not listed (the user, 2026-12-14: 舊版網頁(Go) 不用顯示)
+  const list = (data?.services || []).filter((s) => s.key !== "www");
   return (
     <div className="sys-card wide ga-svc-card">
       <div className="sys-card-title">{t("svc.title")}</div>
@@ -3570,6 +3586,25 @@ function IcmpView({ ctx }) {
         )}
         {cfg && <Saver t={t} busy={busy === "save"} err={ic.err} msg={msg} onSave={save} disabled={!dirty} />}
         {!cfg && ic.err && <p className="set-hint err">{ic.err}</p>}
+        <div className="ga-icmp-rules">
+          <div className="ga-icmp-sub">{t("icmp.rulesTitle")}</div>
+          <p className="set-hint">{t("icmp.rulesLead", { mac: br.mac || "?" })}</p>
+          <div className="ga-inline ga-mb">
+            <span>{t("icmp.port")}</span>
+            <select className="ga-select" value={port} disabled={!cfg} onChange={(e) => setPort(e.target.value)}>
+              <option value="">–</option>{ports.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </div>
+          {files.length ? (
+            <dl className="mgr-kv">{files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}</dl>
+          ) : <p className="mgr-dim">{t("icmp.noFiles")}</p>}
+          {cfg && files.length > 0 && (
+            <div className="mgr-buttons left">
+              <button className="sys-refresh" disabled={!!busy || !port || allOk} onClick={() => setAsk(true)}>
+                {busy === "rules" ? t("common.working") : t("icmp.addRules")}</button>
+            </div>
+          )}
+        </div>
       </div>
       <div className="sys-card ga-mt2 ga-icmp-acts">
         <div className="sys-card-title">{t("icmp.actsTitle")}</div>
@@ -3583,25 +3618,6 @@ function IcmpView({ ctx }) {
           {!trs.length && cfg && <button className="sys-refresh" onClick={makeSwitch}>{t("icmp.actsMake")}</button>}
           <button className="copy-btn" onClick={() => ctx.setTab("automation")}>{t("icmp.actsGo")}</button>
         </div>
-      </div>
-      <div className="sys-card ga-mt2">
-        <div className="sys-card-title">{t("icmp.rulesTitle")}</div>
-        <p className="set-hint">{t("icmp.rulesLead", { mac: br.mac || "?" })}</p>
-        <div className="ga-inline ga-mb">
-          <span>{t("icmp.port")}</span>
-          <select className="ga-select" value={port} disabled={!cfg} onChange={(e) => setPort(e.target.value)}>
-            <option value="">–</option>{ports.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
-        </div>
-        {files.length ? (
-          <dl className="mgr-kv">{files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}</dl>
-        ) : <p className="mgr-dim">{t("icmp.noFiles")}</p>}
-        {cfg && files.length > 0 && (
-          <div className="mgr-buttons left">
-            <button className="sys-refresh" disabled={!!busy || !port || allOk} onClick={() => setAsk(true)}>
-              {busy === "rules" ? t("common.working") : t("icmp.addRules")}</button>
-          </div>
-        )}
       </div>
       {ic.data?.enable && (
         <div className="sys-card ga-mt2">

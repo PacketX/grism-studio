@@ -7127,7 +7127,7 @@ group("GRISM-A automatic actions");
   check("auActionSummary: what it does and to what, off said first",
     GA.auActionSummary(tz, { ActionType: 1, Activate: true, SendSyslogDestinationIpAddress: "10.0.0.9", SendSyslogDestinationPort: 5514 }) === "送 syslog 到 10.0.0.9:5514"
     && GA.auActionSummary(tz, { ActionType: 1, Activate: false, SendSyslogDestinationIpAddress: "" }) === "(停用)送 syslog(尚未填伺服器)"
-    && GA.auActionSummary(tz, { ActionType: 7, Activate: true, LinkStateTargetPort: ["P2", "P3"], LinkStateWatchPort: ["P1"] }) === "P2、P3 跟隨事件的埠(限 P1)"
+    && GA.auActionSummary(tz, { ActionType: 7, Activate: true, LinkStateTargetPort: ["P2", "P3"], LinkStateWatchPort: ["P1"] }) === "P2、P3 跟著觸發埠開關(觸發埠 P1)"
     && GA.auActionSummary(te, { ActionType: 6, Activate: true, LinkStateTargetPort: [] }) === "disable (no port yet)"
     && GA.auActionSummary(tz, { ActionType: 3, Activate: true, SetRemoteTaskHostname: "10.1.1.1", SetRemoteTaskFilename: "a.zip" }) === "在 10.1.1.1 套用 a",
     GA.auActionSummary(tz, { ActionType: 7, Activate: true, LinkStateTargetPort: ["P2", "P3"], LinkStateWatchPort: ["P1"] }));
@@ -7137,6 +7137,9 @@ group("GRISM-A automatic actions");
         && x.Actions.every((a) => a.ActionType !== 1 || x.EventTypes.every((n) => n === 100 || n === 101))); })
     && GA.auFromTemplate("icmpSwitch").map((x) => x.EventTypes.join()).join("|") === "102|103" && GA.auFromTemplate("nope").length === 0
     && GA.AU_KIND_GROUPS.flatMap(([, ks]) => ks).sort((x, y) => x - y).join() === Object.keys(GA.AU_KINDS).join());
+  check("every kind of action says what it does, in both languages (the user: 不是很清楚用法 請描述詳細一點)",
+    Object.values(GA.AU_KINDS).every((k) => tz("au.kh." + k) !== "au.kh." + k && te("au.kh." + k) !== "au.kh." + k && tz("au.kh." + k).length > 40)
+    && /觸發埠 P1、埠 P2/.test(tz("au.kh.sync")) && tz("au.kh.portNote") !== "au.kh.portNote");
   check("auEventLabel: its words, a traffic event's threshold short", GA.auEventLabel(tz, 17, cat) === "埠斷線"
     && GA.auEventLabel(te, 34, cat) === "In: drops > 100 pps" && GA.auEventLabel(te, 40, cat) === "In: drops > 100M pps" && GA.auEventLabel(te, 99, cat) === "#99");
   check("auRunsFor: an every-second action never runs for a port event", !GA.auRunsFor(cat, 8, [17]) && GA.auRunsFor(cat, 7, [17]) && GA.auRunsFor(cat, 1, [34]));

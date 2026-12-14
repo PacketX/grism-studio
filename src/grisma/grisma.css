@@ -317,6 +317,14 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-au-evoff input{cursor:not-allowed;}
 .ga-au-evhint{margin:4px 0 0;}
 .ga-icmp-trs{margin:4px 0 8px; padding-left:18px;}
+.ga-icmp-rules{margin-top:16px; padding-top:12px; border-top:1px solid var(--line);}
+.ga-icmp-sub{font-weight:600; font-size:13.5px; margin-bottom:4px;}
+/* what an action does, under its kind; the whole list behind 各種動作的說明 */
+.ga-au-khelp{margin:2px 0 6px; color:var(--txt-dim);}
+.ga-au-kinds{margin-bottom:12px;}
+.ga-au-kdl{display:grid; grid-template-columns:minmax(180px, 300px) 1fr; gap:6px 14px; margin:4px 0 0;}
+.ga-au-kdl dt{font-weight:600;}
+.ga-au-kdl dd{margin:0; color:var(--txt-dim);}
 .ga-icmp-trs li{margin:2px 0;}
 .ga-icmp-trs li.ga-off{opacity:.55; text-decoration:line-through;}
 /* 自動動作: a trigger reads as a line; the one opened is edited */
