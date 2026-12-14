@@ -2370,10 +2370,21 @@ function HostView({ t, call, me }) {
         </div>
         <div className="sys-card">
           <h3 className="sys-card-title">{t("hs.services")}</h3>
-          <table className="acct-table mgr-table mgr-compact">
+          {/* the version of each and the ports it listens on (manager 0.22.1, read as root by the collector; the user,
+              2026-12-14: manager 的本機狀態 服務 也顯示版本以及 監聽埠), as GRISM-A Studio's services card has them */}
+          <table className="acct-table mgr-table mgr-compact mgr-svc">
+            <thead><tr><th>{t("hs.svcName")}</th><th>{t("hs.svcState")}</th><th>{t("hs.svcPorts")}</th></tr></thead>
             <tbody>{(h.services || []).map((x) => (
-              <tr key={x.name}><td className="mono">{x.name}</td><td>{badge(x.active === "active" ? "ok" : x.enabled === "enabled" ? "crit" : "warn")}
-                <span className="mgr-dim"> {x.active}{x.enabled === "enabled" ? "" : ` · ${x.enabled}`}</span></td></tr>
+              <tr key={x.name}>
+                <td><span className="mono">{x.name}</span>
+                  {x.version && <div className="mgr-dim mono mgr-svc-ver" title={x.package ? t("hs.svcPkg").replace("{p}", x.package) : ""}>{x.version}</div>}</td>
+                <td className="mgr-nowrap">{badge(x.active === "active" ? "ok" : x.enabled === "enabled" ? "crit" : "warn")}
+                  <span className="mgr-dim"> {x.active}{x.enabled === "enabled" ? "" : ` · ${x.enabled}`}</span></td>
+                <td className="mono">{(x.ports || []).length ? x.ports.map((p) => (
+                  <span key={p} className="mgr-svc-port">{p}{(x.local || []).includes(p)
+                    && <span className="mgr-svc-local" title={t("hs.svcLocalTip")}>{t("hs.svcLocal")}</span>}</span>
+                )) : <span className="mgr-dim">–</span>}</td>
+              </tr>
             ))}</tbody>
           </table>
           <h4 className="mgr-h4">{t("hs.time")}</h4>

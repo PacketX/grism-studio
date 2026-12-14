@@ -317,3 +317,8 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-job-filter{flex-wrap:wrap; gap:8px; margin-bottom:6px;}
 .mgr-keep-inline{display:inline-flex; align-items:center; gap:6px;}
 .mgr-keep-inline input{width:72px;}
+
+/* the Host page's services: each one's version under its name, the ports it listens on (manager 0.22.1) */
+.mgr-svc .mgr-svc-ver{font-size:11px; margin-top:1px;}
+.mgr-svc-port{display:inline-block; margin-right:8px; white-space:nowrap;}
+.mgr-svc-local{margin-left:4px; padding:0 5px; border-radius:8px; font-size:11px; font-family:var(--font, inherit); color:var(--txt-dim); border:1px solid var(--line, #ccc); vertical-align:1px;}
