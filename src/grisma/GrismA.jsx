@@ -3659,6 +3659,11 @@ function IcmpView({ ctx }) {
       ic.load();
     } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
   };
+  const retell = async () => {
+    setBusy("retell"); ic.setErr(""); setMsg("");
+    try { await ctx.call("/grisma/settings/icmp/retell", { method: "POST", body: {} }); setMsg(t("icmp.retold")); setTimeout(ic.load, 2500); }
+    catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
+  };
   const makeSwitch = () => { try { sessionStorage.setItem("grisma-au-new", "icmpSwitch"); } catch { /* the page opens without it */ } ctx.setTab("automation"); };
   const setTop = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setRow = (i, k) => (e) => setF({ ...f, targets: f.targets.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)) });
@@ -3670,8 +3675,8 @@ function IcmpView({ ctx }) {
   const saved = ic.data?.targets || [];
   const ports = (caps?.ports || []).map((x) => x.name).sort(A.comparePorts);
   const rows = w.targets || [];
-  const ruleLine = (file) => {
-    const st = ic.data?.rules?.[file];
+  const ruleLine = (file, st0) => {
+    const st = st0 ?? ic.data?.rules?.[file];
     if (!st) return <span className="mgr-dim">–</span>;
     if (st.error) return <span className="mgr-bad">{st.error}</span>;
     const per = st.targets || [];
@@ -3743,6 +3748,19 @@ function IcmpView({ ctx }) {
         <div className="ga-icmp-rules">
           <div className="ga-icmp-sub">{t("icmp.rulesTitle")}</div>
           <p className="set-hint">{t("icmp.rulesLead2", { mac: br.mac || "?" })}</p>
+          {saved.length > 0 && ic.data?.running && (
+            <dl className="mgr-kv ga-icmp-running">
+              <dt>{t("icmp.running")}</dt><dd>{ruleLine("", ic.data.running)}</dd>
+            </dl>
+          )}
+          {saved.length > 0 && ic.data?.running && !ic.data.running.ok && !ic.data.running.error && <>
+            <p className="set-hint warn">{t(files.length ? "icmp.runningMiss" : "icmp.runningMissNoFiles")}</p>
+            {cfg && files.length > 0 && allOk && ic.data.enable && (
+              <div className="mgr-buttons left">
+                <button className="sys-refresh" disabled={!!busy} onClick={retell}>{busy === "retell" ? t("common.working") : t("icmp.retell")}</button>
+              </div>
+            )}
+          </>}
           {files.length ? (
             <dl className="mgr-kv">{files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}</dl>
           ) : <p className="mgr-dim">{t("icmp.noFiles")}</p>}
@@ -3793,7 +3811,8 @@ function IcmpView({ ctx }) {
               <thead><tr><th>{t("ev.time")}</th><th>{t("icmp.to")}</th><th>{t("icmp.why")}</th></tr></thead>
               <tbody>{w.changes.slice().reverse().map((x, i) => (
                 <tr key={i}><td className="mono mgr-nowrap">{A.fmtTime(x.ts)}</td>
-                  <td className={x.to === "down" ? "mgr-bad" : "mgr-ok"}>{t("icmp.st." + x.to)}{x.first ? <span className="mgr-dim"> · {t("icmp.first")}</span> : null}</td>
+                  <td className={x.to === "down" ? "mgr-bad" : "mgr-ok"}>{t("icmp.st." + x.to)}{x.again
+                    ? <span className="mgr-dim" title={x.again}> · {t("icmp.again")}</span> : x.first ? <span className="mgr-dim"> · {t("icmp.first")}</span> : null}</td>
                   <td>{x.why}</td></tr>
               ))}</tbody>
             </table>
