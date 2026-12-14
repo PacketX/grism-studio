@@ -7086,6 +7086,17 @@ group("GRISM-A automatic actions");
     && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "system_log", group: "log", source: true }] }) === "系統紀錄(每一行)");
   check("a syslog server not filled in is a problem", GA.auProblems([lt], { ports: [], saved: [] })
     .some((p) => p.field === "SendSyslogDestinationIpAddress"));
+  // 系統 › 狀態's services (Studio 2.418.0, the user: 狀態沒有目前服務的狀態)
+  check("fmtSpan: days and hours, hours and minutes, minutes", GA.fmtSpan(tz, 3 * 86400 + 2 * 3600 + 59) === "3 天 2 小時"
+    && GA.fmtSpan(te, 3700) === "1h 1m" && GA.fmtSpan(tz, 59) === "0 分" && GA.fmtSpan(tz, -5) === "0 分");
+  check("svcState / svcNote: up, down, off and what the detail says",
+    GA.svcState({ running: true }) === "up" && GA.svcState({ running: false, expected: true }) === "down"
+    && GA.svcState({ running: false, expected: false }) === "off"
+    && GA.svcNote(tz, { key: "sshd", running: true, detail: { from: "grism-a" } }) === "GRISM-A 提供的 OpenSSH"
+    && GA.svcNote(tz, { key: "ntpd", running: true, detail: { synced: true, peer: "192.0.2.9" } }) === "已與 192.0.2.9 同步"
+    && GA.svcNote(tz, { key: "ntpd", running: false, detail: {} }) === ""
+    && GA.svcNote(te, { key: "snmpd", running: true, detail: { open: false } }) === "answers this box only"
+    && GA.svcNote(tz, { key: "www", running: false, expected: false }) === "已由 GRISM-A agent 取代");
   // a trigger read as a line (Studio 2.417.0, the user: 自動動作 設定有點太複雜)
   const cat2 = { events: [16, 17, 18, 31].map((n, i) => ({ n, key: ["link_change", "link_down", "link_up", "admin_state"][i], group: "link", source: true }))
     .concat([{ n: 5, key: "login", group: "access", source: true }, { n: 6, key: "login_failed", group: "access", source: true },

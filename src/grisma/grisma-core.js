@@ -686,6 +686,27 @@ export function fmtSpeed(mb) {
   if (!v) return "";
   return v >= 1000 ? v / 1000 + "G" : v + "M";
 }
+/* How long a service has run, in words: days and hours, hours and minutes, or minutes. */
+export function fmtSpan(t, sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? t("svc.span.d", { d, h }) : h ? t("svc.span.h", { h, m }) : t("svc.span.m", { m });
+}
+/* A service of GET /grisma/services (the agent's services.py): its state -- "up", "down" (should run, does not),
+   "off" (not meant to run: the Go console) -- and what its detail says, in words. */
+export function svcState(s) {
+  return s?.running ? "up" : s?.expected === false ? "off" : "down";
+}
+export function svcNote(t, s) {
+  const d = s?.detail || {};
+  if (s?.key === "sshd" && d.from) return t("svc.d." + d.from);
+  if (s?.key === "ntpd" && s.running) return d.synced ? t("svc.d.synced", { peer: d.peer || "" }) : t("svc.d.unsynced");
+  if (s?.key === "snmpd" && d.open === false) return t("svc.d.local");
+  if (s?.key === "ovs" && s.running) return !d.ovsdb ? t("svc.d.noOvsdb") : !d.vswitchd ? t("svc.d.noVswitchd") : "";
+  if (s?.key === "www" && !s.running) return t("svc.d.www");
+  return "";
+}
+
 export function fmtTime(ts) {
   if (!ts) return "";
   const d = new Date(ts * 1000);

@@ -1,6 +1,6 @@
 /* ============================================================
    GRISM-A web UI -- the third build of this repo (`npm run build:grisma` ->
-   dist-grisma/), served by the GRISM-A agent at its own root (port 8443).
+   dist-grisma/), served by the GRISM-A agent at its own root (port 443; 8443 until agent 0.19.0).
    The switch's configuration is the agent's text (rules, filters, outputs),
    edited here as tables or as text and committed flow by flow; the agent
    checks, plans and applies it (/grisma/config*). Nothing here computes what
@@ -3026,10 +3026,13 @@ function SystemView({ ctx }) {
   const { t, call, caps, priv } = ctx;
   const [sys, setSys] = useState(null);
   const [vers, setVers] = useState(null);
+  const [svcs, setSvcs] = useState(null);           // null: not read yet; false: an agent before 0.19.0 (no such call)
   const load = useCallback(async () => {
-    const [s, v] = await Promise.allSettled([call("/grism/task/get_system_status"), call("/grism/task/get_service_versions")]);
+    const [s, v, sv] = await Promise.allSettled([call("/grism/task/get_system_status"), call("/grism/task/get_service_versions"),
+      call("/grisma/services")]);
     if (s.status === "fulfilled") setSys(s.value);
     if (v.status === "fulfilled") setVers(v.value);
+    setSvcs(sv.status === "fulfilled" ? sv.value : false);
   }, [call]);
   useEffect(() => { load(); }, [load]);
   useInterval(load, 10000);
@@ -3069,6 +3072,7 @@ function SystemView({ ctx }) {
             </>
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
         </div>
+        {svcs !== false && <ServicesCard t={t} data={svcs} />}
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.disks")}</div>
           {sys ? (
@@ -3101,6 +3105,35 @@ function SystemView({ ctx }) {
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/* 系統 › 狀態's services (the user, 2026-12-14: 狀態沒有目前服務的狀態): each one's state, version, ports and how
+   long it has run, from GET /grisma/services. */
+function ServicesCard({ t, data }) {
+  const list = data?.services || [];
+  return (
+    <div className="sys-card wide ga-svc-card">
+      <div className="sys-card-title">{t("svc.title")}</div>
+      {!data ? <p className="mgr-dim">{t("app.loading")}</p> : (
+        <table className="mgr-ev-table ga-svc">
+          <thead><tr><th>{t("svc.name")}</th><th>{t("svc.state")}</th><th>{t("svc.version")}</th><th>{t("svc.ports")}</th><th>{t("svc.since")}</th></tr></thead>
+          <tbody>{list.map((s) => {
+            const st = A.svcState(s), note = A.svcNote(t, s);
+            return (
+              <tr key={s.key} className={"ga-svc-" + st} data-svc={s.key}>
+                <td><b>{t("svc.n." + s.key) === "svc.n." + s.key ? s.key : t("svc.n." + s.key)}</b>
+                  {note && <div className="mgr-dim ga-note">{note}</div>}</td>
+                <td><span className={"ga-svc-dot " + st} /> {t("svc." + st)}</td>
+                <td className="mono">{s.version || "—"}</td>
+                <td className="mono">{(s.ports || []).join(" ") || "—"}</td>
+                <td className="mono" title={s.started ? A.fmtTime(s.started) : ""}>{s.running && s.started && data.now ? A.fmtSpan(t, data.now - s.started) : "—"}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      )}
     </div>
   );
 }

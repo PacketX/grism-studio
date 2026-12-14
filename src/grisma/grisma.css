@@ -328,4 +328,12 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-au-thr{border-collapse:collapse;}
 .ga-au-thr th{font-weight:normal; font-size:12px; color:var(--txt-dim); text-align:left; padding:1px 10px 1px 0; white-space:nowrap;}
 .ga-au-thr td{padding:1px 8px 1px 0;}
+/* 系統 › 狀態: the services */
+.ga-svc td{vertical-align:top;}
+.ga-svc .ga-note{margin-top:2px;}
+.ga-svc-dot{display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--txt-dim); vertical-align:middle;}
+.ga-svc-dot.up{background:var(--match, #2e9e5b);}
+.ga-svc-dot.down{background:var(--notmatch, #d64545);}
+.ga-svc-down td:nth-child(2){color:var(--notmatch, #d64545); font-weight:600;}
+.ga-svc-off td{opacity:.65;}
 .ga-bad-text{color:var(--notmatch);}
