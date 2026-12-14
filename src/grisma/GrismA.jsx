@@ -2506,7 +2506,7 @@ function AutomationView({ ctx }) {
               <dl className="ga-au-kdl">{ks.map((n) => <Fragment key={n}><dt>{t("au.k." + A.AU_KINDS[n])}</dt><dd>{t("au.kh." + A.AU_KINDS[n])}</dd></Fragment>)}</dl>
             </div>
           ))}
-          <p className="set-hint">{t("au.kh.portNote")}</p>
+          <p className="set-hint ga-au-knote">ⓘ {t("au.kh.portNote")}</p>
         </div>
       )}
       {list.length === 0 && <p className="mgr-empty">{t("au.none")}</p>}
@@ -2733,7 +2733,8 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
         {A.AU_TARGET.has(k) && ports("LinkStateTargetPort", t("au.f.targets"))}
         {A.AU_WATCH.has(k) && (portEvents || (a.LinkStateWatchPort ?? []).length > 0) && ports("LinkStateWatchPort", t("au.f.watch"), t("au.f.watchTip"))}
       </div>
-      <p className="set-hint ga-au-khelp">{t("au.kh." + A.AU_KINDS[k])}{A.AU_TARGET.has(k) ? " " + t("au.kh.portNote") : ""}</p>
+      <p className="set-hint ga-au-khelp">{t("au.kh." + A.AU_KINDS[k])}</p>
+      {A.AU_TARGET.has(k) && <p className="set-hint ga-au-knote">ⓘ {t("au.kh.portNote")}</p>}
       {onLog && <p className="set-hint">{t("au.logHint")}{sent ? " " + t("au.logSent", { n: sent.sent, f: sent.failed }) : ""}
         {sent?.failed > 0 && sent.error ? <span className="ga-bad-text"> {sent.error}</span> : null}</p>}
       {never && a.Activate && <p className="set-hint warn">{t("au.neverRuns")}</p>}
