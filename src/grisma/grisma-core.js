@@ -902,7 +902,9 @@ export function alertText(a, t) {
    them in the Go www's own shape; what the events and actions are comes from the agent (`catalogue`). */
 export const AU_KINDS = { 1: "syslog", 2: "local", 3: "remote", 4: "switch", 5: "enable", 6: "disable", 7: "sync",
   8: "keepEnable", 9: "keepDisable", 10: "keepSync" };
-export const AU_GROUPS = ["link", "traffic", "resource", "power", "system", "access", "config", "files"];
+// "log" is the agent's own event 100, every line of its log: the System page's syslog targets until agent 0.18.0
+export const AU_GROUPS = ["log", "link", "traffic", "resource", "power", "system", "access", "config", "files"];
+export const AU_LOG_EVENT = 100;
 export const AU_WATCH = new Set([2, 3, 4, 5, 6, 7]);
 export const AU_TARGET = new Set([4, 5, 6, 7, 8, 9, 10]);
 export const AU_MAX_TRIGGERS = 64, AU_MAX_ACTIONS = 16;
@@ -943,6 +945,8 @@ export function auChangeKind(a, kind) {
   return b;
 }
 export const auBlankTrigger = () => ({ Name: "", Activate: true, EventTypes: [], Actions: [auBlankAction(1)] });
+// a syslog server getting every line of the switch's log, as a System page target did
+export const auLogTrigger = () => ({ Name: "Syslog", Activate: true, EventTypes: [AU_LOG_EVENT], Actions: [auBlankAction(1)] });
 /* Whether an action of this kind runs for any of the events (the catalogue's per-kind list). */
 export function auRunsFor(cat, kind, events) {
   const a = (cat?.actions ?? []).find((x) => x.n === Number(kind));

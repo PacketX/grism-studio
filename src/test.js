@@ -7078,6 +7078,14 @@ group("GRISM-A automatic actions");
     { n: 40, key: "in_discarded_100000000", group: "traffic", source: true }],
   actions: [{ n: 1, key: "send_syslog", events: [17, 34, 40] }, { n: 8, key: "keep_enable_link", events: [1] }, { n: 7, key: "sync_link", events: [16, 17, 18, 31] }] };
   const tz = makeAT("zh-TW"), te = makeAT("en");
+  // the System page's syslog targets as automatic actions (agent 0.18.0): event 100, every line of the log
+  const lt = GA.auLogTrigger();
+  check("auLogTrigger: on 系統紀錄, one syslog action to fill in", lt.Activate && lt.EventTypes.length === 1
+    && lt.EventTypes[0] === GA.AU_LOG_EVENT && GA.AU_LOG_EVENT === 100 && lt.Actions.length === 1 && lt.Actions[0].ActionType === 1);
+  check("its group comes first, with its words", GA.AU_GROUPS[0] === "log" && tz("au.g.log") === "系統紀錄"
+    && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "system_log", group: "log", source: true }] }) === "系統紀錄(每一行)");
+  check("a syslog server not filled in is a problem", GA.auProblems([lt], { ports: [], saved: [] })
+    .some((p) => p.field === "SendSyslogDestinationIpAddress"));
   check("auEventLabel: its words, a traffic event's threshold short", GA.auEventLabel(tz, 17, cat) === "埠斷線"
     && GA.auEventLabel(te, 34, cat) === "In: drops > 100 pps" && GA.auEventLabel(te, 40, cat) === "In: drops > 100M pps" && GA.auEventLabel(te, 99, cat) === "#99");
   check("auRunsFor: an every-second action never runs for a port event", !GA.auRunsFor(cat, 8, [17]) && GA.auRunsFor(cat, 7, [17]) && GA.auRunsFor(cat, 1, [34]));

@@ -2471,7 +2471,9 @@ function AutomationView({ ctx }) {
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-toolbar">
         <h2 className="mgr-h2">{t("au.triggers")}</h2>
-        <button className="copy-btn ga-ml-auto" disabled={list.length >= A.AU_MAX_TRIGGERS}
+        <button className="copy-btn ga-ml-auto" disabled={list.length >= A.AU_MAX_TRIGGERS} title={t("au.addLogTip")}
+          onClick={() => setList((l) => [...l, A.auLogTrigger()])}>{t("au.addLog")}</button>
+        <button className="copy-btn" disabled={list.length >= A.AU_MAX_TRIGGERS}
           onClick={() => setList((l) => [...l, A.auBlankTrigger()])}>{t("au.add")}</button>
       </div>
       {list.length === 0 && <p className="mgr-empty">{t("au.none")}</p>}
@@ -2583,10 +2585,12 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
     </span>), tip);
   const files = data.saved.includes(a.SetLocalTaskFilename) || !a.SetLocalTaskFilename ? data.saved : [a.SetLocalTaskFilename, ...data.saved];
   const never = events.length > 0 && !A.auRunsFor(cat, k, events);
+  const onLog = k === 1 && events.map(Number).includes(A.AU_LOG_EVENT);
+  const sent = onLog ? data.log?.sent?.[`${String(a.SendSyslogDestinationIpAddress || "").trim()}:${Number(a.SendSyslogDestinationPort) || 514}`] : null;
   const tryIt = async () => {
     setTest({ busy: true });
     try {
-      const body = { action: A.auPayload([{ Actions: [a] }])[0].Actions[0] };
+      const body = { action: A.auPayload([{ Actions: [a] }])[0].Actions[0], events: events.map(Number) };
       const r = await call("/grisma/automation/test", { method: "POST", body });
       setTest({ ok: k === 1 ? t("au.testSent", { to: r.sent }) : t("au.testSignedIn", { host: r.host + ":" + r.port }) });
     } catch (e) { setTest({ error: e.message }); }
@@ -2631,6 +2635,8 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
         {A.AU_TARGET.has(k) && ports("LinkStateTargetPort", t("au.f.targets"))}
         {A.AU_WATCH.has(k) && ports("LinkStateWatchPort", t("au.f.watch"), t("au.f.watchTip"))}
       </div>
+      {onLog && <p className="set-hint">{t("au.logHint")}{sent ? " " + t("au.logSent", { n: sent.sent, f: sent.failed }) : ""}
+        {sent?.failed > 0 && sent.error ? <span className="ga-bad-text"> {sent.error}</span> : null}</p>}
       {never && a.Activate && <p className="set-hint warn">{t("au.neverRuns")}</p>}
       {test?.ok && <p className="set-hint ok">{test.ok}</p>}
       {test?.error && <p className="set-hint err">{test.error}</p>}
@@ -3335,30 +3341,16 @@ function BreakoutView({ ctx }) {
 function SnmpSyslogView({ ctx }) {
   const { t, priv } = ctx;
   const sn = useSetting(ctx, "snmp");
-  const sl = useSetting(ctx, "syslog");
   const [f, setF] = useState(null);
-  const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({});
+  const [msg, setMsg] = useState("");
   const cfg = priv >= A.PRIV.config;
   useEffect(() => { if (sn.data && !f) setF({ enabled: sn.data.enabled, community: sn.data.community, traps: (sn.data.traps || []).join("\n") }); }, [sn.data, f]);
-  useEffect(() => { if (sl.data && !rows) setRows(sl.data.targets.map((x) => ({ ...x }))); }, [sl.data, rows]);
   const saveSnmp = async () => {
-    setBusy("snmp"); sn.setErr(""); setMsg({});
-    try { await sn.save({ enabled: f.enabled, community: f.community.trim(), traps: A.splitList(f.traps.replace(/\n/g, ",")) }); setMsg({ snmp: t("common.saved") }); sn.load(); }
+    setBusy("snmp"); sn.setErr(""); setMsg("");
+    try { await sn.save({ enabled: f.enabled, community: f.community.trim(), traps: A.splitList(f.traps.replace(/\n/g, ",")) }); setMsg(t("common.saved")); sn.load(); }
     catch (e) { sn.setErr(e.message); } finally { setBusy(""); }
   };
-  const saveSyslog = async () => {
-    setBusy("syslog"); sl.setErr(""); setMsg({});
-    try { const r = await sl.save({ targets: rows }); setRows(r.targets); setMsg({ syslog: t("common.saved") }); }
-    catch (e) { sl.setErr(e.message); } finally { setBusy(""); }
-  };
-  const test = async (x, i) => {
-    setBusy("t" + i); sl.setErr("");
-    try { await sl.save({ ip: x.ip, port: x.port }, "/test"); setMsg({ syslog: t("sl.sent", { to: `${x.ip}:${x.port}` }) }); }
-    catch (e) { sl.setErr(e.message); } finally { setBusy(""); }
-  };
-  const setRow = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   return (
     <>
       <div className="sys-card">
@@ -3373,23 +3365,14 @@ function SnmpSyslogView({ ctx }) {
             </div>
           </fieldset>
         )}
-        {cfg && <Saver t={t} busy={busy === "snmp"} err={sn.err} msg={msg.snmp} onSave={saveSnmp} />}
+        {cfg && <Saver t={t} busy={busy === "snmp"} err={sn.err} msg={msg} onSave={saveSnmp} />}
         {!cfg && sn.err && <p className="set-hint err">{sn.err}</p>}
       </div>
-      <div className="sys-card ga-mt2">
+      {/* the syslog targets are automatic actions on 系統紀錄 since agent 0.18.0 (the user, 2026-12-14: 請把syslog合併到自動動作) */}
+      <div className="sys-card ga-mt2 ga-sl-moved">
         <div className="sys-card-title">Syslog</div>
-        <p className="set-hint">{t("sl.lead")}</p>
-        {rows && (
-          <table className="acct-table ga-syslog"><tbody>{rows.map((x, i) => (
-            <tr key={i}>
-              <td><label className="ga-switch"><input type="checkbox" disabled={!cfg} checked={x.enable} onChange={(e) => setRow(i, "enable", e.target.checked)} /> {t("sl.target", { n: i + 1 })}</label></td>
-              <td><input className="mono" disabled={!cfg} value={x.ip} placeholder="192.168.1.56" onChange={(e) => setRow(i, "ip", e.target.value.trim())} /></td>
-              <td><input className="mono ga-num" type="number" disabled={!cfg} min={1} max={65535} value={x.port} onChange={(e) => setRow(i, "port", Number(e.target.value))} /></td>
-              <td>{cfg && x.ip && <button className="copy-btn" disabled={!!busy} onClick={() => test(x, i)}>{t("sl.test")}</button>}</td>
-            </tr>
-          ))}</tbody></table>
-        )}
-        {cfg && <Saver t={t} busy={busy === "syslog"} err={sl.err} msg={msg.syslog} onSave={saveSyslog} />}
+        <p className="set-hint">{t("sl.moved")}</p>
+        <button className="copy-btn" onClick={() => ctx.setTab("automation")}>{t("sl.go")}</button>
       </div>
     </>
   );
@@ -3542,7 +3525,6 @@ function AccountsView({ ctx }) {
   }, [call]);
   useEffect(() => { load(); }, [load]);
   const users = data?.users || [];
-  const factory = users.filter((u) => u.factory_password);
   const setLevel = async (u, priv) => {
     setErr(""); setMsg("");
     try { await call("/set_user_priv", { method: "POST", body: { Username: u.username, Priv: Number(priv) } }); setMsg(t("acc.levelSet", { name: u.username, role: t("role." + A.roleOf(Number(priv))) })); }
@@ -3556,7 +3538,6 @@ function AccountsView({ ctx }) {
         <span className="mgr-spacer" />
         <span className="mgr-dim">{t("acc.lead")}</span>
       </div>
-      {factory.length > 0 && <p className="set-hint warn">{t("acc.factoryWarn", { names: factory.map((u) => u.username).join(", ") })}</p>}
       {err && <p className="set-hint err">{err}</p>}
       {msg && <p className="set-hint ok">{msg}</p>}
       <table className="acct-table mgr-table ga-accounts">
