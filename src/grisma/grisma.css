@@ -306,6 +306,13 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-au-name{flex:0 1 320px; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:4px 8px;}
 .ga-au-name.bad, .ga-au-action .bad{border-color:var(--notmatch);}
 .ga-au-row{display:grid; grid-template-columns:36px 1fr; gap:10px; align-items:start; padding:6px 0; border-top:1px solid var(--line);}
+.ga-au-row.ga-au-icmp{grid-template-columns:auto auto; justify-content:start; align-items:center;}
+.ga-au-row.ga-au-icmp .ga-au-label{white-space:nowrap;}
+.ga-icmp-targets{margin-top:4px;}
+.ga-icmp-targets input, .ga-icmp-targets select{width:100%; box-sizing:border-box;}
+.ga-icmp-targets td:nth-child(1){width:22%;} .ga-icmp-targets td:nth-child(2){width:22%;}
+.ga-icmp-targets td:nth-child(3){width:12%;} .ga-icmp-targets td:last-child{width:28px;}
+.ga-icmp-targets input.bad, .ga-icmp-targets select.bad, .ga-fieldset input.bad{border-color:var(--notmatch);}
 .ga-au-label{font-size:12px; color:var(--txt-dim); padding-top:4px;}
 .ga-au-actions{display:flex; flex-direction:column; gap:8px;}
 .ga-au-action{border:1px solid var(--line-2); border-radius:8px; padding:8px 10px;}

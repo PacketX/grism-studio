@@ -7108,6 +7108,33 @@ group("GRISM-A automatic actions");
     && ev([]) === "all", [ev([1]), ev([1, 2]), ev([])].join(" | "));
   check("auAllowedKinds / auFirstKind: a new action starts as one that runs", [...GA.auAllowedKinds(cat3, [102])].join() === "2"
     && GA.auAllowedKinds(cat3, []) === null && GA.auFirstKind(cat3, [17]) === 2 && GA.auFirstKind(cat3, [100]) === 1 && GA.auFirstKind(cat3, []) === 1);
+  {
+    const tgs = [{ name: "IPS", target: "192.168.2.1", port: "P1" }, { name: "", target: "10.9.0.1", port: "P5" }];
+    check("icmpTriggerText: a trigger for one target says which; any target is said only when there are several",
+      GA.icmpTriggerText(tz, { events: [102], targets: ["10.9.0.1"], actions: [{ kind: 2, on: true, file: "Fw.zip" }] }, tgs)
+        === "ICMP 目標失去回應(10.9.0.1) → 套用 Fw"
+      && GA.icmpTriggerText(tz, { events: [102], targets: ["192.168.2.1"], actions: [] }, tgs).startsWith("ICMP 目標失去回應(IPS (192.168.2.1)) → ")
+      && GA.icmpTriggerText(tz, { events: [102], actions: [] }, tgs).startsWith("ICMP 目標失去回應(任一目標) → ")
+      && GA.icmpTriggerText(tz, { events: [102], actions: [] }, tgs.slice(0, 1)).startsWith("ICMP 目標失去回應 → ")
+      && GA.icmpTargetsText(tz, ["10.0.0.9"], tgs) === "10.0.0.9(目前不是偵測目標)",
+      GA.icmpTriggerText(tz, { events: [102], targets: ["10.9.0.1"], actions: [] }, tgs));
+    const f = GA.icmpForm({ enable: true, sip: "192.168.2.140", netmask: "255.255.255.0", port: "P1",
+      targets: [{ name: "", target: "192.168.2.1", port: "", sip: "", netmask: "" },
+                { name: "FW", target: "10.9.0.1", port: "P5", sip: "10.9.0.254", netmask: "255.255.255.0" }] });
+    check("icmpForm: the first target's port from the rules when it names none, a target's own address as a.b.c.d/nn",
+      f.targets[0].port === "P1" && f.targets[1].sip === "10.9.0.254/24" && GA.icmpSipText("10.0.0.1", "") === "10.0.0.1",
+      JSON.stringify(f));
+    const p = (x) => GA.icmpFormProblems(x).map((q) => q.i + ":" + q.field).join(",");
+    check("icmpFormProblems: an address twice, a missing port with several targets, a bad own address, on with no target",
+      p(f) === ""
+        && p({ ...f, targets: [f.targets[0], { ...f.targets[1], target: "192.168.2.1" }] }) === "1:target"
+        && p({ ...f, targets: [f.targets[0], { ...f.targets[1], port: "" }] }) === "1:port"
+        && p({ ...f, targets: [{ ...f.targets[0], port: "" }] }) === ""
+        && p({ ...f, targets: [f.targets[0], { ...f.targets[1], sip: "10.9.0.300/24" }] }) === "1:sip"
+        && p({ ...f, targets: [f.targets[0], { ...f.targets[1], sip: "10.9.0.3/40" }] }) === "1:sip"
+        && p({ ...f, targets: [] }) === "-1:targets" && p({ ...f, enable: false, targets: [] }) === "",
+      p({ ...f, targets: [f.targets[0], { ...f.targets[1], port: "" }] }));
+  }
   check("icmpTriggerText: the check's events and what follows",
     GA.icmpTriggerText(tz, { events: [102], actions: [{ kind: 2, on: true, file: "Fail.zip" }] }) === "ICMP 目標失去回應 → 套用 Fail"
     && GA.icmpTriggerText(te, { events: [103], actions: [] }).startsWith("The ICMP target answers again → "),

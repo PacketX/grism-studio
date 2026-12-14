@@ -767,12 +767,63 @@ export function svcPortLocal(s, port) {
   return Array.isArray(s?.local) && s.local.includes(port);
 }
 
-/* The ICMP check's triggers (GET /grisma/settings/icmp's `triggers`) in words: "目標無回應 → 套用 Fail". */
-export function icmpTriggerText(t, tr) {
+/* An ICMP check target in words: its name with the address, or the address (agent 0.23.0: several targets). */
+export function icmpTargetLabel(tg) {
+  return tg?.name ? `${tg.name} (${tg.target})` : String(tg?.target ?? "");
+}
+/* The targets a trigger is for (its IcmpTargets, addresses) in words, with the names the check gives them: "" for any. */
+export function icmpTargetsText(t, ips, targets) {
+  const list = (ips ?? []).filter(Boolean);
+  if (!list.length) return "";
+  return list.map((ip) => {
+    const tg = (targets ?? []).find((x) => x.target === ip);
+    return tg ? icmpTargetLabel(tg) : t("icmp.unknownTarget", { ip });
+  }).join(t("au.sep"));
+}
+/* The ICMP check's triggers (GET /grisma/settings/icmp's `triggers`) in words: "目標無回應(FW) → 套用 Fail". */
+export function icmpTriggerText(t, tr, targets) {
   const ev = (tr?.events ?? []).map((n) => t(n === AU_ICMP_DOWN ? "au.ev.icmp_down" : "au.ev.icmp_up")).join(t("au.sep"));
+  const who = icmpTargetsText(t, tr?.targets, targets);
   const acts = (tr?.actions ?? []).map((a) => (a.on ? "" : t("au.s.off")) + (Number(a.kind) === 2
     ? t("au.s.local", { f: String(a.file || "?").replace(/\.zip$/, "") }) : t("au.k." + (AU_KINDS[a.kind] || "?"))));
-  return ev + " → " + (acts.length ? acts.join(t("au.sep")) : t("au.noActions"));
+  return ev + (who ? t("icmp.forTarget", { who }) : (targets ?? []).length > 1 ? t("icmp.forAny") : "")
+    + " → " + (acts.length ? acts.join(t("au.sep")) : t("au.noActions"));
+}
+/* A target's own br0 address as the form writes it: "a.b.c.d/n" (n from its netmask), or the address alone. */
+export function icmpSipText(sip, netmask) {
+  if (!sip) return "";
+  const bits = String(netmask || "").split(".").map(Number);
+  if (bits.length !== 4 || bits.some((b) => !(b >= 0 && b <= 255))) return sip;
+  const n = bits.reduce((acc, b) => acc + b.toString(2).split("").filter((c) => c === "1").length, 0);
+  return `${sip}/${n}`;
+}
+/* The check's settings as the ICMP page edits them: the first target's port, when it names none (a check before agent
+   0.23.0), is the one the saved configurations send it to. */
+export function icmpForm(data) {
+  if (!data) return null;
+  const tgs = (data.targets ?? []).map((x, i) => ({ name: x.name || "", target: x.target || "",
+    port: x.port || (i === 0 ? data.port || "" : ""), sip: icmpSipText(x.sip, x.netmask) }));
+  return { enable: !!data.enable, sip: data.sip || "", netmask: data.netmask || "", targets: tgs };
+}
+/* What keeps the form from being saved: [{i, field}] (i -1: the check itself). */
+export function icmpFormProblems(f) {
+  const out = [];
+  if (!f) return out;
+  const ip = (s) => IPV4.test(String(s ?? "").trim());
+  const tgs = f.targets ?? [];
+  if (f.enable && !ip(f.sip)) out.push({ i: -1, field: "sip" });
+  if (f.enable && !tgs.length) out.push({ i: -1, field: "targets" });
+  const seen = new Set();
+  tgs.forEach((x, i) => {
+    const a = String(x.target ?? "").trim();
+    if (!ip(a) || seen.has(a)) out.push({ i, field: "target" });
+    seen.add(a);
+    if (tgs.length > 1 && !x.port) out.push({ i, field: "port" });
+    const sip = String(x.sip ?? "").trim();
+    if (sip && !/^(\d+\.){3}\d+(\/([0-9]|[12]\d|3[0-2]))?$/.test(sip)) out.push({ i, field: "sip" });
+    else if (sip && !ip(sip.split("/")[0])) out.push({ i, field: "sip" });
+  });
+  return out;
 }
 
 export function fmtTime(ts) {
