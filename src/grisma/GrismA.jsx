@@ -1083,9 +1083,10 @@ function CommitDialog({ ctx, text, onClose, onDone }) {
   return (
     <Modal title={t("commit.title")} onClose={busy ? undefined : onClose}>
       <div className="mgr-form">
-        <div className={"ga-result " + (check.busy ? "" : check.ok === false ? "bad" : "ok")}>
+        <div className={"ga-result " + (check.busy ? "" : check.ok === false ? "bad" : (check.overlaps || []).length ? "warn" : "ok")}>
           {check.busy ? t("cfg.checking") : check.ok === false ? <><b>{t("chk.refused")}</b> <span className="mono">{check.error}</span></>
             : check.same ? t("chk.same") : check.mode === "full" ? t("chk.full", { why: check.reason || "" }) : t("chk.flows", { plan: A.planText(check.plan, planWords(t)) })}
+          {!check.busy && check.ok !== false && <Overlaps t={t} list={check.overlaps} />}
         </div>
         <label className="ml"><span>{t("commit.comment")}</span>
           <input value={comment} maxLength={500} placeholder={t("commit.commentPh")} onChange={(e) => setComment(e.target.value)} autoFocus /></label>
