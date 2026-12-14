@@ -841,6 +841,38 @@ export function fmtBytes(n) {
 }
 
 /* A commit's plan as one short line: "flows 3 kept, 1 changed, 1 added; groups 1 added" (words from `w`). */
+/* A flow's actions in a few words: "+VLAN 105 → P53", "→ P6", "→ local", "丟棄". */
+export function flowActionsText(t, actions) {
+  const toks = String(actions ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!toks.length || (toks.length === 1 && toks[0] === "drop")) return t("ov.drop");
+  const out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const a = toks[i];
+    const vid = /^set_field:(\d+)->vlan_vid$/.exec(toks[i + 1] || "");
+    if (/^push_vlan:/.test(a) && vid) { out.push("+VLAN " + vid[1]); i++; continue; }
+    if (a === "pop_vlan" || a === "strip_vlan") { out.push("−VLAN"); continue; }
+    if (a === "LOCAL" || a === "output:LOCAL") { out.push("→ local"); continue; }
+    let m = /^output:(\S+)$/.exec(a);
+    if (m) { out.push("→ " + m[1]); continue; }
+    m = /^group:(\d+)$/.exec(a);
+    if (m) { out.push("→ " + t("ov.group", { n: m[1] })); continue; }
+    out.push(a);
+  }
+  return out.join(" ");
+}
+/* What made a flow: "規則 P5" / "巨集 extend_grism". */
+function overlapWho(t, by) {
+  return by ? t(by.kind === "macro" ? "ov.macro" : "ov.rules", { n: by.name }) : "";
+}
+/* One overlap of POST /grisma/config/check or commit (agent 0.23.2): a port's flows made twice with other actions, the
+   switch keeping one -- a rule without conditions on a port a macro takes too. */
+export function overlapText(t, o) {
+  const one = (x) => { const w = overlapWho(t, x.by); const a = flowActionsText(t, x.actions); return w ? `${w}(${a})` : `「${a}」`; };
+  const port = o.port === "LOCAL" ? "local" : o.port;
+  const on = (o.sources ?? []).filter(Boolean).map((x) => overlapWho(t, x)).join(t("au.sep"));
+  return t("ov.text", { port, on: on ? t("ov.on", { on }) : "", kept: one(o.kept), lost: (o.lost ?? []).map(one).join(t("au.sep")) });
+}
+
 export function planText(plan, w) {
   if (!plan || !plan.flows) return "";
   const part = (o, keys) => keys.filter((k) => o[k]).map((k) => `${o[k]} ${w[k]}`).join(", ");

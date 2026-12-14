@@ -7135,6 +7135,17 @@ group("GRISM-A automatic actions");
         && p({ ...f, targets: [] }) === "-1:targets" && p({ ...f, enable: false, targets: [] }) === "",
       p({ ...f, targets: [f.targets[0], { ...f.targets[1], port: "" }] }));
   }
+  {
+    const o = { port: "P5", priority: 65514, match: "", sources: [{ kind: "rules", name: "P5" }, { kind: "macro", name: "extend_grism" }],
+      kept: { actions: "push_vlan:0x8100,set_field:105->vlan_vid,output:P53", by: { kind: "macro", name: "extend_grism" } },
+      lost: [{ actions: "output:P6", by: { kind: "rules", name: "P5" } }] };
+    check("overlapText: which of the two flows the switch keeps, in words",
+      GA.overlapText(tz, o) === "P5:有兩條相同條件、相同優先權的流表(此埠有:規則 P5、巨集 extend_grism)。交換器只會保留巨集 extend_grism(+VLAN 105 → P53),規則 P5(→ P6)不會生效。"
+        && GA.overlapText(tz, { ...o, sources: [], kept: { actions: "LOCAL", by: null }, lost: [{ actions: "", by: null }] })
+          === "P5:有兩條相同條件、相同優先權的流表。交換器只會保留「→ local」,「丟棄」不會生效。"
+        && GA.flowActionsText(te, "pop_vlan,output:P1,group:3") === "−VLAN → P1 → group 3",
+      GA.overlapText(tz, o));
+  }
   check("icmpTriggerText: the check's events and what follows",
     GA.icmpTriggerText(tz, { events: [102], actions: [{ kind: 2, on: true, file: "Fail.zip" }] }) === "ICMP 目標失去回應 → 套用 Fail"
     && GA.icmpTriggerText(te, { events: [103], actions: [] }).startsWith("The ICMP target answers again → "),

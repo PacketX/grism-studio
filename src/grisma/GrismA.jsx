@@ -1015,21 +1015,36 @@ function CheckResult({ t, r, onLine }) {
     );
   }
   return (
-    <div className="ga-result ok">
+    <div className={"ga-result " + ((r.overlaps || []).length ? "warn" : "ok")}>
       <b>{r.same ? t("chk.same") : t("chk.ok")}</b>
       {!r.same && <span> · {r.mode === "full" ? t("chk.full", { why: r.reason || "" }) : t("chk.flows", { plan: A.planText(r.plan, planWords(t)) })}</span>}
+      <Overlaps t={t} list={r.overlaps} />
+    </div>
+  );
+}
+
+/* Flows made twice with other actions (agent 0.23.2): only a warning, the switch keeps one of them. */
+function Overlaps({ t, list }) {
+  if (!(list || []).length) return null;
+  return (
+    <div className="ga-overlaps">
+      <b className="ga-overlaps-title">⚠ {t("ov.title")}</b>
+      {list.map((o, i) => <div key={i} className="set-hint warn">{A.overlapText(t, o)}</div>)}
+      <div className="set-hint">{t("ov.hint")}</div>
     </div>
   );
 }
 
 function CommitResult({ t, r, onClose }) {
   return (
-    <div className={"ga-result " + (r.fallback ? "warn" : "ok")}>
+    <div className={"ga-result " + (r.fallback || (r.overlaps || []).length ? "warn" : "ok")}>
       <b>{t("cr.done", { rev: r.rev })}</b>
       <span> · {r.mode === "full" ? t("cr.full", { s: r.seconds }) : t("cr.flows", { plan: A.planText(r.plan, planWords(t)), s: r.seconds })}</span>
       {r.confirm_by ? <span> · {t("cr.waits")}</span> : null}
       {r.fallback && <div className="set-hint warn">{t("cr.fallback", { f: r.fallback })}</div>}
-      {(r.warnings || []).map((w, i) => <div key={i} className="set-hint warn">{w}</div>)}
+      {/* the overlaps' own lines are in `warnings` too, in English: drawn once, in words */}
+      {(r.warnings || []).slice(0, (r.warnings || []).length - (r.overlaps || []).length).map((w, i) => <div key={i} className="set-hint warn">{w}</div>)}
+      <Overlaps t={t} list={r.overlaps} />
       <button className="copy-btn ga-ml-auto" onClick={onClose}>✕</button>
     </div>
   );
