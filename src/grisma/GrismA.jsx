@@ -2336,6 +2336,11 @@ function EventsView({ ctx }) {
           {kinds.map((k) => <option key={k} value={k}>{t("ev.kind." + k) === "ev.kind." + k ? k : t("ev.kind." + k)}</option>)}
         </select>
         <input className="mgr-search" placeholder={t("ev.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        {/* the switch's logs for whoever looks into a problem (agent 0.22.0), beside the events they come from (the
+            user, 2026-12-14: 下載紀錄 放到 告警與事件裡面) */}
+        {priv >= A.PRIV.admin && (
+          <a className="copy-btn ga-ml-auto" href={apiUrl("/grisma/logs/download")} download title={t("sys.logsTip")}>{t("sys.logsDownload")}</a>
+        )}
       </div>
       {!events ? <p className="mgr-dim">{t("app.loading")}</p> : shown.length === 0 ? <p className="mgr-empty">{t("ev.none")}</p> : (
         <table className="acct-table mgr-table mgr-ev-table">
@@ -3048,7 +3053,7 @@ function TerminalView({ ctx, hidden, onChanged }) {
 
 /* ================================================================== system */
 function SystemView({ ctx }) {
-  const { t, call, caps, priv } = ctx;
+  const { t, call, caps } = ctx;
   const [sys, setSys] = useState(null);
   const [vers, setVers] = useState(null);
   const [svcs, setSvcs] = useState(null);           // null: not read yet; false: an agent before 0.19.0 (no such call)
@@ -3082,12 +3087,6 @@ function SystemView({ ctx }) {
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.versions")}</div>
           <dl className="mgr-kv">{vers && A.versionRows(vers, STUDIO_VERSION).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></Fragment>)}</dl>
-          {/* the switch's logs for whoever looks into a problem (agent 0.22.0): the 系統紀錄 page that read them is gone */}
-          {priv >= A.PRIV.admin && (
-            <div className="mgr-buttons left ga-mt">
-              <a className="copy-btn" href={apiUrl("/grisma/logs/download")} download title={t("sys.logsTip")}>{t("sys.logsDownload")}</a>
-            </div>
-          )}
         </div>
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.status")}<span className="sys-card-metric">{sys?.uptime}</span></div>
