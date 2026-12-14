@@ -7070,6 +7070,9 @@ group("GRISM-A alert settings");
   const tz = makeAT("zh-TW"), te = makeAT("en");
   check("alertText: a port without link, in Chinese", GA.alertText({ rule: "link_down", subject: "P1", value: true, detail: "in,out" }, tz) === "P1 沒有連線(封包處理的入口與出口)");
   check("alertText: drops, in English", GA.alertText({ rule: "in_drops", subject: "P2", value: 1.234, detail: 500 }, te) === "P2 drops 1.23% of what arrives (500 packets/s)");
+  check("alertText: the ICMP check, with and without a configuration put in place",
+    GA.alertText({ rule: "icmp", subject: "192.0.2.1", detail: "Fail" }, tz) === "ICMP 偵測目標 192.0.2.1 沒有回應(已套用 Fail)"
+    && GA.alertText({ rule: "icmp", subject: "192.0.2.1", detail: "" }, te) === "The ICMP check's target 192.0.2.1 does not answer");
   check("alertText: an unknown rule keeps the agent's text", GA.alertText({ rule: "x", text: "as written" }, tz) === "as written");
 }
 group("GRISM-A automatic actions");

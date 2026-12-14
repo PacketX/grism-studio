@@ -922,9 +922,11 @@ export function alertText(a, t) {
   if (!a || !ALERT_RULES[a.rule]) return a?.text ?? "";
   const roles = String(a.detail ?? "").split(",").filter(Boolean).map((r) => t("at.role." + r)).join(t("at.roleSep"));
   const detail = a.rule === "fan" ? (t("at.fan." + a.detail) === "at.fan." + a.detail ? s_(a.detail) : t("at.fan." + a.detail)) : s_(a.detail);
-  const s = t("at." + a.rule, { subject: a.subject ?? "", value: numText(a.value), detail: a.rule === "link_down" ? roles : detail,
+  // the ICMP check with no trigger applying a configuration when its target stops answering (agent 0.20.0)
+  const key = a.rule === "icmp" && !detail ? "at.icmpBare" : "at." + a.rule;
+  const s = t(key, { subject: a.subject ?? "", value: numText(a.value), detail: a.rule === "link_down" ? roles : detail,
     pps: numText(a.detail) });
-  return s === "at." + a.rule ? a.text ?? "" : s;
+  return s === key ? a.text ?? "" : s;
 }
 
 /* 自動動作: the Go www's event triggers (www.json EventTrigger) as the agent runs them (automation.py). The page edits
