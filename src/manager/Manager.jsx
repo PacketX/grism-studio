@@ -2354,6 +2354,8 @@ function HostView({ t, call, me }) {
               <span className="mgr-cores">{(h.cpu?.cores || []).map((c, i) => <span key={i} title={`${i}: ${c}%`} style={{ height: `${Math.max(2, c)}%` }} />)}</span>
             </dd>
             <dt>{t("node.memory")}</dt><dd className="mono">{mem.used_pct}% · {fmtBytes(mem.total - mem.available)} / {fmtBytes(mem.total)}</dd>
+            <dt>{t("hs.time")}</dt><dd>{badge(h.time?.synchronized ? "ok" : "warn")} {h.time?.synchronized ? t("hs.synced").replace("{s}", h.time.server || "?") : t("hs.notSynced")}
+              <span className="mgr-dim"> · {h.time?.timezone}</span></dd>
             {(h.cpu_temps || []).length > 0 && <><dt>{t("hs.cpuTemp")}</dt>
               <dd className="mono">{Math.max(...h.cpu_temps.map((x) => x.value))} °C <span className="mgr-dim">({t("hs.hottest")})</span></dd></>}
           </dl>
@@ -2368,29 +2370,27 @@ function HostView({ t, call, me }) {
           {sensorTable("voltage", t("hs.volts"))}
           {se.collected && <p className="set-hint dim">{t("hs.read").replace("{t}", M.fmtTime(se.collected))}</p>}
         </div>
-        <div className="sys-card">
-          <h3 className="sys-card-title">{t("hs.services")}</h3>
-          {/* the version of each and the ports it listens on (manager 0.22.1, read as root by the collector; the user,
-              2026-12-14: manager 的本機狀態 服務 也顯示版本以及 監聽埠), as GRISM-A Studio's services card has them */}
-          <table className="acct-table mgr-table mgr-compact mgr-svc">
-            <thead><tr><th>{t("hs.svcName")}</th><th>{t("hs.svcState")}</th><th>{t("hs.svcPorts")}</th></tr></thead>
-            <tbody>{(h.services || []).map((x) => (
-              <tr key={x.name}>
-                <td><span className="mono">{x.name}</span>
-                  {x.version && <div className="mgr-dim mono mgr-svc-ver" title={x.package ? t("hs.svcPkg").replace("{p}", x.package) : ""}>{x.version}</div>}</td>
-                <td className="mgr-nowrap">{badge(x.active === "active" ? "ok" : x.enabled === "enabled" ? "crit" : "warn")}
-                  <span className="mgr-dim"> {x.active}{x.enabled === "enabled" ? "" : ` · ${x.enabled}`}</span></td>
-                <td className="mono">{(x.ports || []).length ? x.ports.map((p) => (
-                  <span key={p} className="mgr-svc-port">{p}{(x.local || []).includes(p)
-                    && <span className="mgr-svc-local" title={t("hs.svcLocalTip")}>{t("hs.svcLocal")}</span>}</span>
-                )) : <span className="mgr-dim">–</span>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-          <h4 className="mgr-h4">{t("hs.time")}</h4>
-          <p className="set-hint">{badge(h.time?.synchronized ? "ok" : "warn")} {h.time?.synchronized ? t("hs.synced").replace("{s}", h.time.server || "?") : t("hs.notSynced")}
-            <span className="mgr-dim"> · {h.time?.timezone}</span></p>
-        </div>
+      </div>
+      {/* the services, a card of the page's width: the version and the ports they listen on (manager 0.22.1, read as root
+          by the collector; the user, 2026-12-14: manager 的本機狀態 服務 也顯示版本以及 監聽埠), as GRISM-A Studio's
+          services card has them */}
+      <div className="sys-card">
+        <h3 className="sys-card-title">{t("hs.services")}</h3>
+        <table className="acct-table mgr-table mgr-compact mgr-svc">
+          <thead><tr><th>{t("hs.svcName")}</th><th>{t("hs.svcVersion")}</th><th>{t("hs.svcState")}</th><th>{t("hs.svcPorts")}</th></tr></thead>
+          <tbody>{(h.services || []).map((x) => (
+            <tr key={x.name}>
+              <td className="mono">{x.name}</td>
+              <td className="mono" title={x.package ? t("hs.svcPkg").replace("{p}", x.package) : ""}>{x.version || <span className="mgr-dim">–</span>}</td>
+              <td>{badge(x.active === "active" ? "ok" : x.enabled === "enabled" ? "crit" : "warn")}
+                <span className="mgr-dim"> {x.active}{x.enabled === "enabled" ? "" : ` · ${x.enabled}`}</span></td>
+              <td className="mono">{(x.ports || []).length ? x.ports.map((p) => (
+                <span key={p} className="mgr-svc-port">{p}{(x.local || []).includes(p)
+                  && <span className="mgr-svc-local" title={t("hs.svcLocalTip")}>{t("hs.svcLocal")}</span>}</span>
+              )) : <span className="mgr-dim">–</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
       </div>
       <div className="sys-card">
         <h3 className="sys-card-title">{t("hs.network")}</h3>
