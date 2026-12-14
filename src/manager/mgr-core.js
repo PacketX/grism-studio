@@ -24,7 +24,7 @@ export function isProblem(n) {
    call tells less than the status does. The manager refuses the page too. */
 /* A GRISM-A switch (line "grism-a", its GRISM-A agent; GRISM-A-series agent/): managed like a node,
    but no Studio of the manager's opens over it -- its own web page opens in a tab of its own: the agent's
-   web UI at the node's own port (https://<address>:8443/) once the manager says the agent serves one
+   web UI at the node's own port (https://<address>:<port>/ -- 443 since agent 0.19.0, 8443 before) once the manager says the agent serves one
    (`web_ui`, from its capabilities' agent.ui -- agent 0.3.0, phase 3), else the Go www on its port 443. */
 export const isGrismA = (n) => String(n?.line || "").toLowerCase() === "grism-a";
 export const canOpenStudio = (n) => nodeStatus(n) === "online" && !isGrismA(n);
