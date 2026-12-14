@@ -7068,6 +7068,9 @@ group("GRISM-A alert settings");
   check("alertEmailSecurity: the usual port follows", GA.alertEmailSecurity({ port: 587 }, "ssl").port === 465 && GA.alertEmailSecurity({ port: 2525 }, "ssl").port === 2525);
   check("webhookProblems", GA.webhookProblems([{ name: "noc", url: "https://h/p" }, { name: "noc", url: "ftp://x" }]).map((p) => p.field).join() === "name,url");
   const tz = makeAT("zh-TW"), te = makeAT("en");
+  check("versionRows: Studio after the agent", JSON.stringify(GA.versionRows({ "GRISM-A": "6.1.1", revision: "ab", agent: "0.21.4", picos: "4.3" }, "2.422.5"))
+    === JSON.stringify([["GRISM-A", "6.1.1"], ["revision", "ab"], ["agent", "0.21.4"], ["Studio", "2.422.5"], ["picos", "4.3"]]));
+  check("versionRows: at the end without an agent row", GA.versionRows({ x: "1" }, "2")[1][0] === "Studio" && GA.versionRows(null, "2").length === 1);
   check("alertText: a port without link, in Chinese", GA.alertText({ rule: "link_down", subject: "P1", value: true, detail: "in,out" }, tz) === "P1 沒有連線(封包處理的入口與出口)");
   check("alertText: drops, in English", GA.alertText({ rule: "in_drops", subject: "P2", value: 1.234, detail: 500 }, te) === "P2 drops 1.23% of what arrives (500 packets/s)");
   check("alertText: the ICMP check, with and without a configuration put in place",

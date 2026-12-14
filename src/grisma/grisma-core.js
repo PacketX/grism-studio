@@ -720,6 +720,15 @@ export function svcNote(t, s) {
    more, so it is "back" only once it has answered for FW_GOBACK_SETTLE without a break. */
 export const FW_GOBACK_SETTLE = 240000;
 export const FW_GOBACK_TIMEOUT = 1200000;
+// The status page's versions: what the agent answers, with the web UI's own version after the agent's (the page
+// footer said it alone; the user, 2026-12-14: 狀態 版本 也顯示 Studio).
+export function versionRows(vers, studio) {
+  const rows = Object.entries(vers || {}).filter(([k]) => k !== "Studio");
+  const at = rows.findIndex(([k]) => k === "agent");
+  rows.splice(at < 0 ? rows.length : at + 1, 0, ["Studio", studio]);
+  return rows;
+}
+
 export function fwGoBackNext(w, now, ans) {
   const out = { ...w };
   if (!ans) { out.gone = true; out.goSince = null; }

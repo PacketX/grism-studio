@@ -3130,7 +3130,7 @@ function SystemView({ ctx }) {
         </div>
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.versions")}</div>
-          <dl className="mgr-kv">{vers && Object.entries(vers).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></Fragment>)}</dl>
+          <dl className="mgr-kv">{vers && A.versionRows(vers, STUDIO_VERSION).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{String(v)}</dd></Fragment>)}</dl>
         </div>
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.status")}<span className="sys-card-metric">{sys?.uptime}</span></div>
