@@ -702,9 +702,21 @@ export function svcNote(t, s) {
   if (s?.key === "sshd" && d.from) return t("svc.d." + d.from);
   if (s?.key === "ntpd" && s.running) return d.synced ? t("svc.d.synced", { peer: d.peer || "" }) : t("svc.d.unsynced");
   if (s?.key === "snmpd" && d.open === false) return t("svc.d.local");
-  if (s?.key === "ovs" && s.running) return !d.ovsdb ? t("svc.d.noOvsdb") : !d.vswitchd ? t("svc.d.noVswitchd") : "";
+  if (s?.key === "ovs" && s.running && (!d.ovsdb || !d.vswitchd)) return t(!d.ovsdb ? "svc.d.noOvsdb" : "svc.d.noVswitchd");
   if (s?.key === "www" && !s.running) return t("svc.d.www");
+  // nothing outside the switch reaches it (the user, 2026-12-14: 封包轉送(Open vSwitch) 這個沒有對外開放 要註明):
+  // every port bound to the loopback address -- `local`, agent 0.20.1 -- or, for the packet path, no port at all
+  if (s?.running && Array.isArray(s.local)) {
+    const ports = s.ports || [];
+    if (ports.length && ports.every((p) => s.local.includes(p))) return t("svc.d.notExposed");
+    if (!ports.length && s.key === "ovs") return t("svc.d.noListen");
+  }
   return "";
+}
+
+/* Is this port of a service bound to the loopback address alone? (`local`, agent 0.20.1) */
+export function svcPortLocal(s, port) {
+  return Array.isArray(s?.local) && s.local.includes(port);
 }
 
 /* The ICMP check's triggers (GET /grisma/settings/icmp's `triggers`) in words: "目標無回應 → 套用 Fail". */

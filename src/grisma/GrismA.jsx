@@ -3170,7 +3170,9 @@ function ServicesCard({ t, data }) {
                   {note && <div className="mgr-dim ga-note">{note}</div>}</td>
                 <td><span className={"ga-svc-dot " + st} /> {t("svc." + st)}</td>
                 <td className="mono">{s.version || "—"}</td>
-                <td className="mono">{(s.ports || []).join(" ") || "—"}</td>
+                <td className="mono">{(s.ports || []).length ? s.ports.map((p) => (
+                  <span key={p} className="ga-svc-port">{p}{A.svcPortLocal(s, p) && <span className="ga-svc-local" title={t("svc.localTip")}>{t("svc.localTag")}</span>}</span>
+                )) : "—"}</td>
                 <td className="mono" title={s.started ? A.fmtTime(s.started) : ""}>{s.running && s.started && data.now ? A.fmtSpan(t, data.now - s.started) : "—"}</td>
               </tr>
             );

@@ -7115,6 +7115,16 @@ group("GRISM-A automatic actions");
     && GA.svcNote(tz, { key: "ntpd", running: false, detail: {} }) === ""
     && GA.svcNote(te, { key: "snmpd", running: true, detail: { open: false } }) === "answers this box only"
     && GA.svcNote(tz, { key: "www", running: false, expected: false }) === "已由 GRISM-A agent 取代");
+  // a port bound to 127.0.0.1 alone (the user, 2026-12-14: 封包轉送(Open vSwitch) 這個沒有對外開放 要註明)
+  const ovsS = { key: "ovs", running: true, ports: ["10010/udp"], local: ["10010/udp"], detail: { vswitchd: true, ovsdb: true } };
+  check("svcNote / svcPortLocal: a service listening on loopback alone is not open to the network; an older agent says nothing",
+    GA.svcNote(tz, ovsS) === "不對外開放:只在交換器本機(127.0.0.1)監聽,外部連不到"
+    && GA.svcNote(tz, { ...ovsS, ports: [], local: [] }) === "不對外開放:沒有監聽任何網路埠"
+    && GA.svcNote(tz, { ...ovsS, local: undefined }) === ""
+    && GA.svcNote(tz, { ...ovsS, detail: { vswitchd: true, ovsdb: false } }) === "ovsdb-server 未執行"
+    && GA.svcNote(tz, { key: "agent", running: true, ports: ["443/tcp", "80/tcp"], local: [] }) === ""
+    && GA.svcNote(te, { key: "agent", running: true, ports: ["443/tcp", "8080/tcp"], local: ["8080/tcp"] }) === ""
+    && GA.svcPortLocal(ovsS, "10010/udp") && !GA.svcPortLocal({ ports: ["22/tcp"] }, "22/tcp"));
   // a trigger read as a line (Studio 2.417.0, the user: 自動動作 設定有點太複雜)
   const cat2 = { events: [16, 17, 18, 31].map((n, i) => ({ n, key: ["link_change", "link_down", "link_up", "admin_state"][i], group: "link", source: true }))
     .concat([{ n: 5, key: "login", group: "access", source: true }, { n: 6, key: "login_failed", group: "access", source: true },
