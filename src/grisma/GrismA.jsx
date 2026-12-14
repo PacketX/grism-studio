@@ -4172,7 +4172,8 @@ function FirmwareView({ ctx }) {
         <div className="ga-overlay"><div className="ga-overlay-box ga-fw-goback">
           <b>{t(A.fwGoBackText(wait).title, { v: wait.to, back: wait.back })}</b>
           <p className="mgr-dim">{t(A.fwGoBackText(wait).hint, { v: wait.to })}</p>
-          {(wait.ok || wait.back || wait.timeout) && <button className="sys-refresh" onClick={() => location.reload()}>{t("fw.reload")}</button>}
+          {(wait.ok || wait.back || wait.timeout || (wait.gone && Date.now() - wait.since > 480000)) &&
+            <button className="sys-refresh" onClick={() => location.reload()}>{t("fw.reload")}</button>}
         </div></div>
       )}
       {wait && !wait.goback && (
