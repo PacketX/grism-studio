@@ -707,6 +707,14 @@ export function svcNote(t, s) {
   return "";
 }
 
+/* The ICMP check's triggers (GET /grisma/settings/icmp's `triggers`) in words: "目標無回應 → 套用 Fail". */
+export function icmpTriggerText(t, tr) {
+  const ev = (tr?.events ?? []).map((n) => t(n === AU_ICMP_DOWN ? "au.ev.icmp_down" : "au.ev.icmp_up")).join(t("au.sep"));
+  const acts = (tr?.actions ?? []).map((a) => (a.on ? "" : t("au.s.off")) + (Number(a.kind) === 2
+    ? t("au.s.local", { f: String(a.file || "?").replace(/\.zip$/, "") }) : t("au.k." + (AU_KINDS[a.kind] || "?"))));
+  return ev + " → " + (acts.length ? acts.join(t("au.sep")) : t("au.noActions"));
+}
+
 export function fmtTime(ts) {
   if (!ts) return "";
   const d = new Date(ts * 1000);
@@ -923,9 +931,10 @@ export function alertText(a, t) {
    them in the Go www's own shape; what the events and actions are comes from the agent (`catalogue`). */
 export const AU_KINDS = { 1: "syslog", 2: "local", 3: "remote", 4: "switch", 5: "enable", 6: "disable", 7: "sync",
   8: "keepEnable", 9: "keepDisable", 10: "keepSync" };
-// "log" is the agent's own event 100, every line of its log: the System page's syslog targets until agent 0.18.0
-export const AU_GROUPS = ["log", "link", "traffic", "resource", "power", "system", "access", "config", "files"];
-export const AU_LOG_EVENT = 100;
+// "log" is the agent's own events 100, every line of its log (the System page's syslog targets until agent 0.18.0),
+// and 101, the alerts' lines; "icmp" its ICMP check's 102 / 103 (agent 0.20.0)
+export const AU_GROUPS = ["log", "icmp", "link", "traffic", "resource", "power", "system", "access", "config", "files"];
+export const AU_LOG_EVENT = 100, AU_ALERT_EVENT = 101, AU_ICMP_DOWN = 102, AU_ICMP_UP = 103;
 export const AU_WATCH = new Set([2, 3, 4, 5, 6, 7]);
 export const AU_TARGET = new Set([4, 5, 6, 7, 8, 9, 10]);
 export const AU_MAX_TRIGGERS = 64, AU_MAX_ACTIONS = 16;
@@ -965,17 +974,49 @@ export function auChangeKind(a, kind) {
   b.Activate = a.Activate;
   return b;
 }
-export const auBlankTrigger = () => ({ Name: "", Activate: true, EventTypes: [], Actions: [auBlankAction(1)] });
+// no action yet: every event can be chosen first, and the action added then starts as a kind that runs for them
+export const auBlankTrigger = () => ({ Name: "", Activate: true, EventTypes: [], Actions: [] });
 // a syslog server getting every line of the switch's log, as a System page target did
 export const auLogTrigger = () => ({ Name: "Syslog", Activate: true, EventTypes: [AU_LOG_EVENT], Actions: [auBlankAction(1)] });
-/* What 新增 offers (the user, 2026-12-14: 自動動作 設定有點太複雜): the usual triggers made, the rest to fill in. */
+/* What 新增 offers (the user, 2026-12-14: 自動動作 設定有點太複雜): the usual triggers made, the rest to fill in. A
+   template may make several (the ICMP check's switch: one trigger for each way). Since agent 0.20.0 a syslog action
+   sends the log's lines alone (系統紀錄, 告警紀錄), so no template sends one for another event. */
 export const AU_TEMPLATES = [
   ["log", auLogTrigger],
-  ["linkSyslog", () => ({ Name: "", Activate: true, EventTypes: [17, 18], Actions: [auBlankAction(1)] })],
+  ["alertSyslog", () => ({ Name: "", Activate: true, EventTypes: [AU_ALERT_EVENT], Actions: [auBlankAction(1)] })],
+  ["icmpSwitch", () => [{ Name: "", Activate: true, EventTypes: [AU_ICMP_DOWN], Actions: [auBlankAction(2)] },
+    { Name: "", Activate: true, EventTypes: [AU_ICMP_UP], Actions: [auBlankAction(2)] }]],
   ["linkFollow", () => ({ Name: "", Activate: true, EventTypes: [16], Actions: [auBlankAction(7)] })],
   ["linkTask", () => ({ Name: "", Activate: true, EventTypes: [17], Actions: [auBlankAction(2)] })],
   ["blank", auBlankTrigger],
 ];
+/* The triggers a template makes, always a list. */
+export const auFromTemplate = (key) => {
+  const mk = AU_TEMPLATES.find(([k]) => k === key)?.[1];
+  if (!mk) return [];
+  const made = mk();
+  return Array.isArray(made) ? made : [made];
+};
+/* The events any of a trigger's actions runs for (null: no action yet, every event can be chosen) -- the others are
+   greyed on the page (the user, 2026-12-14: 其他不支援的就disable). */
+export function auAllowedEvents(cat, actions) {
+  if (!(actions ?? []).length) return null;
+  const out = new Set();
+  for (const a of actions) for (const n of (cat?.actions ?? []).find((x) => x.n === Number(a.ActionType))?.events ?? []) out.add(n);
+  return out;
+}
+/* The kinds of action that run for one of the events (null: no event chosen yet, every kind can be). */
+export function auAllowedKinds(cat, events) {
+  if (!(events ?? []).length) return null;
+  return new Set((cat?.actions ?? []).filter((a) => (events ?? []).some((e) => a.events.includes(Number(e)))).map((a) => a.n));
+}
+/* The kind a new action of a trigger starts as: the first of the list's order that runs for its events. */
+export function auFirstKind(cat, events) {
+  const ok = auAllowedKinds(cat, events);
+  if (!ok) return 1;
+  for (const [, ks] of AU_KIND_GROUPS) for (const k of ks) if (ok.has(k)) return k;
+  return 1;
+}
 /* The kinds of action in three groups, for the kind's list. */
 export const AU_KIND_GROUPS = [["notify", [1]], ["config", [2, 3]], ["port", [6, 5, 4, 7, 9, 8, 10]]];
 /* A trigger's events in a few words: a group chosen whole by its name, the rest by theirs, past `max` a count. */
@@ -987,7 +1028,7 @@ export function auEventsSummary(t, events, cat, max = 4) {
     const all = (cat?.events ?? []).filter((e) => e.group === g);
     const sel = all.filter((e) => chosen.has(e.n));
     if (!sel.length) continue;
-    if (sel.length === all.length && all.length > 1) parts.push(t("au.sumGroup", { g: t("au.g." + g) }));
+    if (sel.length === all.length && all.length > 2) parts.push(t("au.sumGroup", { g: t("au.g." + g) }));
     else for (const e of sel) parts.push(auEventLabel(t, e.n, cat));
   }
   for (const n of chosen) if (!(cat?.events ?? []).some((e) => e.n === n)) parts.push("#" + n);

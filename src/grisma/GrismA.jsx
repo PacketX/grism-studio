@@ -867,7 +867,7 @@ function ConfigView({ ctx }) {
       <nav className="mgr-subnav ga-subnav">
         {SUBS.map(([id, n]) => (
           <button key={id} type="button" className={sub === id ? "on" : ""} onClick={() => setSub(id)}>
-            {t("cfg." + id)}{n ? <span className="ga-count">{n}</span> : null}</button>
+            {t("cfg." + id)}{n ? <span className="ga-count" title={id === "compare" ? "" : t("cfg.countTip", { n })}>{n}</span> : null}</button>
         ))}
       </nav>
       {sub !== "text" && sub !== "compare" && !CFG_PAGES.includes(sub) && cfg.other.length > 0 && (
@@ -2448,6 +2448,17 @@ function AutomationView({ ctx }) {
   }, [call]);
   useEffect(() => { if (cfg) load(false); }, [load, cfg]);
   useInterval(() => load(true), 10000, cfg && !!data);
+  // the ICMP page's 建立兩條切換規則 opens this page with the template asked for
+  const loaded = !!(data && list);
+  useEffect(() => {
+    if (!loaded) return;
+    let key = null;
+    try { key = sessionStorage.getItem("grisma-au-new"); sessionStorage.removeItem("grisma-au-new"); } catch { /* none */ }
+    const made = key ? A.auFromTemplate(key).slice(0, A.AU_MAX_TRIGGERS - list.length) : [];
+    if (!made.length) return;
+    setOpen(list.length);
+    setList([...list, ...made]);
+  }, [loaded]);
   if (!cfg) return <><p className="set-hint">{t("au.lead")}</p><p className="set-hint mgr-dim">{t("au.readOnly")}</p></>;
   if (!data || !list) return err ? <p className="set-hint err">{err}</p> : <p className="mgr-dim">{t("app.loading")}</p>;
   const cat = data.catalogue;
@@ -2465,11 +2476,12 @@ function AutomationView({ ctx }) {
   };
   const kindOf = (key) => { const a = cat.actions.find((x) => x.key === key); return a ? t("au.k." + A.AU_KINDS[a.n]) : key; };
   const add = (key) => {
-    const mk = A.AU_TEMPLATES.find(([k]) => k === key)?.[1];
-    if (!mk || list.length >= A.AU_MAX_TRIGGERS) return;
+    const made = A.auFromTemplate(key).slice(0, A.AU_MAX_TRIGGERS - list.length);
+    if (!made.length) return;
     setOpen(list.length);
-    setList([...list, mk()]);
+    setList([...list, ...made]);
   };
+
   const runs = data.status?.runs || [];
   return (
     <>
@@ -2558,7 +2570,7 @@ function AuTrigger({ t, tr, ti, cat, data, call, probs, open, onOpen, onClose, s
       </div>
       <div className="ga-au-row">
         <span className="ga-au-label">{t("au.events")}</span>
-        <AuEvents t={t} cat={cat} items={tr.EventTypes || []} setItems={(v) => set({ EventTypes: v })} />
+        <AuEvents t={t} cat={cat} items={tr.EventTypes || []} actions={acts} setItems={(v) => set({ EventTypes: v })} />
       </div>
       <div className="ga-au-row">
         <span className="ga-au-label">{t("au.actions")}</span>
@@ -2568,7 +2580,7 @@ function AuTrigger({ t, tr, ti, cat, data, call, probs, open, onOpen, onClose, s
               set={(p, r) => setAct(ai, p, r)} remove={() => set({ Actions: acts.filter((_, j) => j !== ai) })} />
           ))}
           <div><button className="copy-btn" disabled={acts.length >= A.AU_MAX_ACTIONS}
-            onClick={() => set({ Actions: [...acts, A.auBlankAction(1)] })}>{t("au.addAction")}</button></div>
+            onClick={() => set({ Actions: [...acts, A.auBlankAction(A.auFirstKind(cat, tr.EventTypes))] })}>{t("au.addAction")}</button></div>
         </div>
       </div>
     </div>
@@ -2577,9 +2589,12 @@ function AuTrigger({ t, tr, ti, cat, data, call, probs, open, onOpen, onClose, s
 
 /* The events: in words, and picked by group -- a group's box takes all of it, the traffic thresholds as a grid of
    direction and kind by threshold; one nothing here produces only shows when it is chosen. */
-function AuEvents({ t, cat, items, setItems }) {
+function AuEvents({ t, cat, items, actions, setItems }) {
   const [show, setShow] = useState(items.length === 0);
   const chosen = new Set(items.map(Number));
+  // an event none of the trigger's actions runs for is greyed -- still there to be unticked when it is chosen
+  const allowed = A.auAllowedEvents(cat, actions);
+  const can = (n) => !allowed || allowed.has(n);
   const order = cat.events.map((e) => e.n);
   const toggle = (ns, on) => {
     const next = new Set(chosen);
@@ -2587,33 +2602,40 @@ function AuEvents({ t, cat, items, setItems }) {
     setItems([...order.filter((n) => next.has(n)), ...[...next].filter((n) => !order.includes(n))]);
   };
   const box = (e) => (
-    <label key={e.n} className={"ga-au-ev" + (chosen.has(e.n) ? " on" : "") + (e.source ? "" : " ga-au-nosrc")} title={e.source ? "" : t("au.noSource")}>
-      <input type="checkbox" checked={chosen.has(e.n)} onChange={(x) => toggle([e.n], x.target.checked)} /> {A.auEventLabel(t, e.n, cat)}</label>);
+    <label key={e.n} className={"ga-au-ev" + (chosen.has(e.n) ? " on" : "") + (e.source ? "" : " ga-au-nosrc") + (can(e.n) ? "" : " ga-au-evoff")}
+      title={!can(e.n) ? t("au.evOff") : e.source ? "" : t("au.noSource")}>
+      <input type="checkbox" checked={chosen.has(e.n)} disabled={!can(e.n) && !chosen.has(e.n)} onChange={(x) => toggle([e.n], x.target.checked)} /> {A.auEventLabel(t, e.n, cat)}</label>);
+  const greyed = allowed && cat.events.some((e) => e.source && !allowed.has(e.n));
   return (
     <div className="ga-au-evs">
       <div className="ga-au-evsum">
         <span className={items.length ? "" : "mgr-dim"}>{A.auEventsSummary(t, items, cat, 8)}</span>
         <button className="mgr-link" onClick={() => setShow(!show)}>{show ? t("au.hideEvents") : t("au.pickEvents")}</button>
       </div>
+      {show && greyed && <p className="set-hint ga-au-evhint">{t("au.evOffHint")}</p>}
       {show && (
         <div className="ga-au-evpanel">
           {A.AU_GROUPS.map((g) => {
             const all = cat.events.filter((e) => e.group === g && (e.source || chosen.has(e.n)));
             if (!all.length) return null;
+            const usable = all.filter((e) => can(e.n));
             const n = all.filter((e) => chosen.has(e.n)).length;
+            const off = !usable.length;
             return (
               <div key={g} className="ga-au-evgroup">
-                <label className="ga-au-evg">
-                  <input type="checkbox" checked={n === all.length} ref={(el) => { if (el) el.indeterminate = n > 0 && n < all.length; }}
-                    onChange={(e) => toggle(all.map((x) => x.n), e.target.checked)} /> {t("au.g." + g)}
+                <label className={"ga-au-evg" + (off ? " ga-au-evoff" : "")} title={off ? t("au.evOff") : ""}>
+                  <input type="checkbox" checked={n > 0 && n === all.length} disabled={off && !n}
+                    ref={(el) => { if (el) el.indeterminate = n > 0 && n < all.length; }}
+                    onChange={(e) => toggle((e.target.checked ? usable : all).map((x) => x.n), e.target.checked)} /> {t("au.g." + g)}
                   <span className="mgr-dim"> {n}/{all.length}</span></label>
                 {g !== "traffic" ? <span className="ga-au-evlist">{all.map(box)}</span> : (
                   <table className="ga-au-thr"><tbody>{(cat.traffic || []).map(({ key, base }) => (
                     <tr key={key}><th>{t("au.trk." + key)}</th>
                       {(cat.thresholds || []).map((th, i) => {
                         const ev = base + i;
-                        return <td key={ev}><label className={"ga-au-ev" + (chosen.has(ev) ? " on" : "")} title={A.auEventLabel(t, ev, cat)}>
-                          <input type="checkbox" checked={chosen.has(ev)} onChange={(x) => toggle([ev], x.target.checked)} /> {A.auThreshold(th)}</label></td>;
+                        return <td key={ev}><label className={"ga-au-ev" + (chosen.has(ev) ? " on" : "") + (can(ev) ? "" : " ga-au-evoff")}
+                          title={can(ev) ? A.auEventLabel(t, ev, cat) : t("au.evOff")}>
+                          <input type="checkbox" checked={chosen.has(ev)} disabled={!can(ev) && !chosen.has(ev)} onChange={(x) => toggle([ev], x.target.checked)} /> {A.auThreshold(th)}</label></td>;
                       })}</tr>))}</tbody></table>)}
               </div>
             );
@@ -2640,6 +2662,9 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
     </span>), tip);
   const files = data.saved.includes(a.SetLocalTaskFilename) || !a.SetLocalTaskFilename ? data.saved : [a.SetLocalTaskFilename, ...data.saved];
   const never = events.length > 0 && !A.auRunsFor(cat, k, events);
+  const kinds = A.auAllowedKinds(cat, events);
+  // the ports watched matter for a port's events alone (link, traffic): not shown for the others
+  const portEvents = !events.length || events.some((n) => ["link", "traffic"].includes(cat.events.find((e) => e.n === Number(n))?.group));
   const onLog = k === 1 && events.map(Number).includes(A.AU_LOG_EVENT);
   const sent = onLog ? data.log?.sent?.[`${String(a.SendSyslogDestinationIpAddress || "").trim()}:${Number(a.SendSyslogDestinationPort) || 514}`] : null;
   const tryIt = async () => {
@@ -2656,7 +2681,8 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
         <input type="checkbox" checked={!!a.Activate} title={t("au.on")} onChange={(e) => set({ Activate: e.target.checked })} />
         <select className="ga-select" value={k} onChange={(e) => set(A.auChangeKind(a, e.target.value), true)}>
           {A.AU_KIND_GROUPS.map(([g, ks]) => <optgroup key={g} label={t("au.kg." + g)}>
-            {ks.map((n) => <option key={n} value={n}>{t("au.k." + A.AU_KINDS[n])}</option>)}</optgroup>)}
+            {ks.map((n) => { const off = kinds && !kinds.has(n) && n !== k;
+              return <option key={n} value={n} disabled={off}>{t("au.k." + A.AU_KINDS[n])}{off ? " — " + t("au.kindOff") : ""}</option>; })}</optgroup>)}
         </select>
         {(k === 1 || k === 3) && <button className="copy-btn" disabled={test?.busy} onClick={tryIt}>{test?.busy ? t("au.testing") : t("au.test")}</button>}
         <button className="ga-x ga-ml-auto" onClick={remove} aria-label={t("common.delete")}>×</button>
@@ -2691,7 +2717,7 @@ function AuAction({ t, a, cat, data, call, events, bad, set, remove }) {
             {data.ports.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>))}
         {A.AU_TARGET.has(k) && ports("LinkStateTargetPort", t("au.f.targets"))}
-        {A.AU_WATCH.has(k) && ports("LinkStateWatchPort", t("au.f.watch"), t("au.f.watchTip"))}
+        {A.AU_WATCH.has(k) && (portEvents || (a.LinkStateWatchPort ?? []).length > 0) && ports("LinkStateWatchPort", t("au.f.watch"), t("au.f.watchTip"))}
       </div>
       {onLog && <p className="set-hint">{t("au.logHint")}{sent ? " " + t("au.logSent", { n: sent.sent, f: sent.failed }) : ""}
         {sent?.failed > 0 && sent.error ? <span className="ga-bad-text"> {sent.error}</span> : null}</p>}
@@ -3482,32 +3508,33 @@ function IcmpView({ ctx }) {
   const [port, setPort] = useState("");
   const [ask, setAsk] = useState(false);
   const cfg = priv >= A.PRIV.config;
-  useEffect(() => { if (ic.data && !f) setF({ enable: ic.data.enable, sip: ic.data.sip, netmask: ic.data.netmask, target: ic.data.target, normal: ic.data.normal, fail: ic.data.fail }); }, [ic.data, f]);
+  useEffect(() => { if (ic.data && !f) setF({ enable: ic.data.enable, sip: ic.data.sip, netmask: ic.data.netmask, target: ic.data.target }); }, [ic.data, f]);
   useEffect(() => { if (ic.data && !port) setPort(ic.data.port || ""); }, [ic.data, port]);
   useInterval(ic.load, 3000, !!ic.data?.enable);
   const save = async () => {
     setBusy("save"); ic.setErr(""); setMsg("");
     try { await ic.save(f); setMsg(t("common.saved")); ic.load(); } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
   };
+  // the files the switching triggers apply (agent 0.20.0: what follows the check is 自動動作's)
+  const files = Object.keys(ic.data?.rules || {});
   const addRules = async () => {
     setBusy("rules"); ic.setErr(""); setMsg(""); setAsk(false);
     try {
-      const r = await ctx.call("/grisma/settings/icmp/rules", { method: "POST", body: { port, names: [ic.data.normal, ic.data.fail].filter(Boolean) } });
+      const r = await ctx.call("/grisma/settings/icmp/rules", { method: "POST", body: { port, names: files } });
       setMsg(r.done.map((d) => d.name + ":" + (d.added.length ? d.added.join(";") : t("icmp.rulesHad"))).join(" · "));
       ic.load();
     } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
   };
+  const makeSwitch = () => { try { sessionStorage.setItem("grisma-au-new", "icmpSwitch"); } catch { /* the page opens without it */ } ctx.setTab("automation"); };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
-  const sv = ic.data?.saved || [];
   const w = ic.data?.watch || {};
   const br = ic.data?.bridge || {};
+  const trs = ic.data?.triggers || [];
   const ports = (caps?.ports || []).map((x) => x.name).sort(A.comparePorts);
   const P = port || "P?";
-  const dirty = f && ic.data && ["enable", "sip", "netmask", "target", "normal", "fail"].some((k) => f[k] !== ic.data[k]);
-  const ruleLine = (key) => {
-    const name = ic.data?.[key];
-    if (!name) return <span className="mgr-dim">{t("icmp.noneChosen")}</span>;
-    const st = ic.data?.rules?.[key];
+  const dirty = f && ic.data && ["enable", "sip", "netmask", "target"].some((k) => f[k] !== ic.data[k]);
+  const ruleLine = (file) => {
+    const st = ic.data?.rules?.[file];
     if (!st) return <span className="mgr-dim">–</span>;
     if (st.error) return <span className="mgr-bad">{st.error}</span>;
     if (st.ok && (!port || st.port === port)) return <span className="mgr-ok">✓ {t("icmp.rulesOk", { p: st.port, f: st.back })}</span>;
@@ -3516,14 +3543,14 @@ function IcmpView({ ctx }) {
     if (!st.back || (port && st.port !== port)) miss.push(t("icmp.missBack", { p: P }));
     return <span className="mgr-bad">✗ {t("icmp.rulesMiss", { m: miss.join("、") })}</span>;
   };
-  const both = ic.data?.normal && ic.data?.fail;
-  const allOk = both && ["normal", "fail"].every((k) => ic.data.rules?.[k]?.ok && (!port || ic.data.rules[k].port === port));
-  const state = !ic.data ? "" : !ic.data.enable ? t("icmp.st.off") : w.mode === "fail" ? t("icmp.st.fail") : w.mode === "normal" ? t("icmp.st.normal") : t("icmp.st.none");
+  const allOk = files.length > 0 && files.every((k) => ic.data.rules[k]?.ok && (!port || ic.data.rules[k].port === port));
+  const st = !ic.data ? "" : !ic.data.enable ? "off" : w.state || "none";
+  const stCls = st === "down" ? "mgr-bad" : st === "up" ? "mgr-ok" : "mgr-dim";
   return (
     <>
       <div className="sys-card">
         <div className="sys-card-title">{t("icmp.title")}
-          <span className={"ga-ml-auto " + (!ic.data?.enable ? "mgr-dim" : w.mode === "fail" ? "mgr-bad" : "mgr-ok")}>{state}</span></div>
+          <span className={"ga-ml-auto " + stCls}>{st ? t("icmp.st." + st) : ""}</span></div>
         <p className="set-hint">{t("icmp.lead")}</p>
         <ol className="ga-icmp-how">
           <li>{t("icmp.how1", { mac: br.mac || "?", sip: f?.sip || "?" })}</li>
@@ -3539,14 +3566,23 @@ function IcmpView({ ctx }) {
               <label className="ml"><span>{t("net.mask")}</span><input className="mono" value={f.netmask} onChange={set("netmask")} /></label>
               <label className="ml"><span>{t("icmp.target")}</span><input className="mono" value={f.target} onChange={set("target")} /></label>
             </div>
-            <div className="mgr-row2">
-              <label className="ml"><span>{t("icmp.normal")}</span><select value={f.normal} onChange={set("normal")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
-              <label className="ml"><span>{t("icmp.fail")}</span><select value={f.fail} onChange={set("fail")}><option value="">–</option>{sv.map((n) => <option key={n} value={n}>{n.replace(/\.zip$/, "")}</option>)}</select></label>
-            </div>
           </fieldset>
         )}
         {cfg && <Saver t={t} busy={busy === "save"} err={ic.err} msg={msg} onSave={save} disabled={!dirty} />}
         {!cfg && ic.err && <p className="set-hint err">{ic.err}</p>}
+      </div>
+      <div className="sys-card ga-mt2 ga-icmp-acts">
+        <div className="sys-card-title">{t("icmp.actsTitle")}</div>
+        {trs.length ? <>
+          <p className="set-hint">{t("icmp.actsLead")}</p>
+          <ul className="ga-icmp-trs">{trs.map((tr) => (
+            <li key={tr.n} className={tr.on ? "" : "ga-off"}><span className="mgr-dim mono">#{tr.n}</span> {tr.name ? <b>{tr.name}</b> : null} {A.icmpTriggerText(t, tr)}</li>
+          ))}</ul>
+        </> : <p className="set-hint warn">{t("icmp.actsNone")}</p>}
+        <div className="mgr-buttons left">
+          {!trs.length && cfg && <button className="sys-refresh" onClick={makeSwitch}>{t("icmp.actsMake")}</button>}
+          <button className="copy-btn" onClick={() => ctx.setTab("automation")}>{t("icmp.actsGo")}</button>
+        </div>
       </div>
       <div className="sys-card ga-mt2">
         <div className="sys-card-title">{t("icmp.rulesTitle")}</div>
@@ -3557,15 +3593,13 @@ function IcmpView({ ctx }) {
             <option value="">–</option>{ports.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
         </div>
-        <dl className="mgr-kv">
-          <dt>{t("icmp.normal")}{ic.data?.normal ? " · " + ic.data.normal.replace(/\.zip$/, "") : ""}</dt><dd>{ruleLine("normal")}</dd>
-          <dt>{t("icmp.fail")}{ic.data?.fail ? " · " + ic.data.fail.replace(/\.zip$/, "") : ""}</dt><dd>{ruleLine("fail")}</dd>
-        </dl>
-        {cfg && (
+        {files.length ? (
+          <dl className="mgr-kv">{files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}</dl>
+        ) : <p className="mgr-dim">{t("icmp.noFiles")}</p>}
+        {cfg && files.length > 0 && (
           <div className="mgr-buttons left">
-            <button className="sys-refresh" disabled={!!busy || !both || !port || allOk || dirty} onClick={() => setAsk(true)}>
+            <button className="sys-refresh" disabled={!!busy || !port || allOk} onClick={() => setAsk(true)}>
               {busy === "rules" ? t("common.working") : t("icmp.addRules")}</button>
-            {dirty && <span className="mgr-dim">{t("icmp.saveFirst")}</span>}
           </div>
         )}
       </div>
@@ -3573,16 +3607,18 @@ function IcmpView({ ctx }) {
         <div className="sys-card ga-mt2">
           <div className="sys-card-title">{t("icmp.watchTitle")}</div>
           <dl className="mgr-kv">
-            <dt>{t("icmp.state")}</dt><dd>{state}{w.fails ? " · " + t("icmp.fails", { n: w.fails, of: w.fail_try || 2 }) : ""}</dd>
+            <dt>{t("icmp.state")}</dt><dd className={stCls}>{t("icmp.st." + st)}{w.fails ? " · " + t("icmp.fails", { n: w.fails, of: w.fail_try || 2 }) : ""}</dd>
+            {w.since ? <><dt>{t("icmp.since")}</dt><dd className="mono">{A.fmtTime(w.since)}</dd></> : null}
             <dt>{t("icmp.lastOk")}</dt><dd className="mono">{w.last_ok ? A.fmtTime(w.last_ok) : "–"}</dd>
             {w.error && <><dt>{t("icmp.error")}</dt><dd className="mgr-bad">{w.error}</dd></>}
           </dl>
-          {(w.switches || []).length > 0 && (
+          {(w.changes || []).length > 0 && (
             <table className="acct-table mgr-table ga-mt">
-              <thead><tr><th>{t("ev.time")}</th><th>{t("icmp.to")}</th><th>{t("icmp.why")}</th><th>{t("hist.rev", { rev: "" }).replace(/\s*#?\s*$/, "")}</th></tr></thead>
-              <tbody>{w.switches.slice().reverse().map((x, i) => (
+              <thead><tr><th>{t("ev.time")}</th><th>{t("icmp.to")}</th><th>{t("icmp.why")}</th></tr></thead>
+              <tbody>{w.changes.slice().reverse().map((x, i) => (
                 <tr key={i}><td className="mono mgr-nowrap">{A.fmtTime(x.ts)}</td>
-                  <td className={x.to === "fail" ? "mgr-bad" : "mgr-ok"}>{x.name}</td><td>{x.why}</td><td className="mono">#{x.rev}</td></tr>
+                  <td className={x.to === "down" ? "mgr-bad" : "mgr-ok"}>{t("icmp.st." + x.to)}{x.first ? <span className="mgr-dim"> · {t("icmp.first")}</span> : null}</td>
+                  <td>{x.why}</td></tr>
               ))}</tbody>
             </table>
           )}
@@ -3591,7 +3627,7 @@ function IcmpView({ ctx }) {
       {ask && (
         <Modal title={t("icmp.addRules")} onClose={() => setAsk(false)}>
           <div className="mgr-form">
-            <p>{t("icmp.askRules", { p: port, mac: br.mac, a: ic.data.normal.replace(/\.zip$/, ""), b: ic.data.fail.replace(/\.zip$/, "") })}</p>
+            <p>{t("icmp.askRules", { p: port, mac: br.mac, list: files.map((x) => x.replace(/\.zip$/, "")).join("、") })}</p>
             <pre className="ga-pre mono">{`filter F…\n  eth.dst == ${br.mac}\nrules local\n  to ${port}\nrules ${port}\n  match F… to local`}</pre>
             <div className="mgr-buttons">
               <button className="copy-btn" onClick={() => setAsk(false)}>{t("common.cancel")}</button>

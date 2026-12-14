@@ -7082,8 +7082,23 @@ group("GRISM-A automatic actions");
   const lt = GA.auLogTrigger();
   check("auLogTrigger: on 系統紀錄, one syslog action to fill in", lt.Activate && lt.EventTypes.length === 1
     && lt.EventTypes[0] === GA.AU_LOG_EVENT && GA.AU_LOG_EVENT === 100 && lt.Actions.length === 1 && lt.Actions[0].ActionType === 1);
-  check("its group comes first, with its words", GA.AU_GROUPS[0] === "log" && tz("au.g.log") === "系統紀錄"
-    && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "system_log", group: "log", source: true }] }) === "系統紀錄(每一行)");
+  check("its group comes first, with its words; the ICMP check's next", GA.AU_GROUPS[0] === "log" && tz("au.g.log") === "紀錄"
+    && GA.AU_GROUPS[1] === "icmp" && tz("au.g.icmp") === "ICMP 偵測"
+    && GA.auEventLabel(tz, 100, { events: [{ n: 100, key: "system_log", group: "log", source: true }] }) === "系統紀錄(每一行)"
+    && GA.auEventLabel(tz, 101, { events: [{ n: 101, key: "alert_log", group: "log", source: true }] }) === "告警紀錄(發生與解除)"
+    && GA.auEventLabel(te, 102, { events: [{ n: 102, key: "icmp_down", group: "icmp", source: true }] }) === "The ICMP target stops answering");
+  // agent 0.20.0 (the user: 送出syslog 就直接支援 選擇事件的系統紀錄以及告警紀錄 ... 其他不支援的就disable)
+  const cat3 = { events: [100, 101, 102, 103, 17].map((n) => ({ n, group: n === 17 ? "link" : n > 101 ? "icmp" : "log", source: true })),
+    actions: [{ n: 1, events: [100, 101] }, { n: 2, events: [17, 102, 103] }, { n: 7, events: [16, 17, 18, 31] }] };
+  const ev = (acts) => { const s = GA.auAllowedEvents(cat3, acts.map((k) => ({ ActionType: k }))); return s ? [...s].sort((x, y) => x - y).join() : "all"; };
+  check("auAllowedEvents: what the actions run for, every event while there is none", ev([1]) === "100,101" && ev([1, 2]) === "17,100,101,102,103"
+    && ev([]) === "all", [ev([1]), ev([1, 2]), ev([])].join(" | "));
+  check("auAllowedKinds / auFirstKind: a new action starts as one that runs", [...GA.auAllowedKinds(cat3, [102])].join() === "2"
+    && GA.auAllowedKinds(cat3, []) === null && GA.auFirstKind(cat3, [17]) === 2 && GA.auFirstKind(cat3, [100]) === 1 && GA.auFirstKind(cat3, []) === 1);
+  check("icmpTriggerText: the check's events and what follows",
+    GA.icmpTriggerText(tz, { events: [102], actions: [{ kind: 2, on: true, file: "Fail.zip" }] }) === "ICMP 目標失去回應 → 套用 Fail"
+    && GA.icmpTriggerText(te, { events: [103], actions: [] }).startsWith("The ICMP target answers again → "),
+    GA.icmpTriggerText(tz, { events: [102], actions: [{ kind: 2, on: true, file: "Fail.zip" }] }));
   check("a syslog server not filled in is a problem", GA.auProblems([lt], { ports: [], saved: [] })
     .some((p) => p.field === "SendSyslogDestinationIpAddress"));
   // 系統 › 狀態's services (Studio 2.418.0, the user: 狀態沒有目前服務的狀態)
@@ -7113,8 +7128,11 @@ group("GRISM-A automatic actions");
     && GA.auActionSummary(te, { ActionType: 6, Activate: true, LinkStateTargetPort: [] }) === "disable (no port yet)"
     && GA.auActionSummary(tz, { ActionType: 3, Activate: true, SetRemoteTaskHostname: "10.1.1.1", SetRemoteTaskFilename: "a.zip" }) === "在 10.1.1.1 套用 a",
     GA.auActionSummary(tz, { ActionType: 7, Activate: true, LinkStateTargetPort: ["P2", "P3"], LinkStateWatchPort: ["P1"] }));
-  check("AU_TEMPLATES: each makes a trigger with an action; every kind is in one group of the kinds' list",
-    GA.AU_TEMPLATES.every(([k, mk]) => { const x = mk(); return tz("au.tpl." + k) !== "au.tpl." + k && x.Actions.length === 1 && Array.isArray(x.EventTypes); })
+  check("AU_TEMPLATES: each makes triggers with one action (a blank one none); no syslog on anything but the logs; every kind in one group",
+    GA.AU_TEMPLATES.every(([k]) => { const xs = GA.auFromTemplate(k); return tz("au.tpl." + k) !== "au.tpl." + k && xs.length >= 1
+      && xs.every((x) => x.Actions.length === (k === "blank" ? 0 : 1) && Array.isArray(x.EventTypes)
+        && x.Actions.every((a) => a.ActionType !== 1 || x.EventTypes.every((n) => n === 100 || n === 101))); })
+    && GA.auFromTemplate("icmpSwitch").map((x) => x.EventTypes.join()).join("|") === "102|103" && GA.auFromTemplate("nope").length === 0
     && GA.AU_KIND_GROUPS.flatMap(([, ks]) => ks).sort((x, y) => x - y).join() === Object.keys(GA.AU_KINDS).join());
   check("auEventLabel: its words, a traffic event's threshold short", GA.auEventLabel(tz, 17, cat) === "埠斷線"
     && GA.auEventLabel(te, 34, cat) === "In: drops > 100 pps" && GA.auEventLabel(te, 40, cat) === "In: drops > 100M pps" && GA.auEventLabel(te, 99, cat) === "#99");
