@@ -3513,10 +3513,10 @@ function SnmpSyslogView({ ctx }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   const cfg = priv >= A.PRIV.config;
-  useEffect(() => { if (sn.data && !f) setF({ enabled: sn.data.enabled, community: sn.data.community, traps: (sn.data.traps || []).join("\n") }); }, [sn.data, f]);
+  useEffect(() => { if (sn.data && !f) setF({ enabled: sn.data.enabled, community: sn.data.community }); }, [sn.data, f]);
   const saveSnmp = async () => {
     setBusy("snmp"); sn.setErr(""); setMsg("");
-    try { await sn.save({ enabled: f.enabled, community: f.community.trim(), traps: A.splitList(f.traps.replace(/\n/g, ",")) }); setMsg(t("common.saved")); sn.load(); }
+    try { await sn.save({ enabled: f.enabled, community: f.community.trim() }); setMsg(t("common.saved")); sn.load(); }
     catch (e) { sn.setErr(e.message); } finally { setBusy(""); }
   };
   return (
@@ -3529,12 +3529,17 @@ function SnmpSyslogView({ ctx }) {
             <label className="ga-switch"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> {t("snmp.enabled")}</label>
             <div className="mgr-row2 ga-mt">
               <label className="ml"><span>{t("snmp.community")}</span><input value={f.community} onChange={(e) => setF({ ...f, community: e.target.value })} /></label>
-              <label className="ml"><span>{t("snmp.traps")}</span><textarea className="ga-hosts mono" rows={3} value={f.traps} placeholder="192.168.1.56" onChange={(e) => setF({ ...f, traps: e.target.value })} /></label>
             </div>
           </fieldset>
         )}
         {cfg && <Saver t={t} busy={busy === "snmp"} err={sn.err} msg={msg} onSave={saveSnmp} />}
         {!cfg && sn.err && <p className="set-hint err">{sn.err}</p>}
+      </div>
+      {/* the trap targets are the alerts' alone since agent 0.21.5 (the user, 2026-12-14: 直接把系統的snmp trap拿掉好了) */}
+      <div className="sys-card ga-mt2 ga-sl-moved">
+        <div className="sys-card-title">SNMP Trap</div>
+        <p className="set-hint">{t("snmp.trapMoved")}</p>
+        <button className="copy-btn" onClick={() => ctx.setTab("alertset")}>{t("snmp.trapGo")}</button>
       </div>
       {/* the syslog targets are automatic actions on 系統紀錄 since agent 0.18.0 (the user, 2026-12-14: 請把syslog合併到自動動作) */}
       <div className="sys-card ga-mt2 ga-sl-moved">
