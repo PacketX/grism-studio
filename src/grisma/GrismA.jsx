@@ -3896,6 +3896,16 @@ function IcmpView({ ctx }) {
   const [msg, setMsg] = useState("");
   const [ask, setAsk] = useState(false);
   const cfg = priv >= A.PRIV.config;
+  // the rules of targets taken out, still in configurations (the user, 2026-12-15: 把偵測目標拿掉 下方也要出現重新把規則從
+  // 設定檔移除的選項): read when the page opens, after what changes them here, and when the running configuration changes
+  const [left, setLeft] = useState(null);
+  const [askLeft, setAskLeft] = useState(null);     // { files: {name: bool}, running: bool } while it is asked
+  const { call } = ctx;
+  const loadLeft = useCallback(async () => {
+    try { setLeft(await call("/grisma/settings/icmp/left")); } catch { setLeft(null); }      // an agent before 0.24.1
+  }, [call]);
+  const runSha = ctx.running?.sha;
+  useEffect(() => { loadLeft(); }, [loadLeft, runSha]);
   const base = useMemo(() => A.icmpForm(ic.data), [ic.data]);
   useEffect(() => { if (base && !f) setF(base); }, [base, f]);
   useInterval(ic.load, 3000, !!ic.data?.enable);
@@ -3907,7 +3917,7 @@ function IcmpView({ ctx }) {
     setBusy("save"); ic.setErr(""); setMsg("");
     try {
       const r = await ic.save({ ...f, targets: f.targets.map((x) => ({ ...x, target: x.target.trim(), sip: x.sip.trim() })) });
-      ic.setData(r); setF(A.icmpForm(r)); setMsg(t("common.saved")); ic.load();
+      ic.setData(r); setF(A.icmpForm(r)); setMsg(t("common.saved")); ic.load(); loadLeft();
     } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
   };
   // the files the switching triggers apply (agent 0.20.0: what follows the check is 自動動作's)
@@ -3917,8 +3927,23 @@ function IcmpView({ ctx }) {
     try {
       const r = await ctx.call("/grisma/settings/icmp/rules", { method: "POST", body: { names: files } });
       setMsg(r.done.map((d) => d.name + ":" + (d.added.length ? d.added.join(";") : t("icmp.rulesHad"))).join(" · "));
-      ic.load();
+      ic.load(); loadLeft();
     } catch (e) { ic.setErr(e.message); } finally { setBusy(""); }
+  };
+  const leftFiles = left?.files || [];
+  const leftWho = (x) => x.left.map((l) => (l.target && l.port ? `${l.target}(${l.port})` : l.target || l.port)).join("、");
+  const openLeft = () => { setLeftErr(""); setAskLeft({ files: Object.fromEntries(leftFiles.map((x) => [x.name, true])), running: false }); };
+  const [leftErr, setLeftErr] = useState("");
+  const [leftMsg, setLeftMsg] = useState("");
+  const dropLeft = async () => {
+    setBusy("left"); setLeftErr(""); setLeftMsg("");
+    try {
+      const r = await call("/grisma/settings/icmp/left", { method: "POST",
+        body: { names: leftFiles.map((x) => x.name).filter((n) => askLeft.files[n]), running: askLeft.running && !!left.running } });
+      const got = [...(r.running ? [t("icmp.leftRun", { rev: r.running.rev })] : []), ...r.done.filter((d) => d.rules.length).map((d) => d.name)];
+      setLeftMsg(t("icmp.leftDone", { list: got.join("、") })); setAskLeft(null);
+      ic.load(); loadLeft(); if (r.running) ctx.loadRunning();
+    } catch (e) { setLeftErr(e.message); } finally { setBusy(""); }
   };
   const retell = async () => {
     setBusy("retell"); ic.setErr(""); setMsg("");
@@ -3934,6 +3959,7 @@ function IcmpView({ ctx }) {
   const br = ic.data?.bridge || {};
   const trs = ic.data?.triggers || [];
   const saved = ic.data?.targets || [];
+  const taken = f ? saved.filter((x) => !f.targets.some((y) => y.target.trim() === x.target)) : [];   // not saved yet
   const ports = (caps?.ports || []).map((x) => x.name).sort(A.comparePorts);
   const rows = w.targets || [];
   const ruleLine = (file, st0) => {
@@ -4003,6 +4029,8 @@ function IcmpView({ ctx }) {
             </table>
             {f.targets.length < max && <div className="ga-mt"><button type="button" className="copy-btn" onClick={addRow}>{t("icmp.tAdd")}</button></div>}
             {f.targets.length > 1 && probs.some((p) => p.field === "port") && <p className="set-hint warn">{t("icmp.tNeedPort")}</p>}
+            {f.enable && !f.targets.length && <p className="set-hint warn">{t("icmp.tNone")}</p>}
+            {left && taken.length > 0 && <p className="set-hint">{t("icmp.leftAfterSave", { list: taken.map(A.icmpTargetLabel).join("、") })}</p>}
           </fieldset>
         )}
         {cfg && <Saver t={t} busy={busy === "save"} err={ic.err} msg={msg} onSave={save} disabled={!dirty || probs.length > 0} />}
@@ -4010,7 +4038,7 @@ function IcmpView({ ctx }) {
         <div className="ga-icmp-rules">
           <div className="ga-icmp-sub">{t("icmp.rulesTitle")}</div>
           <p className="set-hint">{t("icmp.rulesLead2", { mac: br.mac || "?" })}</p>
-          {(files.length > 0 || showRunning) && (
+          {saved.length > 0 && (files.length > 0 || showRunning) && (
             <dl className="mgr-kv">
               {showRunning && <><dt>{t("icmp.running")}</dt><dd className="ga-icmp-running">{ruleLine("", ic.data.running)}</dd></>}
               {files.map((file) => <Fragment key={file}><dt>{file.replace(/\.zip$/, "")}</dt><dd>{ruleLine(file)}</dd></Fragment>)}
@@ -4033,6 +4061,23 @@ function IcmpView({ ctx }) {
             </div>
           )}
         </div>
+        {(leftFiles.length > 0 || left?.running || leftMsg) && (
+          <div className="ga-icmp-rules ga-icmp-left">
+            <div className="ga-icmp-sub">{t("icmp.leftTitle")}</div>
+            {(leftFiles.length > 0 || left?.running) && <>
+              <p className="set-hint">{t("icmp.leftLead")}</p>
+              <dl className="mgr-kv">
+                {left.running && <><dt>{t("icmp.running")}</dt><dd>{t("icmp.leftOf", { who: leftWho(left.running), n: left.running.rules.length })}</dd></>}
+                {leftFiles.map((x) => <Fragment key={x.file}><dt>{x.name}</dt><dd>{t("icmp.leftOf", { who: leftWho(x), n: x.rules.length })}</dd></Fragment>)}
+              </dl>
+              {cfg && <div className="mgr-buttons left">
+                <button className="sys-refresh" disabled={!!busy || dirty} onClick={openLeft}>{t("icmp.leftDrop")}</button>
+                {dirty && <span className="mgr-dim">{t("icmp.saveFirst")}</span>}
+              </div>}
+            </>}
+            {leftMsg && <p className="set-hint mgr-ok">{leftMsg}</p>}
+          </div>
+        )}
       </div>
       <div className="sys-card ga-mt2 ga-icmp-acts">
         <div className="sys-card-title">{t("icmp.actsTitle")}</div>
@@ -4079,6 +4124,33 @@ function IcmpView({ ctx }) {
             </table>
           )}
         </div>
+      )}
+      {askLeft && left && (
+        <Modal title={t("icmp.leftTitle2")} wide onClose={() => setAskLeft(null)}>
+          <div className="mgr-form ga-left-ask">
+            <p>{t("icmp.leftAsk")}</p>
+            {leftFiles.map((x) => (
+              <div key={x.file}>
+                <label className="ga-switch"><input type="checkbox" checked={!!askLeft.files[x.name]}
+                  onChange={(e) => setAskLeft({ ...askLeft, files: { ...askLeft.files, [x.name]: e.target.checked } })} /> <b>{x.name}</b></label>
+                <pre className="ga-pre mono">{x.rules.join("\n")}</pre>
+              </div>
+            ))}
+            {left.running && (
+              <div>
+                <label className="ga-switch"><input type="checkbox" checked={askLeft.running}
+                  onChange={(e) => setAskLeft({ ...askLeft, running: e.target.checked })} /> <b>{t("icmp.running")}</b> <span className="mgr-dim">{t("icmp.leftRunHint")}</span></label>
+                <pre className="ga-pre mono">{left.running.rules.join("\n")}</pre>
+              </div>
+            )}
+            {leftErr && <p className="set-hint err">{leftErr}</p>}
+            <div className="mgr-buttons">
+              <button className="copy-btn" onClick={() => setAskLeft(null)}>{t("common.cancel")}</button>
+              <button className="sys-refresh" disabled={busy === "left" || !(askLeft.running || leftFiles.some((x) => askLeft.files[x.name]))} onClick={dropLeft}>
+                {busy === "left" ? t("common.working") : t("icmp.leftGo")}</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {ask && (
         <Modal title={t("icmp.addRules")} onClose={() => setAsk(false)}>

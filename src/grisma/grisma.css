@@ -388,3 +388,5 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-filehint{margin-top:6px;}
 .ga-result .ga-said{flex-basis:100%; max-width:none;}
 .ga-hist-drawer .ga-actrow{margin-top:10px;}
+.ga-icmp-left{margin-top:14px;}
+.ga-left-ask .ga-pre{margin:4px 0 12px 22px; max-height:180px;}
