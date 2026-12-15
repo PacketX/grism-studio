@@ -638,7 +638,7 @@ function Overview({ ctx }) {
             <dl className="mgr-kv">
               <dt>{t("ov.revision")}</dt><dd className="mono">#{running.rev} · {A.fmtTime(running.ts)}</dd>
               <dt>{t("hist.who")}</dt><dd>{running.by || "–"} <span className="mgr-dim">{viaText(t, running.via)}</span></dd>
-              <dt>{t("cfg.rules")}</dt><dd>{t("ov.rulesSum", { blocks: sum.rules.length, rules: sum.rules.reduce((s, b) => s + b.rules.rules.length, 0) })}</dd>
+              <dt>{t("cfg.rules")}</dt><dd>{t("ov.rulesSum", A.countRules(sum))}</dd>
               <dt>{t("cfg.filters")}</dt><dd>{sum.filters.length}</dd>
               <dt>{t("cfg.outputs")}</dt><dd>{sum.outputs.length}</dd>
               {sum.macros.length > 0 && <><dt>{t("ov.macros")}</dt><dd className="mono">{sum.macros.map((b) => b.macro).join(", ")}</dd></>}
@@ -1207,7 +1207,7 @@ function RulesTab({ ctx, cfg, text, setText, canEdit }) {
   return (
     <div className="ga-rules">
       <p className="set-hint">{t("rules.lead")}</p>
-      {cfg.rules.length === 0 && <p className="mgr-empty">{t("rules.none")}</p>}
+      {cfg.rules.length === 0 && <p className="mgr-empty">{A.countRules(cfg).plain ? t("rules.inText", { n: A.countRules(cfg).plain }) : t("rules.none")}</p>}
       {cfg.rules.length > 1 && (
         <div className="acl-toolbar"><span className="acl-fold-all">
           <button className="copy-btn" disabled={keys.every((k) => open.has(k))} onClick={() => setOpen(new Set(keys))}>{t("rules.openAll")}</button>

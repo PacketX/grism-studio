@@ -103,9 +103,9 @@ export function modelName(n) {
 
 /* The line a node runs, named the way the release notes name it: the 7.x
    line is the arm64 one, 6.x the MIPS64 one, whatever the capabilities say; a GRISM-A switch is an x86_64
-   whitebox (the only packages there are; the AS4610 is not one). */
+   whitebox but for the AT4G ones (Edgecore's AS4610, a 32-bit ARM: the package's armel). */
 export function lineName(n) {
-  if (isGrismA(n)) return "x86_64";
+  if (isGrismA(n)) return /^(GRISM-)?AT4G\d/.test(String(n?.model || "")) ? "ARMv7" : "x86_64";
   const fw = String(n?.firmware || "");
   if (fw.startsWith("7.")) return "ARM64";
   if (fw.startsWith("6.")) return "MIPS64";

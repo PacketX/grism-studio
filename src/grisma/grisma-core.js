@@ -242,17 +242,19 @@ function readOutput(doc, b, toks) {
   return { id: toks[1].v.slice(1), attrs, items };
 }
 
-/* One rule line, as config.parse_rule: { num, match (null = every packet), ftype, outs, otype, fidAttr, outAttr }.
+/* One rule line, as config.parse_rule: { num, match (null = every packet), ftype, outs, otype, fidAttr, outAttr,
+   lbAttr } -- lbAttr the Go console's lbtype="5thash" beside a load balance, which the switch reads past.
    Throws with the agent's wording when the line is not a rule. */
 export function parseRule(text) {
   let toks = tokenize(text);
   let num = null;
   if (toks.length && !toks[0].q && !toks[0].attr && /^\d+$/.test(toks[0].v)) { num = Number(toks[0].v); toks = toks.slice(1); }
-  let fids = null, outs = null, ftype = "", otype = "", fidAttr = "", outAttr = "", mode = null;
+  let fids = null, outs = null, ftype = "", otype = "", fidAttr = "", outAttr = "", lbAttr = "", mode = null;
   for (const t of toks) {
     if (t.attr) {
       if (t.name === "fid-type") fidAttr = t.v;
       else if (t.name === "out-type") outAttr = t.v;
+      else if (t.name === "lbtype") lbAttr = t.v;
       else throw new Error(`unknown ${t.name}=: a rule takes fid-type= and out-type=`);
       continue;
     }
@@ -267,7 +269,7 @@ export function parseRule(text) {
   if (outs === null) throw new Error("a rule says where its packets go: ... to P2");
   if (fids !== null && !fids.length) throw new Error("`match` names one or more filters");
   if (!outs.length) throw new Error("`to` names one or more ports or outputs");
-  return { num, match: fids === null ? null : splitList(fids.join(" ")), ftype, outs: splitList(outs.join(" ")), otype, fidAttr, outAttr };
+  return { num, match: fids === null ? null : splitList(fids.join(" ")), ftype, outs: splitList(outs.join(" ")), otype, fidAttr, outAttr, lbAttr };
 }
 
 /* A rules block: { ingress: [...], rules: [{ ...rule, comments: [..] }], tail: [comments] } or null. */
@@ -438,6 +440,20 @@ export function readConfig(text) {
   return res;
 }
 
+/* How many ingresses and rules a configuration has, those written in a way the tables cannot show (a `regular` block
+   of plain elements) included: { blocks, rules, plain } -- plain = the ingresses that are in the text alone. */
+export function countRules(cfg) {
+  let blocks = cfg.rules.length, rules = cfg.rules.reduce((s, b) => s + b.rules.rules.length, 0), plain = 0;
+  for (const b of cfg.other) {
+    if (b.word !== "regular") continue;
+    for (const l of childLines(cfg.doc, b)) {
+      if (/^chain(\s|$)/.test(l.text)) { blocks++; plain++; }
+      else if (/^next(\s|$)/.test(l.text)) rules++;
+    }
+  }
+  return { blocks, rules, plain };
+}
+
 /* ---------- writing statements back ---------- */
 
 export function formatFilter(f) {
@@ -505,6 +521,7 @@ export function ruleText(r) {
   if (r.otype && r.otype !== "duplicate") parts.push(r.otype);
   if (r.fidAttr) parts.push("fid-type=" + quote(r.fidAttr));
   if (r.outAttr) parts.push("out-type=" + quote(r.outAttr));
+  if (r.lbAttr && r.otype === "load-balance") parts.push("lbtype=" + quote(r.lbAttr));
   return parts.join(" ");
 }
 

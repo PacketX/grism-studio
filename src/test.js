@@ -6098,6 +6098,9 @@ group("manager: node list");
     check("a GRISM-A switch with its signed Studio: opened in this page through the manager, while online",
       MG.gaStudioHere(here) && MG.canOpenStudio(here) && !MG.canOpenStudio({ ...here, state: { status: "offline" } })
       && MG.studioOf(here)?.own && !MG.gaStudioHere({ ...ga, studio: { source: "manager", reason: "unsigned" } }));
+    check("a GRISM-A switch's CPU: ARM for the AS4610s (AT4G24, AT4G48), x86_64 for the others",
+      ["GRISM-AT4G24", "GRISM-AT4G48", "AT4G48"].every((m) => MG.lineName({ ...ga, model: m }) === "ARMv7")
+      && ["GRISM-AH6T48", "GRISM-AF6T48", "GRISM-AH8T48", "GRISM-AH32", ""].every((m) => MG.lineName({ ...ga, model: m }) === "x86_64"));
     check("a GRISM-A switch: its line, no Studio, its own console", MG.lineName(ga) === "x86_64" && MG.isGrismA(ga)
       && !MG.canOpenStudio(ga) && MG.deviceConsoleUrl(ga) === "https://192.168.1.140/"
       && MG.studioOf({ ...ga, studio: { source: "manager", version: "2.388.3", reason: "unchecked" } }) === null
@@ -6941,8 +6944,13 @@ group("GRISM-A rule lines");
   for (const bad of ["match F1", "to", "match to P2", "10 match F1 to P2 bogus=1", "foo to P2"]) { try { R(bad); } catch { threw++; } }
   check("parseRule refuses what the agent refuses", threw === 5);
   for (const s of ["match F1 to P2", "match F1, F2 all to O1, P5 load-balance", "to drop", "match !F3 to P4, P5 fast-failover",
-                   'match F1 to P2 out-type="odd one"'])
+                   'match F1 to P2 out-type="odd one"', "to P5, P6 load-balance lbtype=5thash"])
     check("ruleText(parseRule(x)) === x: " + s, GA.ruleText(R(s)) === s);
+  check("ruleText: lbtype goes with the load balance", GA.ruleText({ ...R("to P5, P6 load-balance lbtype=5thash"), otype: "" }) === "to P5, P6");
+  {
+    const plain = GA.readConfig("rules P9\n  10 to P10\nregular\n  chain\n    in P25\n    next\n      out P26,P27\n  chain\n    in P4\n    next\n      fid F1\n      out P5\n    next\n      out P6 foo=1\n");
+    check("countRules: what only the text shows is counted too", JSON.stringify(GA.countRules(plain)) === JSON.stringify({ blocks: 3, rules: 4, plain: 2 }));
+  }
   check("ruleText leaves duplicate, the default, out", GA.ruleText(R("to P2, P3 duplicate")) === "to P2, P3");
   check("tokenize: quotes, escapes, attributes", JSON.stringify(GA.tokenize('a "b c" d="e f" g=h "i=j" "k\\"l\\nm"').map((t) => [t.v, t.attr ? t.name : ""]))
     === JSON.stringify([["a", ""], ["b c", ""], ["e f", "d"], ["h", "g"], ["i=j", ""], ['k"l\nm', ""]]));
