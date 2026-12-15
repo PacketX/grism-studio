@@ -140,6 +140,12 @@ export default function GrismA() {
   const [cand, setCandState] = useState(null);
   const [base, setBase] = useState(null);
   const undo = useRef({ past: [], future: [] });
+  // a saved configuration being edited (the user, 2026-12-15: 匯入匯出的設定檔要可以編輯存檔): { name, cli and sha as it was
+  // opened, stash: the candidate that was being edited, put back when the file is left }. The candidate is its text.
+  const [file, setFile] = useState(null);
+  const fileRef = useRef(null);
+  const [leave, setLeave] = useState(null);         // { then }: leaving the file with changes not saved, to be asked
+  const [savedNote, setSavedNote] = useState(null); // the answer to the last save of an edited file
   const [, bump] = useState(0);
   const [termOpen, setTermOpen] = useState(false);
 
@@ -225,27 +231,50 @@ export default function GrismA() {
     u.past.push(candRef.current);
     commitCand(u.future.pop(), baseRef.current ?? runRef.current?.sha ?? null);
   }, []);
-  const loadIntoEditor = useCallback((text) => {
+  const closeFile = useCallback(() => {
+    const f = fileRef.current;
+    if (!f) return;
+    fileRef.current = null; setFile(null); rulesOpen.set = null;
+    undo.current = f.stash.undo;
+    commitCand(f.stash.cand, f.stash.base);
+  }, []);
+  /* Out of the file being edited, then `then`: at once when nothing in it changed, else asked first. */
+  const leaveFile = useCallback((then) => {
+    const f = fileRef.current;
+    if (f && !A.sameText(candRef.current ?? "", f.cli)) { setLeave({ then }); return; }
+    closeFile();
+    then?.();
+  }, [closeFile]);
+  const loadIntoEditor = useCallback((text) => leaveFile(() => {
     setCand(text);
     baseRef.current = runRef.current?.sha ?? null;
     setBase(baseRef.current);
     setTab("config");
-  }, [setCand]);
+  }), [setCand, leaveFile]);
+  const editFile = useCallback((f) => leaveFile(() => {
+    const next = { ...f, stash: { cand: candRef.current, base: baseRef.current, undo: undo.current } };
+    fileRef.current = next; setFile(next); setSavedNote(null); rulesOpen.set = null;
+    undo.current = { past: [], future: [] };
+    commitCand(f.cli, null);
+    setTab("config");
+  }), [leaveFile]);
 
   const logout = useCallback(async () => {
     try { await api("/logout", { method: "POST" }); } catch { /* signed out either way */ }
-    setMe(null); setNotice(t("login.signedOut")); discard();
+    setMe(null); setNotice(t("login.signedOut"));
+    fileRef.current = null; setFile(null); setSavedNote(null); discard();
   }, [t, discard]);
 
   const priv = me?.priv || 0;
-  const dirty = cand !== null && running && !A.sameText(cand, running.cli);
-  const stale = cand !== null && running && base && base !== running.sha;
+  const dirty = file ? !A.sameText(cand ?? "", file.cli) : cand !== null && running && !A.sameText(cand, running.cli);
+  const stale = !file && cand !== null && running && base && base !== running.sha;
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
   const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["system", 1]];
   const sysPart = sysPartOf(tab);
   const [sysOpen, setSysOpen] = useState(true);
   const goSysPart = (k) => setTab(k === "settings" ? sysPageFor(priv) : k);
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
+                file, editFile, closeFile, leaveFile, savedNote, setSavedNote,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
   return (
@@ -276,7 +305,7 @@ export default function GrismA() {
                   <button key={id} className={"ws-btn" + ((id === "config" ? tab === "config" || CFG_PAGES.includes(tab)
                     : id === "ports" ? tab === "ports" || PORT_PAGES.includes(tab) : tab === id) ? " on" : "")}
                     onClick={() => setTab(pageOf(id))}>
-                    {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={t("cfg.dirty")} /> : null}</button>
+                    {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={file ? t("fe.dirtyTip", { name: file.name }) : t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
               <span className="mgr-spacer" />
@@ -322,6 +351,17 @@ export default function GrismA() {
                 </div>) : <div className="ga-page"><SysNav ctx={ctx} /><NetworkView ctx={ctx} /></div>)}
               {tab !== "terminal" && <PageFooter lang={lang} product={"GRISM-A Studio " + STUDIO_VERSION
                 + (caps?.device?.firmware ? " · GRISM-A " + caps.device.firmware : "") + (caps?.device?.agent ? " (agent " + caps.device.agent + ")" : "")} />}
+              {leave && file && (
+                <Modal title={t("fe.leaveTitle", { name: file.name })} warn onClose={() => setLeave(null)}>
+                  <div className="mgr-form">
+                    <p className="set-hint">{t("fe.leaveHint")}</p>
+                    <div className="mgr-buttons">
+                      <button className="copy-btn" onClick={() => setLeave(null)}>{t("fe.stay")}</button>
+                      <button className="sys-refresh ga-danger" onClick={() => { const then = leave.then; setLeave(null); closeFile(); then?.(); }}>{t("fe.drop")}</button>
+                    </div>
+                  </div>
+                </Modal>
+              )}
             </main>
           </>
         )}
@@ -910,10 +950,13 @@ function CellInput({ value, onCommit, className = "", list, placeholder, disable
 }
 
 function ConfigView({ ctx }) {
-  const { t, call, running, cand, setCand, discard, dirty, stale, priv, undo, doUndo, doRedo, caps } = ctx;
+  const { t, call, running, cand, setCand, discard, dirty, stale, priv, undo, doUndo, doRedo, caps, file } = ctx;
   const [sub0, setSub0] = useState("rules");
+  const [saving, setSaving] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const sub = CFG_PAGES.includes(ctx.tab) ? ctx.tab : sub0;
   const setSub = (id) => {
+    ctx.setSavedNote(null);                        // said once: another page and back does not say it again
     if (CFG_PAGES.includes(id)) { ctx.setTab(id); return; }
     if (CFG_PAGES.includes(ctx.tab)) ctx.setTab("config");
     setSub0(id);
@@ -928,6 +971,8 @@ function ConfigView({ ctx }) {
   const canEdit = priv >= A.PRIV.operator;
   useEffect(() => { call("/grisma/schema").then(setSchema).catch(() => {}); }, [call]);
   useEffect(() => { setCheck(null); }, [text]);
+  // a file opened: from its rules on; a result of the running configuration's is not its own
+  useEffect(() => { if (file) { setSub0("rules"); setResult(null); } }, [file]);
   useEffect(() => {
     const k = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.target?.tagName === "TEXTAREA" || e.target?.tagName === "INPUT") return;
@@ -938,27 +983,34 @@ function ConfigView({ ctx }) {
     return () => window.removeEventListener("keydown", k);
   }, [doUndo, doRedo]);
   if (!running) return <p className="mgr-dim">{t("app.loading")}</p>;
+  const ref = file ? file.cli : running.cli;             // what the changes are counted and compared against
   if (running.error && cand === null) return <p className="set-hint err">{t("cfg.unreadable", { e: running.error })}</p>;
-  const diff = A.diffCounts(A.diffLines(running.cli, text));
+  const diff = A.diffCounts(A.diffLines(ref, text));
   const runCheck = async () => {
     setCheck({ busy: true });
     try { setCheck(await call("/grisma/config/check", { method: "POST", body: { cli: text } })); }
     catch (e) { setCheck({ ok: false, error: e.message, line: A.errorLine(e.message, e.body?.line) }); }
   };
-  const ports = (caps?.ports || []).map((p) => p.name).sort(A.comparePorts);
-  const lists = (
-    <>
-    </>
-  );
+  // the file saved under its own name: checked by x2s there, nothing sent to the switch; back to the list, which says so
+  const saveFile = async () => {
+    setSaving(true); setCheck(null);
+    try {
+      const r = await call("/grisma/saved/save", { method: "POST", body: { name: file.name, cli: text, base: file.sha } });
+      ctx.closeFile(); ctx.setSavedNote(r); ctx.setTab("saved");
+    } catch (e) { setCheck({ ok: false, error: e.message, line: A.errorLine(e.message, e.body?.line), save: true }); }
+    finally { setSaving(false); }
+  };
   const SUBS = [["rules", cfg.rules.length], ["filters", cfg.filters.length], ["outputs", cfg.outputs.length], ["macros", cfg.macros.length], ["text", null], ["compare", dirty ? diff.added + diff.removed : null],
-    ["openflow", null], ["history", null], ["saved", null]];
+    ...(file ? [] : [["openflow", null], ["history", null], ["saved", null]])];
   return (
     <div className="ga-page ga-config">
-      {lists}
       <PendingBanner ctx={ctx} />
-      <div className="ga-cfgbar">
+      <div className={"ga-cfgbar" + (file ? " ga-filebar" : "")}>
         <div className="ga-cfgstate">
-          {dirty ? <span className="ga-chip warn">{t("cfg.dirtyN", { a: diff.added, r: diff.removed })}</span>
+          {file ? <>
+            <span className="ga-file-name">{t("fe.editing")} <b>{file.name}</b></span>
+            <span className={"ga-chip " + (dirty ? "warn" : "ok")}>{dirty ? t("fe.dirtyN", { a: diff.added, r: diff.removed }) : t("fe.clean")}</span>
+          </> : dirty ? <span className="ga-chip warn">{t("cfg.dirtyN", { a: diff.added, r: diff.removed })}</span>
             : <span className="ga-chip ok">{t("cfg.synced", { rev: running.rev })}</span>}
           {stale && <span className="ga-chip bad" title={t("cfg.staleTip")}>{t("cfg.stale")}</span>}
         </div>
@@ -966,12 +1018,19 @@ function ConfigView({ ctx }) {
         {canEdit && <>
           <button className="copy-btn" disabled={!undo.past.length} onClick={doUndo} title={t("cfg.undo") + " (Ctrl+Z)"}>↶</button>
           <button className="copy-btn" disabled={!undo.future.length} onClick={doRedo} title={t("cfg.redo") + " (Ctrl+Shift+Z)"}>↷</button>
+          {file ? <>
+            <button className="copy-btn" disabled={saving} onClick={() => ctx.leaveFile(() => ctx.setTab("saved"))}>{t("fe.leave")}</button>
+            <button className="copy-btn" disabled={saving} onClick={() => setCopyOpen(true)}>{t("fe.saveAs")}</button>
+            <button className="sys-refresh" disabled={!dirty || saving} onClick={saveFile}>{saving ? t("sv.busy") : t("fe.save")}</button>
+          </> : <>
           <button className="copy-btn" disabled={cand === null} onClick={discard}>{t("cfg.discard")}</button>
           <button className="copy-btn" disabled={check?.busy} onClick={runCheck}>{check?.busy ? t("cfg.checking") : t("cfg.check")}</button>
           <button className="sys-refresh" disabled={!dirty || !!running.pending} title={running.pending ? t("cfg.pendingFirst") : ""}
             onClick={() => { setResult(null); setCommitOpen(true); }}>{t("cfg.commit")}</button>
+          </>}
         </>}
       </div>
+      {file && <p className="set-hint ga-filehint">{t("fe.hint")}</p>}
       {stale && <p className="set-hint warn">{t("cfg.staleLong", { rev: running.rev, who: running.by || running.via || "?" })}</p>}
       {check && !check.busy && <CheckResult t={t} r={check} onLine={(n) => { setSub("text"); setJump(n); }} />}
       {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
@@ -985,18 +1044,20 @@ function ConfigView({ ctx }) {
         <p className="set-hint">{t("cfg.otherBlocks", { n: cfg.other.length, words: [...new Set(cfg.other.map((b) => b.word || "?"))].join(", ") })}
           {" "}<button className="mgr-link" onClick={() => setSub("text")}>{t("cfg.toText")}</button></p>
       )}
-      {sub === "rules" && <RulesTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
+      {sub === "rules" && <RulesTab key={file?.name || ""} ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "filters" && <FiltersTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "outputs" && <OutputsTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} />}
       {sub === "macros" && <MacrosTab ctx={ctx} cfg={cfg} text={text} setText={setCand} canEdit={canEdit} onText={() => setSub("text")} />}
       {sub === "text" && <TextTab t={t} call={call} text={text} setText={setCand} canEdit={canEdit} errLine={check?.ok === false ? check.line : 0}
         errMsg={check?.ok === false ? check.error : ""} jump={jump} />}
-      {sub === "compare" && <DiffView t={t} a={running.cli} b={text} aLabel={t("cfg.running", { rev: running.rev })} bLabel={t("cfg.candidate")} />}
+      {sub === "compare" && <DiffView t={t} a={ref} b={text} aLabel={file ? t("fe.asSaved", { name: file.name }) : t("cfg.running", { rev: running.rev })} bLabel={file ? t("fe.edited") : t("cfg.candidate")} />}
       {sub === "openflow" && <OpenFlowView ctx={ctx} />}
       {sub === "history" && <HistoryView ctx={ctx} />}
       {sub === "saved" && <SavedView ctx={ctx} embedded />}
       {commitOpen && <CommitDialog ctx={ctx} text={text} onClose={() => setCommitOpen(false)}
         onDone={(r) => { setCommitOpen(false); setResult(r); }} />}
+      {copyOpen && file && <SaveDialog ctx={ctx} copyOf={file.name} onClose={() => setCopyOpen(false)}
+        onDone={(_, r) => { setCopyOpen(false); ctx.closeFile(); ctx.setSavedNote(r); ctx.setTab("saved"); }} />}
     </div>
   );
 }
@@ -1010,7 +1071,7 @@ function CheckResult({ t, r, onLine }) {
   if (r.ok === false) {
     return (
       <div className="ga-result bad">
-        <b>{t("chk.refused")}</b> <span className="mono">{r.error}</span>
+        <b>{t(r.save ? "fe.notSaved" : "chk.refused")}</b> <span className="mono">{r.error}</span>
         {r.line > 0 && <> <button className="mgr-link" onClick={() => onLine(r.line)}>{t("chk.toLine", { n: r.line })}</button></>}
       </div>
     );
@@ -2168,10 +2229,10 @@ function RollbackDialog({ ctx, h, onClose, onDone }) {
 // event triggers see the same list. Save the running one, a revision or the editor's text; import a zip, a
 // run.xml or the CLI's text; download as any of the three; restore = a commit like any other.
 function SavedView({ ctx, embedded }) {
-  const { t, call, running, priv, loadRunning, loadIntoEditor } = ctx;
+  const { t, call, running, priv, loadRunning, loadIntoEditor, editFile, savedNote, setSavedNote } = ctx;
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(() => savedNote?.name ?? null);
   const [item, setItem] = useState(null);         // the selected one's text
   const [view, setView] = useState("now");
   const [ask, setAsk] = useState(null);            // {kind: save|import|rename|delete|restore, it}
@@ -2208,6 +2269,15 @@ function SavedView({ ctx, embedded }) {
         <input className="mgr-search" placeholder={t("sv.search")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <p className="set-hint">{t("sv.hint")}</p>
+      {savedNote && (
+        <div className={"ga-result " + ((savedNote.overlaps || []).length || (savedNote.icmp || []).length ? "warn" : "ok")}>
+          <b>{t("fe.saved", { name: savedNote.name })}</b> <span>{t("fe.savedHint")}</span>
+          {(savedNote.icmp || []).length > 0 && <div className="set-hint warn ga-said">{t("fe.icmp", { list: savedNote.icmp.map((x) => x.name ? `${x.name} (${x.target})` : x.target).join(", ") })}
+            {" "}<button className="mgr-link" onClick={() => ctx.setTab("icmp")}>{t("fe.toIcmp")}</button></div>}
+          <Overlaps t={t} list={savedNote.overlaps} />
+          <button className="copy-btn ga-ml-auto" onClick={() => setSavedNote(null)}>✕</button>
+        </div>
+      )}
       {err && <p className="set-hint err">{err}</p>}
       <div className="mgr-split">
         <div className="mgr-pane">
@@ -2256,7 +2326,8 @@ function SavedView({ ctx, embedded }) {
             <div className="ga-actrow">
               <div className="mgr-buttons left">
                 {op && !it.running && !it.error && <button className="sys-refresh" disabled={!!running?.pending} onClick={() => setAsk({ kind: "restore", it })}>{t("sv.restore")}</button>}
-                {op && item?.cli != null && <button className="copy-btn" onClick={() => loadIntoEditor(item.cli)}>{t("hist.load")}</button>}
+                {op && item?.cli != null && <button className="copy-btn ga-edit" title={t("fe.editTip")} onClick={() => editFile({ name: it.name, cli: item.cli, sha: item.sha })}>{t("fe.edit")}</button>}
+                {op && item?.cli != null && <button className="copy-btn" title={t("fe.loadTip")} onClick={() => loadIntoEditor(item.cli)}>{t("fe.load")}</button>}
                 {op && <button className="copy-btn" onClick={() => setAsk({ kind: "rename", it })}>{t("sv.rename")}</button>}
                 {op && <button className="copy-btn ga-danger" disabled={!!it.triggers} title={it.triggers ? t("sv.trigTip") : ""} onClick={() => setAsk({ kind: "delete", it })}>{t("sv.delete")}</button>}
               </div>
@@ -2307,10 +2378,10 @@ function svSource(t, s) {
   return s;
 }
 
-function SaveDialog({ ctx, rev, onClose, onDone }) {
+function SaveDialog({ ctx, rev, copyOf, onClose, onDone }) {
   const { t, call, running, cand, dirty } = ctx;
-  const [from, setFrom] = useState(rev ? "revision" : "running");
-  const [name, setName] = useState("");
+  const [from, setFrom] = useState(rev ? "revision" : copyOf ? "editor" : "running");
+  const [name, setName] = useState(copyOf ? copyOf + "-2" : "");
   const [comment, setComment] = useState("");
   const [overwrite, setOverwrite] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2322,13 +2393,13 @@ function SaveDialog({ ctx, rev, onClose, onDone }) {
       if (from === "revision") body.rev = rev;
       if (from === "editor") body.cli = cand;
       const r = await call("/grisma/saved/save", { method: "POST", body });
-      onDone(r.name);
+      onDone(r.name, r);
     } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (
-    <Modal title={rev ? t("sv.keepRevTitle", { rev }) : t("sv.save")} onClose={busy ? undefined : onClose}>
+    <Modal title={rev ? t("sv.keepRevTitle", { rev }) : copyOf ? t("fe.saveAsTitle", { name: copyOf }) : t("sv.save")} onClose={busy ? undefined : onClose}>
       <div className="mgr-form">
-        {!rev && (
+        {!rev && !copyOf && (
           <div className="ga-radio">
             <label><input type="radio" checked={from === "running"} onChange={() => setFrom("running")} /> {t("sv.fromRunning", { rev: running?.rev })}</label>
             <label className={cand != null && dirty ? "" : "mgr-dim"}><input type="radio" disabled={!(cand != null && dirty)} checked={from === "editor"} onChange={() => setFrom("editor")} /> {t("sv.fromEditor")}</label>
@@ -3905,7 +3976,7 @@ function IcmpView({ ctx }) {
         <ol className="ga-icmp-how">
           <li>{t("icmp.how1", { mac: br.mac || "?", sip: f?.sip || "?" })}</li>
           <li>{t("icmp.how2many")}</li>
-          <li>{t("icmp.how3", { n: w.fail_try || 2 })}</li>
+          <li>{t("icmp.how3", { n: w.fail_try || 2 })}{w.hold ? " " + t("icmp.hold", { s: w.hold }) : ""}</li>
           <li><b>{t("icmp.how4")}</b></li>
           {(f?.targets?.length || 0) > 1 && <li>{t("icmp.how5")}</li>}
         </ol>

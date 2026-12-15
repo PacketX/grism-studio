@@ -381,3 +381,10 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-bell-panel{width:400px; max-width:calc(100vw - 24px); padding:12px 14px; box-sizing:border-box;}
 .ga-bell-panel .alert-what .ga-sev{margin-right:4px;}
 .ga-bell-foot{display:flex; justify-content:flex-end; margin-top:10px; padding-top:8px; border-top:1px solid var(--line);}
+/* a saved configuration being edited: the bar says which, in the accent's colour, so it is not taken for the running one */
+.ga-filebar{border-left:4px solid var(--accent); padding-left:10px;}
+.ga-file-name{font-size:13.5px;}
+.ga-file-name b{color:var(--accent);}
+.ga-filehint{margin-top:6px;}
+.ga-result .ga-said{flex-basis:100%; max-width:none;}
+.ga-hist-drawer .ga-actrow{margin-top:10px;}
