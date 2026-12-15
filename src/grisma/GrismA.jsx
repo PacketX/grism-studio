@@ -547,14 +547,15 @@ function Overview({ ctx }) {
   const [sys, setSys] = useState(null);
   const [alerts, setAlerts] = useState(null);
   const [events, setEvents] = useState([]);
-  const load = useCallback(async () => {
-    const [s, y, a, e] = await Promise.allSettled([call("/grism/task/get_lite_statistics_json"), call("/grism/task/get_system_status"),
-      call("/grism/task/get_alerts"), call("/grism/task/get_events?limit=8")]);
-    if (s.status === "fulfilled") setStats(s.value);
-    if (y.status === "fulfilled") setSys(y.value);
-    if (a.status === "fulfilled") setAlerts(a.value);
-    if (e.status === "fulfilled") setEvents((e.value.events || []).slice().reverse());
-  }, [call]);
+  /* Each card as soon as its own answer is in: the system status reads the fans, which took up to 1.2 s on an
+     AS5835 (agent 0.23.4 keeps the sampler's reading), and every number used to wait for the slowest of the four
+     (the user: 首頁總覽進去會卡一陣子上面的數字才會跳出來). */
+  const load = useCallback(() => Promise.allSettled([
+    call("/grism/task/get_lite_statistics_json").then(setStats),
+    call("/grism/task/get_system_status").then(setSys),
+    call("/grism/task/get_alerts").then(setAlerts),
+    call("/grism/task/get_events?limit=8").then((e) => setEvents((e.events || []).slice().reverse())),
+  ]), [call]);
   useEffect(() => { load(); }, [load]);
   useInterval(load, 5000);
   const ports = (stats?.statistics || []).filter((p) => p.enable !== false);
@@ -3187,13 +3188,12 @@ function StatusView({ ctx }) {
   const [sys, setSys] = useState(null);
   const [vers, setVers] = useState(null);
   const [svcs, setSvcs] = useState(null);           // null: not read yet; false: an agent before 0.19.0 (no such call)
-  const load = useCallback(async () => {
-    const [s, v, sv] = await Promise.allSettled([call("/grism/task/get_system_status"), call("/grism/task/get_service_versions"),
-      call("/grisma/services")]);
-    if (s.status === "fulfilled") setSys(s.value);
-    if (v.status === "fulfilled") setVers(v.value);
-    setSvcs(sv.status === "fulfilled" ? sv.value : false);
-  }, [call]);
+  // each card as its own answer comes in, as the overview does (none waits for the slowest)
+  const load = useCallback(() => Promise.allSettled([
+    call("/grism/task/get_system_status").then(setSys),
+    call("/grism/task/get_service_versions").then(setVers),
+    call("/grisma/services").then(setSvcs, () => setSvcs(false)),
+  ]), [call]);
   useEffect(() => { load(); }, [load]);
   useInterval(load, 10000);
   const dev = caps?.device || {};
