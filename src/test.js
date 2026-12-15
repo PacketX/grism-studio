@@ -7146,6 +7146,32 @@ group("GRISM-A automatic actions");
         && GA.flowActionsText(te, "pop_vlan,output:P1,group:3") === "−VLAN → P1 → group 3",
       GA.overlapText(tz, o));
   }
+  {
+    const cfgA = GA.readConfig("filter F1\n  ip.src == 10.0.0.0/8\nrules P5\n  10 match F1 to P6\n  20 to P7\n  30 match F1 to P8\n");
+    const r1 = GA.rulesReach(cfgA, cfgA.rules[0]);
+    const cfgB = GA.readConfig("macro extend_grism\n  in P1-48\n  out P53\n  vlan_id_start 101\nrules P5\n  10 to P6\n");
+    const r2 = GA.rulesReach(cfgB, cfgB.rules[0]);
+    const cfgC = GA.readConfig("macro extend_grism\n  in P1-48\n  out P53\n  vlan_id_start 101\nfilter F1\n  ip.src == 10.0.0.0/8\nrules P5\n  10 match F1 to P6\n  20 match F1 to P7\nrules P5, P50\n  10 match F1 to P8\n");
+    const r3 = GA.rulesReach(cfgC, cfgC.rules[0]), r4 = GA.rulesReach(cfgC, cfgC.rules[1]);
+    const cfgD = GA.readConfig("filter F1\n  ip.src == 10.0.0.0/8\nrules P5\n  10 match F1 to P6\n");
+    check("rulesReach: under a rule with no condition nothing is reached; the macro's ports; the fixed row",
+      JSON.stringify(r1) === JSON.stringify({ dead: [2], why: { 2: "any" }, rest: "dead" })
+        && JSON.stringify(r2) === JSON.stringify({ dead: [0], why: { 0: "macro" }, rest: "macro" })
+        && JSON.stringify(r3) === JSON.stringify({ dead: [1], why: { 1: "macro" }, rest: "macro" })
+        && JSON.stringify(r4) === JSON.stringify({ dead: [], why: {}, rest: "none" })
+        && JSON.stringify(GA.rulesReach(cfgD, cfgD.rules[0])) === JSON.stringify({ dead: [], why: {}, rest: "none" }),
+      JSON.stringify([r1, r2, r3, r4]));
+  }
+  {
+    const one = (x) => JSON.stringify(GA.oneRuleWhy(GA.readConfig(x)));
+    check("oneRuleWhy: match-mode v4/v6, or any filter on an IPv6 address, allows one rule an ingress",
+      one("match-mode v4\n") === '{"mode":"v4"}' && one("match-mode none\n") === "null" && one("filter F1\n  ip.src == 10.0.0.1\nfilter F7\n  ipv6.src == fe80::1\n") === '{"filter":"F7"}'
+      && one("filter F1\n  ipv6\n  eth.dst == e4:9d:73:9d:02:4c\n") === "null", one("filter F7\n  ipv6.src == fe80::1\n"));
+    const c = GA.readConfig("output O3\n  port P5\nrules P5, P6\n  10 to P7\n");
+    check("backToIngress: the destinations that are the ingress, an output's port too",
+      GA.backToIngress(c, ["P5", "P6"], ["P6", "O3", "P7"]).join() === "P6,P5" && GA.backToIngress(c, ["P1-8"], ["P3"]).join() === "P3"
+      && !GA.backToIngress(c, ["P5"], ["drop"]).length && !GA.backToIngress(c, ["P5"], ["P7", "O9"]).length);
+  }
   check("icmpTriggerText: the check's events and what follows",
     GA.icmpTriggerText(tz, { events: [102], actions: [{ kind: 2, on: true, file: "Fail.zip" }] }) === "ICMP 目標失去回應 → 套用 Fail"
     && GA.icmpTriggerText(te, { events: [103], actions: [] }).startsWith("The ICMP target answers again → "),

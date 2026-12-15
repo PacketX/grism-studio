@@ -1110,26 +1110,52 @@ function CommitDialog({ ctx, text, onClose, onDone }) {
 }
 
 /* ---------------------------------------------------------------- rules */
+/* The rules, drawn as GRISM's 規則表 (the user, 2026-12-15: grism-A規則 入口頁面比照 grism的規則表畫面設計 比較清楚): a
+   table per ingress that folds to one line, rules that read as text, one of them edited at a time (a click on it),
+   a rule dragged by its grip, and the fixed last row for what no rule matched. The styles are GRISM's (.acl-*). */
 const ruleKey = (b, i) => b.start + ":" + i;
+const tableKey = (b) => A.joinList(b.rules.ingress);
+const EMPTY_RULE = { match: [], ftype: "", outs: [], otype: "", comments: [] };
+/* Which tables are open, by ingress, kept while the page is: a trip to the filters and back does not fold them. One
+   table opens by itself, several start folded, so the ingresses read as a list. */
+const rulesOpen = { set: null };
 
 function RulesTab({ ctx, cfg, text, setText, canEdit }) {
   const { t } = ctx;
-  const [editing, setEditing] = useState(null);          // ruleKey | "new:<blockStart>"
+  const [editing, setEditing] = useState(null);          // ruleKey | "new:<blockStart>:<at>"
   const [adding, setAdding] = useState(false);
-  const write = (b, rb) => setText(A.replaceBlock(text, b, rb ? A.formatRules(rb) : null));
+  const [open, setOpen0] = useState(() => rulesOpen.set || new Set(cfg.rules.length <= 1 ? cfg.rules.map(tableKey) : []));
+  const setOpen = (n) => { rulesOpen.set = n; setOpen0(n); };
+  const toggle = (k) => { const n = new Set(open); if (n.has(k)) n.delete(k); else n.add(k); setOpen(n); };
+  const write = (b, rb) => {
+    const was = tableKey(b), now = rb ? A.joinList(rb.ingress) : "";
+    if (was !== now && open.has(was)) {                  // its ingress changed: the table stays open under the new one
+      const n = new Set(open); n.delete(was); if (now) n.add(now);
+      setOpen(n);
+    }
+    setText(A.replaceBlock(text, b, rb ? A.formatRules(rb) : null));
+  };
   const addTable = (ingress) => {
     const words = A.splitList(ingress);
     if (!words.length) return;
     setText(A.insertBlock(text, "rules", A.formatRules({ ingress: words, rules: [{ match: null, outs: ["drop"], ftype: "", otype: "", comments: [] }], tail: [] })));
+    setOpen(new Set(open).add(A.joinList(words)));
     setAdding(false);
   };
+  const keys = cfg.rules.map(tableKey);
   return (
     <div className="ga-rules">
       <p className="set-hint">{t("rules.lead")}</p>
       {cfg.rules.length === 0 && <p className="mgr-empty">{t("rules.none")}</p>}
+      {cfg.rules.length > 1 && (
+        <div className="acl-toolbar"><span className="acl-fold-all">
+          <button className="copy-btn" disabled={keys.every((k) => open.has(k))} onClick={() => setOpen(new Set(keys))}>{t("rules.openAll")}</button>
+          <button className="copy-btn" disabled={!keys.some((k) => open.has(k))} onClick={() => setOpen(new Set())}>{t("rules.foldAll")}</button>
+        </span></div>
+      )}
       {cfg.rules.map((b) => (
-        <RulesTable key={b.start + ":" + b.head} ctx={ctx} cfg={cfg} b={b} canEdit={canEdit} editing={editing} setEditing={setEditing}
-          onWrite={(rb) => write(b, rb)} />
+        <RulesTable key={b.start} ctx={ctx} cfg={cfg} b={b} canEdit={canEdit} editing={editing} setEditing={setEditing}
+          isOpen={open.has(tableKey(b))} onToggle={() => toggle(tableKey(b))} onWrite={(rb) => write(b, rb)} />
       ))}
       {canEdit && (adding ? (
         <div className="ga-addrow">
@@ -1140,7 +1166,7 @@ function RulesTab({ ctx, cfg, text, setText, canEdit }) {
           </select>
           <button className="copy-btn" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
         </div>
-      ) : <button className="copy-btn ga-add" onClick={() => setAdding(true)}>＋ {t("rules.addTable")}</button>)}
+      ) : <div className="add-row"><button className="add-btn ga-add" onClick={() => setAdding(true)}>＋ {t("rules.addTable")}</button></div>)}
     </div>
   );
 }
@@ -1151,67 +1177,126 @@ function freePorts(ctx, cfg, b) {
   return (ctx.caps?.ports || []).map((p) => p.name).sort(A.comparePorts).filter((p) => !used.has(p));
 }
 
-function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
+function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, isOpen, onToggle, onWrite }) {
   const { t } = ctx;
   const rb = b.rules;
+  const n = rb.rules.length;
   const [askDel, setAskDel] = useState(false);
-  const set = (rules) => onWrite({ ...rb, rules });
-  const move = (i, d) => { const r = rb.rules.slice(); const [x] = r.splice(i, 1); r.splice(i + d, 0, x); set(r); setEditing(null); };
-  // an extend_grism on this group's ingress takes all its traffic (the user: 應該是整個規則的入口都接管)
+  const [headEdit, setHeadEdit] = useState(false);
+  const headRef = useRef(null);
+  const set = (rules) => { onWrite({ ...rb, rules }); setEditing(null); };
+  const moveTo = (from, to) => { const rs = rb.rules.slice(); const [x] = rs.splice(from, 1); rs.splice(to, 0, x); set(rs); };
+  const insertAt = (i, nr) => { const rs = rb.rules.slice(); rs.splice(i, 0, nr); set(rs); };
+  const { drag, bodyRef, startDrag } = useRowDrag(moveTo);
+  // an extend_grism on this group's ingress takes all its traffic (the user: 應該是整個規則的入口都接管), but for what a
+  // first rule with a filter takes before it: a group of that one rule works -- the ICMP check's way back is one
   const tk = A.extendGrismTakeover(cfg, b);
-  const dead = (i) => tk && tk.all && !(i === 0 && tk.firstWins);
+  const reach = A.rulesReach(cfg, b);
+  const dead = new Set(reach.dead);
+  const shares = !!(tk && tk.all && !dead.size);
+  const one = n > 1 ? A.oneRuleWhy(cfg) : null;
+  const newAt = String(editing || "").startsWith("new:" + b.start + ":") ? Number(editing.split(":")[2]) : -1;
+  // the ingress being edited: its changes are written at once, so a click elsewhere or Esc only closes it
+  useEffect(() => {
+    if (!headEdit) return undefined;
+    const onDown = (e) => { if (!headRef.current?.contains(e.target)) setHeadEdit(false); };
+    const onKey = (e) => { if (e.key === "Escape") setHeadEdit(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [headEdit]);
+  const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+  const editHead = isOpen && canEdit && headEdit;
+  const lands = drag && drag.to !== drag.from && drag.to !== drag.from + 1;
+  const dropCls = (i) => (!drag ? "" : (lands && drag.to === i ? " drop-before" : lands && drag.to === n && i === n - 1 ? " drop-after" : "")
+    + (drag.from === i ? " dragging" : ""));
+  const newEditor = (i) => (
+    <RuleEditor key={"new" + i} ctx={ctx} cfg={cfg} ingress={rb.ingress} n={i + 1} r={EMPTY_RULE} onCancel={() => setEditing(null)} onSave={(nr) => insertAt(i, nr)} />
+  );
   return (
-    <div className="sys-card ga-rtable">
-      <div className="ga-rtable-head">
-        <span className="ga-label">{t("rules.ingress")}</span>
-        {canEdit ? <ChipPicker t={t} items={rb.ingress} minOne placeholder={t("rules.pickIngress")} options={freePorts(ctx, cfg, b)}
-          setItems={(w) => w.length && onWrite({ ...rb, ingress: w })} />
-          : <b className="mono">{A.joinList(rb.ingress)}</b>}
-        <span className="mgr-dim">{t("rules.count", { n: rb.rules.length })}</span>
-        {tk && <span className="ga-state bad">{tk.all ? t("mac.egTakenAll") : t("mac.egTakenSome", { p: tk.ports.join(", ") })}</span>}
-        <span className="mgr-spacer" />
-        {canEdit && <button className="copy-btn" onClick={() => setAskDel(true)} title={t("rules.delTable")}>✕</button>}
+    <div className={"acl-table ga-rtbl" + (isOpen ? "" : " folded")} data-ingress={tableKey(b)}>
+      <div ref={headRef} className={"acl-table-head" + (editHead ? "" : " toggles")} title={editHead ? undefined : t(isOpen ? "rules.fold" : "rules.unfold")}
+        onClick={(e) => { if (!editHead && !e.target.closest("button, .acl-sum.editable")) onToggle(); }}>
+        <button type="button" className="acl-fold" aria-expanded={isOpen} title={t(isOpen ? "rules.fold" : "rules.unfold")} onClick={onToggle}>{isOpen ? "▾" : "▸"}</button>
+        {editHead ? (<>
+          <span className="acl-lbl">{t("rules.ingress")}</span>
+          <ChipPicker t={t} items={rb.ingress} minOne placeholder={t("rules.pickIngress")} options={freePorts(ctx, cfg, b)}
+            setItems={(w) => w.length && onWrite({ ...rb, ingress: w })} />
+          <button type="button" className="icon-btn acl-ok" title={t("rules.headDone")} onClick={() => setHeadEdit(false)}>✓</button>
+        </>) : (
+          <span className={"acl-sum" + (isOpen && canEdit ? " editable" : "")} title={isOpen && canEdit ? t("rules.headEditTip") : undefined}
+            onClick={isOpen && canEdit ? () => setHeadEdit(true) : undefined}>
+            <span className="acl-lbl">{t("rules.ingress")}</span>
+            <b className="acl-in-text">{A.joinList(rb.ingress)}</b>
+            {isOpen && canEdit && <span className="acl-pen" aria-hidden="true">✎</span>}
+          </span>
+        )}
+        {tk && <span className={"ga-state" + (shares ? "" : " bad")}>{shares ? t("mac.egShares") : tk.all ? t("mac.egTakenAll") : t("mac.egTakenSome", { p: tk.ports.join(", ") })}</span>}
+        <span className="acl-count">{t("rules.count", { n })}
+          {dead.size > 0 && <span className="acl-dead-n"> · {t("rules.deadN", { n: dead.size })}</span>}</span>
+        {canEdit && <span className="acl-tbtns">
+          <button type="button" className="icon-btn acl-tdel" title={t("rules.delTable")} onClick={() => setAskDel(true)}>✕</button></span>}
       </div>
-      {tk && (
-        <p className="set-hint warn ga-eg-note">
-          {tk.all ? t("mac.egNoteAll", { p: tk.ports.join(", ") }) : t("mac.egNoteSome", { p: tk.ports.join(", "), rest: tk.rest.join(", ") })}
-          {tk.all && tk.firstWins ? " " + t("mac.egNoteFirst") : ""}
-          {canEdit && (tk.all
-            ? <button className="copy-btn ga-eg-fix" onClick={() => onWrite(null)}>{t("mac.egDelGroup")}</button>
-            : <button className="copy-btn ga-eg-fix" onClick={() => onWrite({ ...rb, ingress: tk.rest })}>{t("mac.egDropPorts", { p: tk.ports.join(", ") })}</button>)}
-        </p>
-      )}
-      <table className="acct-table ga-rule-table">
-        <thead><tr><th className="ga-n">#</th><th>{t("rules.when")}</th><th>{t("rules.then")}</th><th>{t("rules.note")}</th>{canEdit && <th />}</tr></thead>
-        <tbody>
-          {rb.rules.map((r, i) => editing === ruleKey(b, i) ? (
-            <RuleEditor key={i} ctx={ctx} cfg={cfg} r={r} n={i + 1} onCancel={() => setEditing(null)}
-              onSave={(nr) => { const rs = rb.rules.slice(); rs[i] = nr; set(rs); setEditing(null); }} />
-          ) : (
-            <tr key={i} className={(canEdit ? "ga-clickrow" : "") + (dead(i) ? " ga-taken" : "")} title={dead(i) ? t("mac.egRowDead") : undefined}
-              onClick={() => canEdit && setEditing(ruleKey(b, i))}>
-              <td className="ga-n mono">{(i + 1) * 10}</td>
-              <td><RuleConds t={t} cfg={cfg} r={r} /></td>
-              <td><RuleOuts t={t} cfg={cfg} r={r} /></td>
-              <td className="mgr-dim ga-note">{(r.comments || []).join(" ")}</td>
-              {canEdit && <td className="mgr-act ga-rowops" onClick={(e) => e.stopPropagation()}>
-                <button className="copy-btn" disabled={i === 0} onClick={() => move(i, -1)} title={t("rules.up")}>↑</button>
-                <button className="copy-btn" disabled={i === rb.rules.length - 1} onClick={() => move(i, 1)} title={t("rules.down")}>↓</button>
-                <button className="copy-btn" disabled={rb.rules.length === 1} title={rb.rules.length === 1 ? t("rules.lastRule") : t("common.delete")}
-                  onClick={() => { set(rb.rules.filter((_, k) => k !== i)); setEditing(null); }}>✕</button>
-              </td>}
+      {isOpen && (<>
+        {tk && (
+          <p className={"set-hint ga-eg-note" + (shares ? "" : " warn")}>
+            {shares ? t("mac.egNoteShares") : !tk.all ? t("mac.egNoteSome", { p: tk.ports.join(", "), rest: tk.rest.join(", ") })
+              : t(tk.firstWins ? "mac.egNoteFirst" : "mac.egNoteAll", { p: tk.ports.join(", ") })}
+            {canEdit && !shares && (!tk.all
+              ? <button className="copy-btn ga-eg-fix" onClick={() => onWrite({ ...rb, ingress: tk.rest })}>{t("mac.egDropPorts", { p: tk.ports.join(", ") })}</button>
+              : tk.firstWins
+                ? <button className="copy-btn ga-eg-fix" onClick={() => set(rb.rules.slice(0, 1))}>{t("mac.egDelDead")}</button>
+                : <button className="copy-btn ga-eg-fix" onClick={() => onWrite(null)}>{t("mac.egDelGroup")}</button>)}
+          </p>
+        )}
+        {one && <p className="set-hint err ga-eg-note ga-one">{one.mode ? t("rules.oneMode", { m: one.mode, n }) : t("rules.oneFilter", { f: one.filter, n })}</p>}
+        <table className="acl-rules">
+          <thead><tr><th className="n">#</th><th>{t("rules.when")}</th><th className="act">{t("rules.then")}</th><th className="note">{t("rules.note")}</th><th className="btns" /></tr></thead>
+          <tbody ref={bodyRef}>
+            {rb.rules.map((r, i) => (
+              <Fragment key={i}>
+                {newAt === i && newEditor(i)}
+                {editing === ruleKey(b, i) ? (
+                  <RuleEditor ctx={ctx} cfg={cfg} ingress={rb.ingress} r={r} n={i + 1} onCancel={() => setEditing(null)}
+                    onSave={(nr) => { const rs = rb.rules.slice(); rs[i] = nr; set(rs); }} />
+                ) : (
+                  <tr className={"ga-rrow" + (canEdit ? " readrow" : "") + (dead.has(i) ? " dead" : "") + dropCls(i)}
+                    title={dead.has(i) ? t(reach.why[i] === "macro" ? "mac.egRowDead" : "rules.dead") : canEdit ? t("rules.rowEditTip") : undefined}
+                    onClick={canEdit ? () => setEditing(ruleKey(b, i)) : undefined}>
+                    <td className="n">{canEdit && n > 1 && (
+                      <span className="acl-grip" title={t("rules.dragTip")} aria-hidden="true"
+                        onPointerDown={(e) => { setEditing(null); startDrag(e, i); }} onClick={(e) => e.stopPropagation()}>⠿</span>)}{(i + 1) * 10}</td>
+                    <td><RuleConds t={t} cfg={cfg} r={r} /></td>
+                    <td className="act"><RuleOuts t={t} cfg={cfg} r={r} /><BackHint t={t} cfg={cfg} ingress={rb.ingress} outs={r.outs} /></td>
+                    <td className="note"><span className="acl-note-text">{(r.comments || []).join(" ")}</span></td>
+                    <td className="btns">{canEdit && (<>
+                      <button type="button" className="icon-btn" title={t("rules.insBelow")} onClick={stop(() => setEditing("new:" + b.start + ":" + (i + 1)))}>＋</button>
+                      <button type="button" className="icon-btn" disabled={n === 1} title={t(n === 1 ? "rules.lastRule" : "rules.delRule")}
+                        onClick={stop(() => set(rb.rules.filter((_, k) => k !== i)))}>✕</button>
+                    </>)}</td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+            {newAt === n && newEditor(n)}
+          </tbody>
+          <tfoot>
+            <tr className={"acl-rest" + (reach.rest === "dead" ? " dead" : "")}
+              title={reach.rest === "macro" ? undefined : t(reach.rest === "dead" ? "rules.restDead" : "rules.restTip")}>
+              <td className="n">—</td>
+              <td className="mod-tail-label">{t("rules.rest")}</td>
+              <td className="act"><span className="acl-tx-none">{t(reach.rest === "macro" ? "mac.egRest" : "rules.restAct")}</span></td>
+              <td className="note" />
+              <td className="btns"><span className="acl-lock" aria-hidden="true">🔒</span></td>
             </tr>
-          ))}
-          {editing === "new:" + b.start && (
-            <RuleEditor ctx={ctx} cfg={cfg} n={rb.rules.length + 1} r={{ match: [], ftype: "", outs: [], otype: "", comments: [] }}
-              onCancel={() => setEditing(null)} onSave={(nr) => { set(rb.rules.concat([nr])); setEditing(null); }} />
-          )}
-        </tbody>
-      </table>
-      {canEdit && editing !== "new:" + b.start && <button className="copy-btn ga-add" onClick={() => setEditing("new:" + b.start)}>＋ {t("rules.addRule")}</button>}
+          </tfoot>
+        </table>
+        {canEdit && <div className="add-row acl-add-row">
+          <button type="button" className="add-btn ga-add" disabled={newAt === n} onClick={() => setEditing("new:" + b.start + ":" + n)}>＋ {t("rules.addRule")}</button></div>}
+      </>)}
       {askDel && (
         <Modal title={t("rules.delTable")} warn onClose={() => setAskDel(false)}>
-          <p>{t("rules.delAsk", { ingress: A.joinList(rb.ingress), n: rb.rules.length })}</p>
+          <p>{t("rules.delAsk", { ingress: A.joinList(rb.ingress), n })}</p>
           <div className="mgr-buttons">
             <button className="copy-btn" onClick={() => setAskDel(false)}>{t("common.cancel")}</button>
             <button className="sys-refresh" onClick={() => { setAskDel(false); onWrite(null); }}>{t("common.delete")}</button>
@@ -1222,19 +1307,83 @@ function RulesTable({ ctx, cfg, b, canEdit, editing, setEditing, onWrite }) {
   );
 }
 
+/* A table's row dragged to another place by its grip, as GRISM's rules table does: a line where it would land, the
+   page scrolling under the pointer near its edges, Esc to let it be. Pointer events, so a touch screen drags too.
+   moveTo(from, to) once, at the drop. */
+function useRowDrag(moveTo) {
+  const [drag, setDrag] = useState(null);          // { from, to }: to = the gap it would go into
+  const bodyRef = useRef(null);
+  const ref = useRef(null);
+  const move = useRef(moveTo);
+  useEffect(() => { move.current = moveTo; });
+  const startDrag = (e, from) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    ref.current = { from, to: from, y0: e.clientY, y: e.clientY, moved: false };
+    setDrag({ from, to: from });
+  };
+  const dragging = drag != null;
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const d = ref.current;
+    const gap = (y) => {
+      const rows = [...(bodyRef.current?.querySelectorAll(":scope > tr.ga-rrow") || [])];
+      for (let i = 0; i < rows.length; i++) { const r = rows[i].getBoundingClientRect(); if (y < r.top + r.height / 2) return i; }
+      return rows.length;
+    };
+    const follow = () => { const to = gap(d.y); if (to !== d.to) { d.to = to; setDrag({ from: d.from, to }); } };
+    const onMove = (e) => { d.y = e.clientY; if (Math.abs(d.y - d.y0) > 3) d.moved = true; follow(); };
+    const tick = setInterval(() => {
+      if (!d.moved) return;
+      const edge = 56, h = window.innerHeight;
+      const v = d.y < edge ? d.y - edge : d.y > h - edge ? d.y - (h - edge) : 0;
+      if (v) { window.scrollBy(0, Math.max(-28, Math.min(28, Math.round(v / 2)))); follow(); }
+    }, 30);
+    const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
+    const end = () => { ref.current = null; setDrag(null); };
+    const onUp = () => {
+      end();
+      if (!d.moved) return;
+      // the click that ends a drag must not open the row it ends over
+      document.addEventListener("click", swallow, true);
+      setTimeout(() => document.removeEventListener("click", swallow, true), 0);
+      if (d.to !== d.from && d.to !== d.from + 1) move.current(d.from, d.to > d.from ? d.to - 1 : d.to);
+    };
+    const onKey = (e) => { if (e.key === "Escape") end(); };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", end);
+    document.addEventListener("keydown", onKey);
+    document.body.classList.add("acl-dragging");
+    return () => {
+      clearInterval(tick);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", end);
+      document.removeEventListener("keydown", onKey);
+      document.body.classList.remove("acl-dragging");
+    };
+  }, [dragging]);
+  return { drag, bodyRef, startDrag };
+}
+
+/* A rule's conditions and its action as text (GRISM's CondsText / ActionText). */
 function RuleConds({ t, cfg, r }) {
-  if (!r.match) return <span className="mgr-dim">{t("rules.any")}</span>;
+  if (!r.match) return <span className="acl-tx-empty">{t("rules.any")}</span>;
   const join = r.ftype === "all" ? t("rules.and") : t("rules.or");
   return (
-    <span className="ga-conds">
+    <span className="acl-tx">
       {r.match.map((w, i) => {
         const d = A.describeFilter(cfg, w);
+        // GRISM's "not F2" is nothing x2s knows: it looks for a filter called !F2 and refuses the configuration
+        const tip = d.neg ? t("rules.noNot") : d.missing ? t("rules.noSuchFilter") : (d.conds || []).join(d.all ? " AND " : " OR ") || t("filters.empty");
         return (
           <Fragment key={i}>
-            {i > 0 && <span className="ga-join">{join}</span>}
-            <span className={"ga-chip f" + (d.missing ? " bad" : "")} title={d.missing ? t("rules.noSuchFilter") : (d.conds || []).join(d.all ? " AND " : " OR ") || t("filters.empty")}>
-              {d.neg && <span className="ga-neg">{t("rules.not")}</span>}{w.replace(/^!/, "")}
-              {!d.missing && d.conds?.length > 0 && <span className="ga-chip-sub">{d.conds[0]}{d.conds.length > 1 ? " …" : ""}</span>}
+            {i > 0 && <span className="acl-w">{join}</span>}
+            <span className={"acl-tok" + (d.neg || d.missing ? " ga-missing" : "")} title={tip}>
+              <code>{w}</code>
+              {d.neg ? <span className="nm">{t("rules.notTag")}</span> : d.missing ? <span className="nm">{t("rules.missing")}</span>
+                : d.conds?.length > 0 && <span className="nm">{d.conds[0]}{d.conds.length > 1 ? " …" : ""}</span>}
             </span>
           </Fragment>
         );
@@ -1245,25 +1394,35 @@ function RuleConds({ t, cfg, r }) {
 
 function RuleOuts({ t, cfg, r }) {
   const outs = r.outs.map((w) => A.describeOut(cfg, w));
-  if (outs.length === 1 && outs[0].kind === "drop") return <span className="ga-drop">{t("rules.drop")}</span>;
+  if (outs.length === 1 && outs[0].kind === "drop") return <span className="acl-tx-drop">{t("rules.drop")}</span>;
   const verb = r.otype === "load-balance" ? t("rules.lb") : r.otype === "fast-failover" ? t("rules.ff") : outs.length > 1 ? t("rules.dup") : t("rules.to");
   return (
-    <span className="ga-conds">
-      <span className="ga-verb">{verb}</span>
+    <span className="acl-tx">
+      <span className="acl-w acl-verb">{verb}</span>
       {outs.map((o, i) => (
-        <span key={i} className={"ga-chip " + (o.kind === "missing" ? "bad" : o.kind === "drop" ? "drop" : o.kind === "output" ? "o" : "p")}
-          title={o.kind === "output" ? [o.port, o.mods].filter(Boolean).join(" · ") : o.kind === "missing" ? t("rules.noSuchOutput") : ""}>
-          {o.text}{o.kind === "output" && o.port ? <span className="ga-chip-sub">{o.port}{o.mods ? " · " + o.mods : ""}</span> : null}
+        <span key={i} className={"acl-tok dest" + (o.kind === "missing" ? " ga-missing" : "")}
+          title={o.kind === "output" ? [o.port, o.mods].filter(Boolean).join(" · ") : o.kind === "missing" ? t("rules.noSuchOutput") : undefined}>
+          <code>{o.text}</code>
+          {o.kind === "output" && o.port && <span className="nm">{o.port}{o.mods ? " · " + o.mods : ""}</span>}
+          {o.kind === "missing" && <span className="nm">{t("rules.missing")}</span>}
+          {i < outs.length - 1 && <span className="acl-sep">{t("rules.sep")}</span>}
         </span>
       ))}
     </span>
   );
 }
 
+function BackHint({ t, cfg, ingress, outs }) {
+  const back = A.backToIngress(cfg, ingress, outs);
+  return back.length ? <div className="set-hint warn ga-back">{t("rules.back", { p: back.join(", ") })}</div> : null;
+}
+
 /* One rule being edited: its filters (picked from the document's), any/all, where it sends (ports, outputs, a
-   drop), how several destinations share the packets, and its note (the comment line above it). */
-function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
+   drop), how several destinations share the packets, and its note (the comment line above it). ✓ or a click
+   elsewhere keeps it, Esc lets it be; with no destination yet it stays open, saying so. */
+function RuleEditor({ ctx, cfg, ingress, r, n, onSave, onCancel }) {
   const { t } = ctx;
+  const rowRef = useRef(null);
   const [match, setMatch] = useState(r.match || []);
   const [ftype, setFtype] = useState(r.ftype || "");
   const [outs, setOuts] = useState(r.outs.filter((o) => o !== "drop" && o !== "0"));
@@ -1275,24 +1434,43 @@ function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
   const outputs = cfg.outputs.map((b) => "O" + b.output.id);
   const ports = (ctx.caps?.ports || []).map((p) => p.name).sort(A.comparePorts);
   const probs = drop || outs.length < 2 ? [] : A.ruleProblems({ outs, otype });
-  const ok = (drop || outs.length > 0) && !probs.length;
+  const hasNot = match.some((w) => w.startsWith("!"));       // typed in the text tab: x2s refuses it
+  const ok = (drop || outs.length > 0) && !probs.length && !hasNot;
   const save = () => {
     if (!ok) return;
     onSave({ ...r, match: match.length ? match : null, ftype: match.length > 1 ? ftype : (ftype === "all" ? "" : ftype),
              outs: drop ? ["drop"] : outs, otype: drop || outs.length < 2 ? "" : otype,
              comments: note === note0 ? r.comments || [] : note.trim() ? [note.trim()] : [] });
   };
+  const [was] = useState(() => JSON.stringify([match, ftype, outs, drop, otype, note]));
+  const leave = { changed: JSON.stringify([match, ftype, outs, drop, otype, note]) !== was, ok, save, onCancel };
+  const latest = useRef(leave);
+  useEffect(() => { latest.current = leave; });
   useEffect(() => {
-    const k = (e) => { if (e.key === "Escape") onCancel(); };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onCancel]);
+    const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
+    const onDown = (e) => {
+      const el = e.target;
+      if (!(el instanceof Element) || rowRef.current?.contains(el) || el.closest(".modal-scrim")) return;
+      const l = latest.current;
+      if (!l.changed) l.onCancel();
+      else if (l.ok) l.save();
+      else {                                             // not finished: it stays, and the click does nothing else
+        document.addEventListener("click", swallow, true);
+        setTimeout(() => document.removeEventListener("click", swallow, true), 400);
+      }
+    };
+    const onKey = (e) => { if (e.key === "Escape") latest.current.onCancel(); };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
+  }, []);
   return (
-    <tr className="ga-editrow">
-      <td className="ga-n mono">{n * 10}</td>
+    <tr ref={rowRef} className="editing ga-editrow">
+      <td className="n">{n * 10}</td>
       <td>
         <ChipPicker t={t} items={match} setItems={setMatch} options={filters} placeholder={t("rules.pickFilter")}
-          allowNeg emptyText={t("rules.any")} />
+          emptyText={t("rules.any")} />
+        {hasNot && <div className="set-hint err">{t("rules.noNot")}</div>}
         {match.length > 1 && (
           <span className="acct-seg ga-seg">
             <button className={ftype !== "all" ? "on" : ""} onClick={() => setFtype("")}>{t("rules.anyOf")}</button>
@@ -1300,7 +1478,7 @@ function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
           </span>
         )}
       </td>
-      <td>
+      <td className="act">
         <label className="ga-check"><input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} /> {t("rules.drop")}</label>
         {!drop && <ChipPicker t={t} items={outs} setItems={setOuts} placeholder={t("rules.pickOut")}
           groups={[{ label: t("rules.grpOutputs"), values: outputs }, { label: t("rules.grpPorts"), values: ports }]} />}
@@ -1313,25 +1491,23 @@ function RuleEditor({ ctx, cfg, r, n, onSave, onCancel }) {
         )}
         {!drop && !outs.length && <div className="set-hint err">{t("rules.needOut")}</div>}
         {probs.map((k) => <div key={k} className="set-hint err">{t("rules." + k)}</div>)}
+        {!drop && <BackHint t={t} cfg={cfg} ingress={ingress} outs={outs} />}
       </td>
-      <td><input className="ga-cell" value={note} placeholder={t("rules.notePh")} onChange={(e) => setNote(e.target.value)}
+      <td className="note"><input value={note} placeholder={t("rules.notePh")} onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") save(); }} /></td>
-      <td className="mgr-act">
-        <button className="sys-refresh" disabled={!ok} onClick={save}>✓</button>
-        <button className="copy-btn" onClick={onCancel}>{t("common.cancel")}</button>
+      <td className="btns">
+        <button type="button" className="icon-btn acl-ok" disabled={!ok} title={t("rules.rowDone")} onClick={save}>✓</button>
+        <button type="button" className="icon-btn ga-cancel" onClick={onCancel}>{t("common.cancel")}</button>
       </td>
     </tr>
   );
 }
 
-/* Values as chips, added from a picker or typed (a port, an output, a filter), removed by their ×; a filter chip
-   can be negated (!F1). */
 /* Chosen values as chips, and a dropdown that always lists every value not chosen yet (the user, 2026-12-11: 規則入口的
    下拉有點怪 設定後就不能再改其他 送往也是 -- a text box with a datalist lists only what matches the text already in it).
    groups: [{label, values}] or options: [values]; minOne: the last chip cannot be taken away. */
-function ChipPicker({ t, items, setItems, options, groups, placeholder, allowNeg, emptyText, minOne, labelOf }) {
-  const bare = (x) => x.replace(/^!/, "");
-  const chosen = new Set(items.map(bare));
+function ChipPicker({ t, items, setItems, options, groups, placeholder, emptyText, minOne, labelOf }) {
+  const chosen = new Set(items);
   const gs = (groups || [{ label: "", values: options || [] }]).map((g) => ({ ...g, values: g.values.filter((v) => !chosen.has(v)) }))
     .filter((g) => g.values.length);
   const opt = (v) => <option key={v} value={v}>{labelOf ? labelOf(v) : v}</option>;
@@ -1340,9 +1516,7 @@ function ChipPicker({ t, items, setItems, options, groups, placeholder, allowNeg
       {items.length === 0 && emptyText && <span className="mgr-dim">{emptyText}</span>}
       {items.map((x, i) => (
         <span key={x + i} className="ga-chip edit">
-          {allowNeg && <button className={"ga-negbtn" + (x.startsWith("!") ? " on" : "")} title={t("rules.negate")}
-            onClick={() => setItems(items.map((y, k) => (k === i ? (y.startsWith("!") ? y.slice(1) : "!" + y) : y)))}>{t("rules.not")}</button>}
-          <span className="mono">{bare(x)}</span>
+          <span className="mono">{x}</span>
           {!(minOne && items.length === 1) && <button className="ga-x" onClick={() => setItems(items.filter((_, k) => k !== i))} aria-label={t("common.delete")}>×</button>}
         </span>
       ))}

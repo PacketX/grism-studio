@@ -60,22 +60,11 @@ table.acct-table td.num, table.acct-table th.num{text-align:right;}
 .ga-chip.f{border-color:rgba(var(--accent-rgb),.6);}
 .ga-chip.o{border-color:var(--accent-2);}
 .ga-chip.drop{border-color:var(--notmatch); color:var(--notmatch);}
-.ga-chip-sub{color:var(--txt-dim); font-size:11px; margin-left:4px; max-width:260px; overflow:hidden; text-overflow:ellipsis;}
 .ga-chip.edit{padding-right:3px;}
 .ga-x{background:none; border:none; color:var(--txt-dim); cursor:pointer; font-size:14px; line-height:1; padding:0 3px;}
 .ga-x:hover{color:var(--notmatch);}
-.ga-neg{color:var(--notmatch); margin-right:3px; font-family:inherit;}
 /* 非 shows only when it is on; off, it is hidden and comes up faintly under the pointer as the way to switch it on (the
    user: 出現非有點明顯 很像已經設定的) -- it keeps its room so the chip does not move */
-.ga-negbtn{background:none; border:1px dashed transparent; color:var(--txt-faint); border-radius:4px; font-size:11px; padding:0 3px; cursor:pointer;
-  opacity:0; transition:opacity .12s;}
-.ga-chip:hover .ga-negbtn, .ga-negbtn:focus-visible{opacity:.55;}
-.ga-negbtn:hover{opacity:1; border-color:var(--txt-faint);}
-.ga-negbtn.on{opacity:1; color:#fff; background:var(--notmatch); border:1px solid var(--notmatch); font-weight:600;}
-.ga-conds{display:inline-flex; gap:5px; align-items:center; flex-wrap:wrap;}
-.ga-join{font-size:11.5px; color:var(--txt-dim);}
-.ga-verb{font-size:12px; color:var(--txt-dim); margin-right:2px;}
-.ga-drop{color:var(--notmatch); font-weight:600; font-size:13px;}
 /* the number beside a pipeline tab (the user, 2026-12-14: 巨集旁邊的數字可以再清楚一點): a pill of its own, not faint text */
 .ga-count{display:inline-block; margin-left:6px; min-width:18px; padding:0 6px; box-sizing:border-box; border-radius:9px;
   font-size:11px; font-weight:700; line-height:17px; text-align:center; font-variant-numeric:tabular-nums;
@@ -101,17 +90,9 @@ button.on > .ga-count{background:var(--accent-ink); color:var(--accent); border-
 .ga-cell:focus{border-color:var(--accent); outline:none;}
 .ga-cell.ga-short{width:70px;}
 .ga-inline{display:inline-flex; gap:6px; align-items:center;}
-.ga-rule-table{width:100%; table-layout:auto;}
-.ga-rule-table td{vertical-align:middle; padding:7px 8px;}
-.ga-rule-table th.ga-n, .ga-rule-table td.ga-n{width:42px; color:var(--txt-dim);}
 .ga-clickrow{cursor:pointer;}
 .ga-clickrow:hover{background:var(--hover);}
-.ga-rowops{opacity:.25; transition:opacity .12s;}
-tr:hover .ga-rowops{opacity:1;}
-.ga-rowops .copy-btn{padding:2px 7px;}
 .ga-note{font-size:12.5px; max-width:340px;}
-.ga-editrow{background:rgba(var(--accent-rgb),.06);}
-.ga-editrow td{vertical-align:top;}
 .ga-picker{display:flex; flex-wrap:wrap; gap:4px; align-items:center;}
 .ga-pick{width:140px; min-width:90px;}
 .ga-add{margin-top:6px;}
@@ -249,9 +230,18 @@ tr:hover .ga-rowops{opacity:1;}
 .ga-fieldpick{max-width:100%; width:100%;}
 .ga-fhint{font-size:11.5px; color:var(--muted, #8a8f98); margin-top:3px; line-height:1.35;}
 .ga-fhint.warn{color:var(--warn, #c98a1b);}
-.ga-rule-table tr.ga-taken td{opacity:.45; text-decoration:line-through; text-decoration-color:rgba(127,127,127,.5);}
-.ga-rule-table tr.ga-taken td.ga-rowops{text-decoration:none;}
-.ga-eg-note{margin:4px 0 8px;}
+/* the rules tables: GRISM's (.acl-*), with the CLI's numbers (10, 20 ...) beside the grip */
+.ga-rtbl .acl-rules th.n, .ga-rtbl .acl-rules td.n{width:46px;}
+.ga-rtbl .acl-rules th.btns{width:86px;}
+.ga-rtbl .acl-tok .nm{max-width:300px;}
+.ga-rtbl .acl-tok.ga-missing code, .ga-rtbl .acl-tok.ga-missing .nm{color:var(--notmatch);}
+.ga-rtbl .acl-rules tfoot tr{cursor:help;}
+.ga-rtbl .acl-add-row{padding:0 10px 10px;}
+.ga-rtbl .ga-cancel{font-size:12px;}
+.ga-rtbl .acl-table-head .acl-sum{flex:0 1 auto;}          /* the macro's tag stays beside the ingress, folded or not */
+.ga-rules > .add-row{margin-top:12px;}
+.ga-rtbl .ga-eg-note{margin:8px 12px;}
+.set-hint.ga-back{margin:2px 0 0; font-size:12px; color:var(--warn);}
 .ga-eg-fix{margin-left:8px; vertical-align:baseline;}
 .ga-detail-row > td{padding:4px 6px 12px; background:transparent;}
 .ga-detail-row .ga-port-detail{margin:0;}

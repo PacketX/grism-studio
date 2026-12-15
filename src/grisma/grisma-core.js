@@ -366,6 +366,24 @@ export function extendGrismTakeover(cfg, b) {
   return { ports, rest, all: rest.length === 0, firstWins: firstRuleFiltered(b) };
 }
 
+/* Which rules of a group no packet reaches, and what becomes of a packet no rule matched:
+   { dead: [indexes], why: {index: "macro" | "any"}, rest: "none" (not forwarded) | "macro" | "dead" (never asked) }.
+   A rule's place is its priority band (x2s's DecidePriority), so nothing reaches the rules under one without a
+   condition. An extend_grism over every port of the ingress takes whatever the first rule, when it has a filter,
+   did not match (65515 over the macro's 65514); the rules from the second on are under it (65473 ...). */
+export function rulesReach(cfg, b) {
+  const rules = b.rules.rules;
+  const why = {};
+  const tk = extendGrismTakeover(cfg, b);
+  const macro = !!(tk && tk.all);
+  const any = rules.findIndex((r) => !r.match || !r.match.length);
+  rules.forEach((_, i) => {
+    if (macro) { if (i > 0 || !tk.firstWins) why[i] = "macro"; }
+    else if (any >= 0 && i > any) why[i] = "any";
+  });
+  return { dead: Object.keys(why).map(Number), why, rest: macro ? "macro" : any >= 0 ? "dead" : "none" };
+}
+
 /* Which extend_grism takes a port over in the configuration ("" when none): the rules view marks those groups. */
 export function extendGrismPorts(cfg) {
   const out = {};
@@ -441,6 +459,28 @@ export function formatOutput(o) {
     out.push(INDENT + x.tag + (vals ? " " + vals.split(/\s+/).map(quote).join(" ") : "") + attrsText(x.attrs));
   }
   return out;
+}
+
+/* Why every ingress of this configuration may have one rule only, or null: a match-mode line, or a filter on an IPv6
+   address (any filter, used or not) puts the whole compile in match mode, where x2s refuses a second rule ("There is
+   too many '<next>' tags ... in match mode"). { mode: "v4" } | { filter: "F3" }. */
+const MATCH_MODE_FIELDS = new Set(["ipv6.addr", "ipv6.src", "ipv6.dst", "ipv6.mcast_rsvd", "ipv6.mcast_all_nodes",
+  "ipv6.mcast_all_rtrs", "ipv6.mcast_sol_node", "ipv6.mcast_flood", "ipv6.mcast", "mldv1", "mldv2"]);
+export function oneRuleWhy(cfg) {
+  if (cfg.matchMode && cfg.matchMode !== "none") return { mode: cfg.matchMode };
+  const b = cfg.filters.find((x) => x.filter.finds.some((f) => MATCH_MODE_FIELDS.has(f.name) || (f.name === "5-tuple" && /:.*:/.test(f.val || ""))));
+  return b ? { filter: "F" + b.filter.id } : null;
+}
+
+/* The ports a rule sends back to the port the packet came in on. The switch never does ("skipping output to input
+   port", on .140 2026-12-15) -- GRISM does. With several ingress ports the other ones still reach it. */
+export function backToIngress(cfg, ingress, outs) {
+  const ing = new Set(expandPorts(ingress.join(",")));
+  const to = (outs || []).flatMap((w) => {
+    const o = describeOut(cfg, w);
+    return o.kind === "port" ? [w] : o.kind === "output" && o.port ? expandPorts(o.port) : [];
+  });
+  return [...new Set(to)].filter((p) => ing.has(p));
 }
 
 /* What x2s refuses in a rule's destinations, known before asking it (cmd/app/x2s/regular_chain.go): a
