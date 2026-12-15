@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.433.0";
+export const STUDIO_VERSION = "2.434.0";
 
 export const I18N = {
   en: {
@@ -1310,7 +1310,7 @@ export const I18N = {
     "act.newAction": "+ New action",
     "act.linkNote": "If one link goes down, the other is forced down too. Enter the two ports to bind.",
     "act.portA": "Port A", "act.portB": "Port B", "act.inputPort": "Input port *",
-    "act.modNote": "Add a modifier below to strip, tag, re-VLAN, or answer ARP/ICMP for packets arriving on this port.",
+    "act.modNote": "Add a modifier below to strip, tag, re-VLAN, or answer ARP, ICMP or a UDP check-alive for packets arriving on this port.",
     "act.typeProcess": "input-packet-process — process packets at ingress",
     "act.typeLinkPairs": "linkpairs — bind two ports so one going down drops the other",
     "act.addModifier": "add modifier",
@@ -2716,7 +2716,7 @@ export const I18N = {
     "act.newAction": "+ 新 action",
     "act.linkNote": "一條連線斷線時,另一條也會被強制斷線。輸入要綁定的兩個埠。",
     "act.portA": "埠 A", "act.portB": "埠 B", "act.inputPort": "輸入埠 *",
-    "act.modNote": "在下方新增 modifier,對此埠進來的封包進行移除、標記、重設 VLAN,或回應 ARP/ICMP。",
+    "act.modNote": "在下方新增 modifier,對此埠進來的封包進行移除、標記、重設 VLAN,或回應 ARP、ICMP、UDP 存活查詢。",
     "act.typeProcess": "input-packet-process — 入口封包處理",
     "act.typeLinkPairs": "linkpairs — 綁定兩個埠,其一斷線另一個也斷",
     "act.addModifier": "新增 modifier",

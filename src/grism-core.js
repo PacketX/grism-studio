@@ -2299,6 +2299,9 @@ export const ACT_MODS = [
   { k: "netmask", label: "Netmask", kind: "ip", ph: "255.255.255.0" },
   { k: "arp_reply_default_mac", label: "ARP reply (default MAC)", kind: "flag" },
   { k: "icmp_reply", label: "ICMP reply", kind: "flag" },
+  /* the box's UDP command port, asked {"type":1} at this action's <ip>: ARM64, engine 2.9.69. A MIPS box answers on
+     its Xtunnel addresses by itself and ignores the element */
+  { k: "udp_command_reply", label: "UDP check-alive reply (3090)", kind: "flag" },
   { k: "icmp_reply_fragment_need", label: "Reply ICMP fragmentation-needed", kind: "mtu", ph: "" },
 ];
 export const ACT_MOD_INDEX = Object.fromEntries(ACT_MODS.map((m) => [m.k, m]));

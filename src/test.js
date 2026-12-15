@@ -473,6 +473,10 @@ group("action serialisation");
   const lp = C.serializeAction({ id: 2, type: "linkpairs", portA: "P1", portB: "P2", mods: [] });
   check("linkpairs ports", lp.includes("<portA>P1</portA>") && lp.includes("<portB>P2</portB>"));
   check("bad port reported", C.actionProblems({ id: 1, type: "input-packet-process", port: "x", mods: [] }, []).length > 0);
+  const src = '<run><action type="input-packet-process"><port>V1</port><ip>192.168.1.161</ip><netmask>255.255.255.0</netmask><arp_reply_default_mac/><icmp_reply/><udp_command_reply/></action></run>';
+  const got = C.parseRun(src);
+  check("udp_command_reply is known", !(got.warnings ?? []).some((w) => /udp_command_reply/.test(w)) && got.doc.actions[0].mods.some((m) => m.k === "udp_command_reply"));
+  check("udp_command_reply is written back", C.serializeRun(got.doc).includes("<udp_command_reply/>") && C.actionProblems(got.doc.actions[0], []).length === 0);
 }
 
 /* ---------- inputs: replayPcap files vs scandir ---------- */
