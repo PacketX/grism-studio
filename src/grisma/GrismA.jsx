@@ -48,7 +48,7 @@ const scrollToId = (id) => {
 // Manager's (the user, 2026-12-14: 把GRISM-A 系統 狀態 放到最上面 改成本機狀態 就像manager一樣)
 const SET_PAGES = ["network", "portcfg", "breakout", "snmp", "icmp"];
 const SYS_PAGES = [...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15],
-  ["firmware", 15]];
+  ["firmware", 15], ["power", 15]];
 const SYS_IDS = SYS_PAGES.map(([id]) => id);
 // 系統 opens as GRISM Studio's workspaces do: its three parts slide out beside the button -- 狀態, 告警與事件 (with
 // the alert settings and the automations) and 設定 (the pages above) -- and a click on the open button folds them
@@ -348,6 +348,7 @@ export default function GrismA() {
                   {tab === "tokens" && <TokensCard ctx={ctx} />}
                   {tab === "backup" && <BackupView ctx={ctx} />}
                   {tab === "firmware" && <FirmwareView ctx={ctx} />}
+                  {tab === "power" && <PowerView ctx={ctx} />}
                 </div>) : <div className="ga-page"><SysNav ctx={ctx} /><NetworkView ctx={ctx} /></div>)}
               {tab !== "terminal" && <PageFooter lang={lang} product={"GRISM-A Studio " + STUDIO_VERSION
                 + (caps?.device?.firmware ? " · GRISM-A " + caps.device.firmware : "") + (caps?.device?.agent ? " (agent " + caps.device.agent + ")" : "")} />}
@@ -4545,6 +4546,65 @@ function BackupView({ ctx }) {
       {ask === "restore" && <ConfirmDialog ctx={ctx} title={t("rs.restore")} text={t("rs.ask")} action={t("rs.restore")} warn run={restore} onClose={() => setAsk("")} onDone={() => {}} />}
       {ask === "reset" && <ConfirmDialog ctx={ctx} title={t("fr.title")} text={keepMgmt ? t("fr.ask") : t("fr.askMgmt")} action={t("fr.do")} warn run={reset} onClose={() => setAsk("")} onDone={() => {}} />}
       {ask === "resetDone" && <div className="ga-overlay"><div className="ga-overlay-box"><b>{t("fr.done")}</b><p className="mgr-dim">{t("fr.signInAgain")}</p></div></div>}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ reboot and shut down */
+/* 系統 › 設定 › 重新開機/關機 (the user, 2026-12-16: GRISM-A好像沒有做關機跟重開機的功能?). The agent refuses while a
+   commit or the management address waits for its confirmation, or an update runs (409, in words). */
+function PowerView({ ctx }) {
+  const { t, call, caps } = ctx;
+  const [sys, setSys] = useState(null);
+  const [ask, setAsk] = useState("");               // reboot | halt
+  const [wait, setWait] = useState(null);           // {since, bootAt, gone, ok, timeout}
+  const [halted, setHalted] = useState(false);
+  const load = useCallback(() => call("/grism/task/get_system_status").then(setSys).catch(() => {}), [call]);
+  useEffect(() => { load(); }, [load]);
+  const away = !!wait || halted;
+  useInterval(load, 10000, !away);
+  useEffect(() => { signOutHold.on = away; return () => { signOutHold.on = false; }; }, [away]);
+  const asking = useRef(false);                     // a switch that is down answers slowly: one question at a time
+  const step = async () => {
+    if (asking.current) return;
+    asking.current = true;
+    const w = await A.rebootStep(wait, Date.now());
+    asking.current = false;
+    setWait(w);
+    if (w.ok) setTimeout(() => location.reload(), 2500);
+  };
+  useInterval(step, 3000, !!wait && !wait.ok && !wait.timeout);
+  const reboot = async () => {
+    let bootAt = null;
+    try { bootAt = A.bootTime(await call("/grism/task/get_system_status"), Date.now()); } catch { /* known by its sign-in then */ }
+    await call("/grism/task/reboot", { method: "POST", body: {} });
+    setAsk(""); setWait({ since: Date.now(), bootAt });
+  };
+  const halt = async () => { await call("/grism/task/halt", { method: "POST", body: {} }); setAsk(""); setHalted(true); };
+  const old = caps && !caps.features?.power;        // an agent before 0.27.0, opened with a newer page
+  return (
+    <>
+      {old && <p className="set-hint warn">{t("pw.old")}</p>}
+      <div className="sys-card">
+        <div className="sys-card-title">{t("pw.reboot")}<span className="sys-card-metric">{sys ? t("pw.up", { up: sys.uptime }) : ""}</span></div>
+        <p className="set-hint">{t("pw.rebootLead")}</p>
+        <div className="mgr-buttons left"><button className="copy-btn ga-danger" disabled={old || away} onClick={() => setAsk("reboot")}>{t("pw.reboot")}</button></div>
+      </div>
+      <div className="sys-card ga-mt2">
+        <div className="sys-card-title">{t("pw.halt")}</div>
+        <p className="set-hint">{t("pw.haltLead")}</p>
+        <div className="mgr-buttons left"><button className="copy-btn ga-danger" disabled={old || away} onClick={() => setAsk("halt")}>{t("pw.halt")}</button></div>
+      </div>
+      {ask === "reboot" && <ConfirmDialog ctx={ctx} title={t("pw.reboot")} text={t("pw.askReboot")} action={t("pw.reboot")} warn run={reboot} onClose={() => setAsk("")} onDone={() => {}} />}
+      {ask === "halt" && <ConfirmDialog ctx={ctx} title={t("pw.halt")} text={t("pw.askHalt")} action={t("pw.halt")} warn run={halt} onClose={() => setAsk("")} onDone={() => {}} />}
+      {wait && (
+        <div className="ga-overlay"><div className="ga-overlay-box">
+          <b>{wait.ok ? t("pw.back") : wait.timeout ? t("pw.timeout") : t("pw.waiting")}</b>
+          <p className="mgr-dim">{wait.ok ? t("fw.signInAgain") : wait.timeout ? t("pw.timeoutHint") : wait.gone ? t("pw.gone") : t("pw.going")}</p>
+          {wait.timeout && <button className="sys-refresh" onClick={() => location.reload()}>{t("fw.reload")}</button>}
+        </div></div>
+      )}
+      {halted && <div className="ga-overlay"><div className="ga-overlay-box"><b>{t("pw.halting")}</b><p className="mgr-dim">{t("pw.haltingHint")}</p></div></div>}
     </>
   );
 }

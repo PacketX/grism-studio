@@ -7207,6 +7207,19 @@ group("GRISM-A automatic actions");
     && GA.svcNote(tz, { key: "ntpd", running: false, detail: {} }) === ""
     && GA.svcNote(te, { key: "snmpd", running: true, detail: { open: false } }) === "answers this box only"
     && GA.svcNote(tz, { key: "www", running: false, expected: false }) === "已由 GRISM-A agent 取代");
+  // a reboot asked for (agent 0.27.0): back once it has been gone and answers as one that booted since
+  {
+    const w0 = { since: 0, bootAt: -900000 };
+    const still = { status: 200, bootAt: -900500 }, out = { status: 401, bootAt: null }, anew = { status: 200, bootAt: 150000 };
+    let w = GA.rebootNext(w0, 3000, still);
+    const going = !w.gone && !w.ok && !GA.rebootNext(w0, 3000, out).ok;     // a 401 before it went proves nothing
+    w = GA.rebootNext(w, 9000, null);
+    const gone = w.gone && !w.ok && !GA.rebootNext(w, 12000, still).ok;      // one lost answer, and still the old one
+    check("GRISM-A: a reboot is over when the switch answers as one that booted since", going && gone
+      && GA.rebootNext(w, 200000, out).ok && GA.rebootNext(w, 200000, anew).ok && GA.rebootNext({ ...w, bootAt: null }, 200000, anew).ok
+      && !GA.rebootNext(w, 800000, null).timeout && GA.rebootNext(w, 900001, null).timeout && !GA.rebootNext(w, 900001, out).timeout
+      && GA.bootTime({ uptime_s: 10 }, 50000) === 40000 && GA.bootTime({}, 5) === null);
+  }
   // going back to the Go console (agent 0.21.0): the agent answers 6.x, the Go www anything else, twice booted
   {
     const w0 = { to: "5.3.250711", since: 0, goback: true };
