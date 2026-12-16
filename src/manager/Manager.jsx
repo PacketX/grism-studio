@@ -3113,12 +3113,18 @@ function FeedCard({ t, call }) {
     catch (e) { setErr(e.message); load(); } finally { setBusy(false); }
   };
   const sync = async () => {
+    if (v.threats && !window.confirm(t("feed.threats.syncConfirm").replace("{n}", pts))) return;
     setBusy(true); setErr(""); setMsg("");
     try { setV(await call("/api/v1/settings/feed/sync", { method: "POST", body: {} })); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const edit = M.feedEdit(v, { key, host, verify });
   const n = (x) => Number(x || 0).toLocaleString();
+  const pts = n(M.feedThreatPoints(v)), bad = v.threat_lists || [];
+  const setThreats = (on) => {
+    if (on && !bad.length && !window.confirm(t("feed.threats.onConfirm").replace("{n}", pts))) return;
+    put({ threats: on }, t("common.saved"));
+  };
   const step = M.feedStep(v.progress);
   const say = (x) => { const e = M.feedError(x); return e ? t(e.key).replace("{until}", e.until || "") : x; };
   return (
@@ -3142,11 +3148,20 @@ function FeedCard({ t, call }) {
       <label className="mgr-check"><input type="checkbox" disabled={busy} checked={v.networks}
         onChange={(e) => put({ networks: e.target.checked }, t("common.saved"))} /> {t("feed.networks")}</label>
       <p className="set-hint dim">{t("feed.networksHint")}</p>
+      {v.threats !== undefined && <>
+        <label className="mgr-check"><input id="feed-threats" type="checkbox" disabled={busy || !v.enabled} checked={v.threats} onChange={(e) => setThreats(e.target.checked)} /> {t("feed.threats")}</label>
+        <p className="set-hint dim">{t("feed.threats.hint")}</p>
+        {v.threats && <label className="ml"><span>{t("feed.threats.age")}</span>
+          <select id="feed-threat-days" disabled={busy} value={v.threat_days} onChange={(e) => put({ threat_days: Number(e.target.value) }, t("common.saved"))}>
+            {[1, 7, 14, 30].map((d) => <option key={d} value={d}>{t("feed.threats.days").replace("{n}", d)}</option>)}</select></label>}
+        {v.threats && <p className="set-hint dim">{t("feed.threats.cost").replace("{n}", pts)}</p>}
+      </>}
       {v.enabled && <div className="mgr-buttons left"><button className="copy-btn" disabled={busy || running} onClick={sync}>{running ? t("feed.syncing") : t("feed.sync")}</button></div>}
       {v.key_set && (
         <dl className="mgr-kv">
           <dt>{t("feed.state")}</dt><dd>{running ? t("feed.syncing") + (step ? ` ${t("feed.step." + step.what)}${step.n ? ` ${step.n}` : ""}` : "") : !v.enabled ? t("feed.off") : v.ready ? t("feed.ready") : t("feed.empty")}</dd>
           <dt>{t("feed.lists")}</dt><dd>{t("feed.counts").replace("{a}", n(v.apps)).replace("{d}", n(v.domains)).replace("{n}", n(v.nets))}</dd>
+          {v.threats && <><dt>{t("feed.threats.lists")}</dt><dd>{bad.length ? bad.map((l) => <div key={l.source}>{t("feed.threats.list").replace("{l}", l.label).replace("{i}", n(l.ips)).replace("{d}", n(l.domains)).replace("{at}", M.fmtTime(l.at))}</div>) : t("feed.empty")}</dd></>}
           <dt>{t("feed.fetched")}</dt><dd>{v.domains_at ? M.fmtTime(v.domains_at) : "–"}</dd>
           <dt>{t("feed.checked")}</dt><dd>{v.checked_at ? M.fmtTime(v.checked_at) : "–"}</dd>
           <dt>{t("feed.points")}</dt><dd>{t("feed.pointsVal").replace("{m}", n(v.points_month)).replace("{t}", n(v.points_total))}</dd>

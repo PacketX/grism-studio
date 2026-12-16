@@ -6136,7 +6136,9 @@ group("manager: formatting and forms");
 {
   check("rates", MG.fmtMbps(0) === "0" && MG.fmtMbps(0.5) === "500 kb/s" && MG.fmtMbps(12.345) === "12.3 Mb/s"
     && MG.fmtMbps(2500) === "2.50 Gb/s" && MG.fmtMbps(-1) === "0");
-  check("feed: what a sync is at", JSON.stringify(MG.feedStep("count 12/2558")) === '{"what":"count","n":"12/2558"}' && MG.feedStep("domains").what === "domains" && MG.feedStep("") === null);
+  check("feed: what a sync is at", JSON.stringify(MG.feedStep("count 12/2558")) === '{"what":"count","n":"12/2558"}' && MG.feedStep("domains").what === "domains" && MG.feedStep("") === null && MG.feedStep("threats 812/2177").n === "812/2177");
+  check("feed: what the threat lists cost", MG.feedThreatPoints({}) === 2500 && MG.feedThreatPoints({ threat_rows: 2174826, threat_lists: [] }) === 2502
+    && MG.feedThreatPoints({ threat_rows: 9, threat_lists: [{ points: 1907 }, { points: 564 }] }) === 2471 && MG.feedError("the threat lists need 1 GB of free disk space on this host").key === "feed.e.disk");
   check("feed: the manager's words", MG.feedError("the Feed refused this key").key === "feed.e.key" && MG.feedError("the Feed refused the API key").key === "feed.e.key"
     && MG.feedError("the Feed's points are used up until 2026-12-17 08:00").until === "2026-12-17 08:00" && MG.feedError("https://x is not answering: timeout").key === "feed.e.down"
     && MG.feedError("boom") === null);

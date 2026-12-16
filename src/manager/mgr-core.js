@@ -180,8 +180,15 @@ export function fmtAgo(ts, now = Date.now() / 1000) {
 
 /** What a running Feed sync says it is at ("count 12/2558") as {what, n}, or null. */
 export function feedStep(p) {
-  const m = /^(domains|count|networks)(?: (\d+\/\d+))?$/.exec(String(p || ""));
+  const m = /^(domains|count|networks|threats)(?: (\d+\/\d+))?$/.exec(String(p || ""));
   return m ? { what: m[1], n: m[2] || "" } : null;
+}
+
+/** What the Feed's threat lists cost in points when they are all downloaded: what they took here, else one point a thousand
+ *  rows of what the Feed says it has (an entry stands under each of its kinds, hence the 15% more), else the size of 2026-12. */
+export function feedThreatPoints(v) {
+  const had = (v.threat_lists || []).reduce((n, l) => n + (l.points || 0), 0);
+  return had || (v.threat_rows ? Math.ceil(v.threat_rows * 1.15 / 1000) : 2500);
 }
 
 /** The Feed card's connection fields (host, key, certificate check) against what is saved: the request that saves them,
@@ -198,7 +205,7 @@ export function feedEdit(v, f) {
 export function feedError(text) {
   const x = String(text || "");
   const until = /points are used up until (.+)$/.exec(x);
-  return /refused (?:this|the API) key/.test(x) ? { key: "feed.e.key" } : until ? { key: "feed.e.points", until: until[1] }
+  return /refused (?:this|the API) key/.test(x) ? { key: "feed.e.key" } : /1 GB of free disk space/.test(x) ? { key: "feed.e.disk" } : until ? { key: "feed.e.points", until: until[1] }
     : /is not answering/.test(x) ? { key: "feed.e.down" } : /no application source/.test(x) ? { key: "feed.e.source" }
     : /not an API key/.test(x) ? { key: "feed.e.form" } : /is no PacketX Feed/.test(x) ? { key: "feed.e.notFeed" }
     : /is not trusted/.test(x) ? { key: "feed.e.cert" } : /over https only/.test(x) ? { key: "feed.e.https" }
