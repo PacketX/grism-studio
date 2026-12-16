@@ -6136,6 +6136,10 @@ group("manager: formatting and forms");
 {
   check("rates", MG.fmtMbps(0) === "0" && MG.fmtMbps(0.5) === "500 kb/s" && MG.fmtMbps(12.345) === "12.3 Mb/s"
     && MG.fmtMbps(2500) === "2.50 Gb/s" && MG.fmtMbps(-1) === "0");
+  check("feed: what a sync is at", JSON.stringify(MG.feedStep("count 12/2558")) === '{"what":"count","n":"12/2558"}' && MG.feedStep("domains").what === "domains" && MG.feedStep("") === null);
+  check("feed: the manager's words", MG.feedError("the Feed refused this key").key === "feed.e.key" && MG.feedError("the Feed refused the API key").key === "feed.e.key"
+    && MG.feedError("the Feed's points are used up until 2026-12-17 08:00").until === "2026-12-17 08:00" && MG.feedError("https://x is not answering: timeout").key === "feed.e.down"
+    && MG.feedError("boom") === null);
   check("ago", MG.fmtAgo(100, 130) === "30 s" && MG.fmtAgo(100, 100 + 3600 * 2) === "2 h" && MG.fmtAgo(0, 5) === ""
     && MG.fmtAgo(200, 100) === "0 s");
   check("time stamp", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(MG.fmtTime(1794464400)) && MG.fmtTime(0) === "");

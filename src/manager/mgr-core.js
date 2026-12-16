@@ -178,6 +178,21 @@ export function fmtAgo(ts, now = Date.now() / 1000) {
   return Math.floor(d / 86400) + " d";
 }
 
+/** What a running Feed sync says it is at ("count 12/2558") as {what, n}, or null. */
+export function feedStep(p) {
+  const m = /^(domains|count|networks)(?: (\d+\/\d+))?$/.exec(String(p || ""));
+  return m ? { what: m[1], n: m[2] || "" } : null;
+}
+
+/** The manager's words on a Feed that failed, as a text key and what goes into it; null for anything else. */
+export function feedError(text) {
+  const x = String(text || "");
+  const until = /points are used up until (.+)$/.exec(x);
+  return /refused (?:this|the API) key/.test(x) ? { key: "feed.e.key" } : until ? { key: "feed.e.points", until: until[1] }
+    : /is not answering/.test(x) ? { key: "feed.e.down" } : /no application source/.test(x) ? { key: "feed.e.source" }
+    : /not an API key/.test(x) ? { key: "feed.e.form" } : null;
+}
+
 export function fmtTime(ts) {
   const t = Number(ts) || 0;
   if (!t) return "";

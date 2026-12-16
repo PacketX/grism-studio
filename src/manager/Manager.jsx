@@ -3083,6 +3083,73 @@ function SignInServerCard({ t, call }) {
   );
 }
 
+/* The PacketX Feed (manager 0.24.0): the API key, and the copy of its application lists the NetFlow and syslog
+   analysis name things by. The key goes one way: the manager only says whether it has one. */
+function FeedCard({ t, call }) {
+  const [v, setV] = useState(null);
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [gone, setGone] = useState(false);
+  const load = useCallback(async () => {
+    try { setV(await call("/api/v1/settings/feed")); }
+    catch (e) { if (e.status === 404) setGone(true); else setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const running = !!(v && v.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const i = setInterval(load, 2000);
+    return () => clearInterval(i);
+  }, [running, load]);
+  if (gone) return null;
+  if (!v) return <div className="sys-card" id="sec-feed"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
+  const put = async (body, done) => {
+    setBusy(true); setErr(""); setMsg("");
+    try { setV(await call("/api/v1/settings/feed", { method: "PUT", body })); setKey(""); setMsg(done); }
+    catch (e) { setErr(e.message); load(); } finally { setBusy(false); }
+  };
+  const sync = async () => {
+    setBusy(true); setErr(""); setMsg("");
+    try { setV(await call("/api/v1/settings/feed/sync", { method: "POST", body: {} })); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const n = (x) => Number(x || 0).toLocaleString();
+  const step = M.feedStep(v.progress);
+  const say = (x) => { const e = M.feedError(x); return e ? t(e.key).replace("{until}", e.until || "") : x; };
+  return (
+    <div className="sys-card" id="sec-feed">
+      <h3 className="sys-card-title">{t("feed.title")}</h3>
+      <p className="set-hint">{t("feed.lead")}</p>
+      <label className="ml"><span>{t("feed.key")}</span>
+        <input type="password" autoComplete="new-password" value={key} placeholder={v.key_set ? t("feed.keyKept") : ""} onChange={(e) => setKey(e.target.value)} /></label>
+      <label className="mgr-check"><input type="checkbox" disabled={busy || (!v.key_set && !key)} checked={v.enabled}
+        onChange={(e) => put({ enabled: e.target.checked, ...(key ? { key } : {}) }, t("common.saved"))} /> {t("feed.enable")}</label>
+      <label className="mgr-check"><input type="checkbox" disabled={busy} checked={v.networks}
+        onChange={(e) => put({ networks: e.target.checked }, t("common.saved"))} /> {t("feed.networks")}</label>
+      <p className="set-hint dim">{t("feed.networksHint")}</p>
+      <div className="mgr-buttons left">
+        <button className="sys-refresh" disabled={busy || !key.trim()} onClick={() => put({ enabled: true, key: key.trim() }, t("common.saved"))}>{t("feed.saveKey")}</button>
+        {v.enabled && <button className="copy-btn" disabled={busy || running} onClick={sync}>{running ? t("feed.syncing") : t("feed.sync")}</button>}
+        {v.key_set && <button className="copy-btn" disabled={busy || running} onClick={() => { if (window.confirm(t("feed.removeConfirm"))) put({ key: "" }, t("feed.removed")); }}>{t("feed.remove")}</button>}
+        {msg && <span className="mgr-ok">{msg}</span>}
+      </div>
+      {err && <p className="set-hint err">{say(err)}</p>}
+      {v.key_set && (
+        <dl className="mgr-kv">
+          <dt>{t("feed.state")}</dt><dd>{running ? t("feed.syncing") + (step ? ` ${t("feed.step." + step.what)}${step.n ? ` ${step.n}` : ""}` : "") : !v.enabled ? t("feed.off") : v.ready ? t("feed.ready") : t("feed.empty")}</dd>
+          <dt>{t("feed.lists")}</dt><dd>{t("feed.counts").replace("{a}", n(v.apps)).replace("{d}", n(v.domains)).replace("{n}", n(v.nets))}</dd>
+          <dt>{t("feed.fetched")}</dt><dd>{v.domains_at ? M.fmtTime(v.domains_at) : "–"}</dd>
+          <dt>{t("feed.checked")}</dt><dd>{v.checked_at ? M.fmtTime(v.checked_at) : "–"}</dd>
+          <dt>{t("feed.points")}</dt><dd>{t("feed.pointsVal").replace("{m}", n(v.points_month)).replace("{t}", n(v.points_total))}</dd>
+        </dl>
+      )}
+      {v.error && <p className="set-hint err">{t("feed.failed").replace("{at}", M.fmtTime(v.error_at))} <span title={v.error}>{say(v.error)}</span></p>}
+    </div>
+  );
+}
+
 /* The host's own settings, one card each: network (management interfaces and the
    cards' NAT), time, syslog, management access. The manager writes them, root
    applies them (grism-host-apply). Each card saves its own part, and a save
@@ -3404,6 +3471,7 @@ function SettingsView({ t, call, me }) {
     <section className="mgr-pane mgr-settings mgr-settings3">
       {admin && <HostSettingsCards t={t} call={call} />}
       {admin && <SignInServerCard t={t} call={call} />}
+      {admin && <FeedCard t={t} call={call} />}
       <div className="sys-card mgr-span2">
         <h3 className="sys-card-title">{t("set.policy")}</h3>
         <p className="set-hint">{t("set.policyLead")}</p>
