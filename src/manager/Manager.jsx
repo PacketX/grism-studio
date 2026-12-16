@@ -86,12 +86,14 @@ export default function Manager() {
   const L = lang === "zh-TW" ? "zh" : "en";
   // the plugins' own pages sit in a frame of the bar, with no title and no fold (the user, 2026-12-09: 把外掛文字
   // 跟收合拿掉 留著框架就好; it was titled 外掛 and folded since 2026-12-04); managing the plugins, the firmware,
-  // the backups and the accounts are pages of 設定 (2026-12-04: 幫我把韌體 備分 帳號 也放到設定裡面)
+  // the backups and the accounts are pages of 設定 (2026-12-04: 幫我把韌體 備分 帳號 也放到設定裡面), the files too
+  // since 2026-12-16 (檔案管理放到設定裡面) -- which every level may open, so the row of pages is not only an administrator's
   const pluginTabs = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1))
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
-  const TABS_AFTER = [["host", 1], ["files", 1], ["events", 1], ["audit", 15], ["settings", 1]];
-  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["plugins", 15], ["firmware", 15], ["backups", 15], ["accounts", 15]];
+  const TABS_AFTER = [["host", 1], ["events", 1], ["audit", 15], ["settings", 1]];
+  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
+    .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
   const navBtn = ([id, , label]) => (
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} onClick={() => setTab(id)}>
@@ -130,9 +132,9 @@ export default function Manager() {
             </header>
             <main className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
               {tab.startsWith("px:") && <PluginFrame name={tab.slice(3)} lang={lang} theme={theme} />}
-              {inSettings && admin && (
+              {inSettings && (
                 <nav className="mgr-subnav" aria-label={t("tab.settings")}>
-                  {SETTINGS_PAGES.filter(([, p]) => me.priv >= p).map(([id, , key]) => (
+                  {SETTINGS_PAGES.map(([id, , key]) => (
                     <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t(key || "tab." + id)}
                       {id === "firmware" && updates > 0 && <i className="mgr-newcount" title={t("fw.newTip").replace("{n}", updates)}>{updates}</i>}</button>
                   ))}
@@ -678,6 +680,13 @@ function useDebounced(value, ms) {
   return v;
 }
 
+/* The log's rows as a CSV file: the page's own search, every row it takes. */
+function LogExport({ t, what, filter, none }) {
+  if (none) return <button className="copy-btn" disabled>{t("log.export")}</button>;
+  return <a className="copy-btn mgr-log-export" title={t("log.exportHint")}
+    href={`/api/v1/${what}/export?${filter ? filter + "&" : ""}tzoff=${-new Date().getTimezoneOffset()}`}>{t("log.export")}</a>;
+}
+
 function EventsView({ t, call }) {
   const [rows, setRows] = useState([]);           // oldest first
   const [names, setNames] = useState({});
@@ -750,6 +759,8 @@ function EventsView({ t, call }) {
           {LOG_RANGES.map(([k]) => <option key={k} value={k}>{t("log.range." + (k || "all"))}</option>)}
         </select>
         <span className="mgr-dim">{t("ev.live")}</span>
+        <span className="mgr-spacer" />
+        <LogExport t={t} what="events" filter={filter} none={shown.length === 0} />
       </div>
       {err && <p className="set-hint err">{err}</p>}
       <table className="acct-table mgr-table mgr-ev-table">
@@ -1942,6 +1953,8 @@ function AuditView({ t, call }) {
           {LOG_RANGES.map(([k]) => <option key={k} value={k}>{t("log.range." + (k || "all"))}</option>)}
         </select>
         <button className="copy-btn" onClick={load}>{t("common.refresh")}</button>
+        <span className="mgr-spacer" />
+        <LogExport t={t} what="audit" filter={filter} none={!rows || rows.length === 0} />
       </div>
       <p className="set-hint">{t("audit.lead")}</p>
       <div className="mgr-keep">
