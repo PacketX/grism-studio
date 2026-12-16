@@ -253,6 +253,17 @@ export function versionCompare(a, b) {
   return 0;
 }
 
+/* The model a node's images are kept under: its own, and for a GRISM-A switch the package of its CPU ("GRISM-A x86_64",
+   manager 0.23.0: one package fits every model). */
+export function imageModel(n) {
+  return n?.image_model || n?.model || "";
+}
+
+/* The nodes the library has a newer release for (`update` in the manager's node view). */
+export function nodesWithUpdate(nodes) {
+  return (nodes || []).filter((n) => n.update && n.update.version);
+}
+
 /* The images there are for one model, newest release first (then newest upload): the first is the one a
    firmware job gives that model's nodes, as the manager's newest_for picks it. */
 export function imagesFor(images, model) {
@@ -262,7 +273,7 @@ export function imagesFor(images, model) {
 
 /* The managed nodes that run an image: its model, its release and its revision. */
 export function nodesRunning(img, nodes) {
-  return (nodes || []).filter((n) => n.model === img.model && n.firmware === img.version && sameRevision(img.revision, n.revision));
+  return (nodes || []).filter((n) => imageModel(n) === img.model && n.firmware === img.version && sameRevision(img.revision, n.revision));
 }
 
 /* The image library by model (manager 0.21.4; the user, 2026-12-10: 映像檔多的話有點亂 幫我整理, 另外幫我新增只保留
@@ -274,7 +285,7 @@ export function imageGroups(images, nodes) {
     const items = imagesFor(images, model);
     return { model, arch: items[0].arch || "", items, newest: items[0], older: items.slice(1).map((i) => i.id),
              bytes: items.reduce((a, i) => a + (Number(i.size) || 0), 0),
-             nodes: (nodes || []).filter((n) => n.model === model) };
+             nodes: (nodes || []).filter((n) => imageModel(n) === model) };
   });
 }
 
@@ -284,8 +295,8 @@ export function imageGroups(images, nodes) {
 export function firmwarePlan(nodes, selected, images, choice = {}) {
   const sel = new Set(selected || []);
   return (nodes || []).filter((n) => sel.has(n.id)).map((n) => {
-    const list = imagesFor(images, n.model);
-    const img = list.find((i) => i.id === choice[n.model]) || list[0] || null;
+    const list = imagesFor(images, imageModel(n));
+    const img = list.find((i) => i.id === choice[imageModel(n)]) || list[0] || null;
     const same = !!img && img.version === n.firmware && sameRevision(img.revision, n.revision);
     return { node: n, image: img, same };
   });
@@ -302,7 +313,7 @@ export function sameRevision(a, b) {
 /* The image per model a plan sends to /api/v1/firmware/jobs. */
 export function planImages(plan) {
   const out = {};
-  (plan || []).forEach((p) => { if (p.image) out[p.node.model] = p.image.id; });
+  (plan || []).forEach((p) => { if (p.image) out[p.image.model || p.node.model] = p.image.id; });
   return Object.values(out);
 }
 

@@ -66,6 +66,17 @@ export default function Manager() {
       throw e;
     }
   }, [lost, t]);
+  // how many nodes the image library has a newer release for: a mark on 設定 and on its 韌體 page (manager 0.23.0; the
+  // user, 2026-12-16: manager 設定 更新節點這邊如果出現新的版本 要稍微提示一下), asked once a minute and after each change there
+  const [updates, setUpdates] = useState(0);
+  const isAdmin = !!me && !me.must_change && me.priv >= 15;
+  const loadUpdates = useCallback(() => api("/api/v1/summary", { background: true }).then((r) => setUpdates(Number(r.updates) || 0)).catch(() => {}), []);
+  useEffect(() => {
+    if (!isAdmin) { setUpdates(0); return undefined; }
+    loadUpdates();
+    const h = setInterval(() => { if (!document.hidden) loadUpdates(); }, 60000);
+    return () => clearInterval(h);
+  }, [isAdmin, loadUpdates]);
   const logout = useCallback(async () => {
     try { await api("/api/v1/logout", { method: "POST" }); } catch { /* signed out either way */ }
     setMe(null); setNotice(t("login.signedOut")); setTab("nodes");
@@ -84,7 +95,8 @@ export default function Manager() {
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
   const navBtn = ([id, , label]) => (
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} onClick={() => setTab(id)}>
-      {label ? (label[L] || label.en) : t("tab." + id)}</button>
+      {label ? (label[L] || label.en) : t("tab." + id)}
+      {id === "settings" && updates > 0 && <i className="mgr-newdot" title={t("fw.newTip").replace("{n}", updates)} />}</button>
   );
 
   return (
@@ -121,7 +133,8 @@ export default function Manager() {
               {inSettings && admin && (
                 <nav className="mgr-subnav" aria-label={t("tab.settings")}>
                   {SETTINGS_PAGES.filter(([, p]) => me.priv >= p).map(([id, , key]) => (
-                    <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t(key || "tab." + id)}</button>
+                    <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t(key || "tab." + id)}
+                      {id === "firmware" && updates > 0 && <i className="mgr-newcount" title={t("fw.newTip").replace("{n}", updates)}>{updates}</i>}</button>
                   ))}
                 </nav>
               )}
@@ -131,7 +144,7 @@ export default function Manager() {
               {tab === "host" && <HostView t={t} call={call} me={me} />}
               {tab === "files" && <FilesView t={t} call={call} me={me} />}
               {tab === "events" && <EventsView t={t} call={call} />}
-              {tab === "firmware" && admin && <FirmwareView t={t} call={call} />}
+              {tab === "firmware" && admin && <FirmwareView t={t} call={call} onChange={loadUpdates} />}
               {tab === "backups" && admin && <BackupsView t={t} call={call} />}
               {tab === "accounts" && admin && <AccountsView t={t} call={call} me={me} />}
               {tab === "audit" && admin && <AuditView t={t} call={call} />}
@@ -1098,7 +1111,7 @@ function HostUpdateCard({ t, call }) {
   );
 }
 
-function FirmwareView({ t, call }) {
+function FirmwareView({ t, call, onChange }) {
   const [images, setImages] = useState(null);
   const [nodes, setNodes] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -1127,14 +1140,16 @@ function FirmwareView({ t, call }) {
       setImages(i.images); setNodes(n.nodes); setJobs(j.jobs); setErr(""); setStamp((x) => x + 1);
       const run = j.jobs.find((x) => x.state === "running");
       if (run) setJob((cur) => cur ?? run.id);
+      onChange?.();
     } catch (e) { if (e.status !== 401) setErr(e.message); }
-  }, [call]);
+  }, [call, onChange]);
   useEffect(() => { load(); }, [load]);
   const plan = useMemo(() => M.firmwarePlan(nodes, [...sel], images || [], choice), [nodes, sel, images, choice]);
-  const models = [...new Set(plan.map((p) => p.node.model))];
+  const models = [...new Set(plan.map((p) => M.imageModel(p.node)))];
   const runnable = plan.filter((p) => p.image && (opts.force || !p.same));
   const toggle = (id) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
-  const updatable = nodes.filter((n) => M.imagesFor(images, n.model).length);
+  const updatable = nodes.filter((n) => M.imagesFor(images, M.imageModel(n)).length);
+  const fresh = M.nodesWithUpdate(nodes);
   const pick = async (file) => {
     if (!file) return;
     setErr(""); setUp({ name: file.name, pct: 0, phase: "send" });
@@ -1304,6 +1319,10 @@ function FirmwareView({ t, call }) {
           </table>
         )}
         <h4 className="mgr-sub">{t("fw.nodes")}</h4>
+        {fresh.length > 0 && <p className="mgr-fw-new"><i className="mgr-newdot" />
+          <span>{t("fw.newLine").replace("{n}", fresh.length)}</span>
+          {!fresh.every((n) => sel.has(n.id)) && <button className="mgr-link" onClick={() => setSel((cur) => new Set([...cur, ...fresh.map((n) => n.id)]))}>
+            {t("fw.newPick")}</button>}</p>}
         <table className="acct-table mgr-table">
           <thead><tr>
             <th><input type="checkbox" checked={updatable.length > 0 && updatable.every((n) => sel.has(n.id))}
@@ -1313,13 +1332,14 @@ function FirmwareView({ t, call }) {
           <tbody>
             {nodes.map((n) => {
               const p = plan.find((x) => x.node.id === n.id);
-              const has = M.imagesFor(images, n.model).length > 0;
+              const has = M.imagesFor(images, M.imageModel(n)).length > 0;
               return (
                 <tr key={n.id} className={has ? "" : "mgr-dim"}>
                   <td><input type="checkbox" disabled={!has} checked={sel.has(n.id)} onChange={() => toggle(n.id)} /></td>
                   <td className="mgr-name">{n.name}</td><td>{M.modelName(n)}<span className="mgr-line">{M.lineName(n)}</span></td>
                   <td className="mono">{n.firmware}</td>
-                  <td className="mono">{!has ? t("fw.noImageFor") : p ? (p.same && !opts.force ? t("fw.sameSkip") : p.image.version) : ""}</td>
+                  <td className="mono">{!has ? t("fw.noImageFor") : p ? (p.same && !opts.force ? t("fw.sameSkip") : p.image.version)
+                    : n.update ? <span className="mgr-tag new">{t("fw.newTag").replace("{v}", n.update.version)}</span> : ""}</td>
                   <td>{n.maintenance ? t("st.maint." + n.maintenance) : <StatusDot t={t} status={n.state?.status} />}</td>
                 </tr>
               );

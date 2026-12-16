@@ -6171,6 +6171,20 @@ group("manager: firmware and backups");
   check("a plan: a model without an image", plan[2].image === null);
   check("a plan: a chosen image wins", MG.firmwarePlan(nodes, [10], imgs, { Q16: 1 })[0].image.id === 1);
   check("a plan: unselected nodes are out", MG.firmwarePlan(nodes, [11], imgs).length === 1);
+  {
+    // a GRISM-A switch takes the package of its CPU, not of its model (manager 0.23.0)
+    const sw = [{ id: 20, name: "sw1", model: "GRISM-AH6T48", image_model: "GRISM-A x86_64", firmware: "6.1.261215.12", update: { version: "6.1.261216.7", image: 41 } },
+      { id: 21, name: "sw2", model: "GRISM-AS5812", image_model: "GRISM-A x86_64", firmware: "6.1.261216.7", revision: "24ad413f", update: null },
+      { id: 22, name: "sw3", model: "GRISM-AT4G48", image_model: "GRISM-A ARMv7", firmware: "6.1.261215.12" }];
+    const pk = [{ id: 40, model: "GRISM-A x86_64", version: "6.1.261216.2" }, { id: 41, model: "GRISM-A x86_64", version: "6.1.261216.7", revision: "24ad413f" }];
+    const pl = MG.firmwarePlan(sw, [20, 21, 22], pk);
+    check("GRISM-A: the package of the switch's CPU, one for two models, none for the other CPU",
+      pl.map((p) => p.image?.id ?? null).join() === "41,41,", JSON.stringify(pl.map((p) => p.image?.id)));
+    check("GRISM-A: one package goes to the job", MG.planImages(pl).join() === "41" && pl[1].same);
+    check("GRISM-A: chosen by the package's name", MG.firmwarePlan(sw, [20], pk, { "GRISM-A x86_64": 40 })[0].image.id === 40);
+    check("GRISM-A: the library counts both switches", MG.imageGroups(pk, sw)[0].nodes.length === 2 && MG.nodesRunning(pk[1], sw).map((n) => n.id).join() === "21");
+    check("a newer release is marked on the nodes that have one", MG.nodesWithUpdate(sw).map((n) => n.id).join() === "20" && MG.nodesWithUpdate(undefined).length === 0);
+  }
   check("one image a model goes to the job", MG.planImages(plan).sort().join() === "2,3");
   {
     // the library by model (manager 0.21.4): the newest by release, not by upload; ties by upload, then id

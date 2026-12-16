@@ -321,3 +321,10 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 /* the Host page's services: their versions and the ports they listen on (manager 0.22.1) */
 .mgr-svc-port{display:inline-block; margin-right:8px; white-space:nowrap;}
 .mgr-svc-local{margin-left:4px; padding:0 5px; border-radius:8px; font-size:11px; font-family:var(--font, inherit); color:var(--txt-dim); border:1px solid var(--line, #ccc); vertical-align:1px;}
+/* a newer firmware in the library than a node runs: a quiet mark, not an alert */
+.mgr-newdot{display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent); margin-left:6px; vertical-align:middle;}
+.mgr-newcount{display:inline-block; min-width:16px; padding:0 4px; margin-left:6px; border-radius:99px; background:var(--accent); color:var(--accent-ink); font-size:10.5px; font-weight:600; line-height:16px; font-style:normal; text-align:center;}
+.mgr-subnav button.on .mgr-newcount{background:var(--accent-ink); color:var(--accent);}
+.mgr-tag.new{margin-left:0; border-color:var(--accent); color:var(--accent); white-space:nowrap;}
+.mgr-fw-new{display:flex; align-items:center; gap:8px; margin:4px 0 8px;}
+.mgr-fw-new .mgr-newdot{margin-left:0;}
