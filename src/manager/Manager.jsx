@@ -2296,24 +2296,6 @@ function TrafficView({ t, call, me }) {
               sub={[portData.speed && t("tr.speed").replace("{s}", fmtSpeed(portData.speed)), perPoint(portData.res)].filter(Boolean).join(" · ")}
               series={portLines} from={portData.from} to={portData.to} res={portData.res} area />
           )}
-          <div className="sys-card">
-            <h3 className="sys-card-title">{t("tr.topFilters")}</h3>
-            {d.top_filters.length === 0 ? <p className="mgr-dim">{t("tr.noFilters")}</p> : (
-              <table className="acct-table mgr-table">
-                <thead><tr><th>{t("ev.node")}</th><th>{t("tr.filter")}</th><th>{t("tr.mps")}</th><th>{t("tr.mpsMax")}</th><th>{t("tr.matched")}</th></tr></thead>
-                <tbody>{d.top_filters.map((f) => {
-                  const mx = d.top_filters[0].matched || 1;
-                  return (
-                    <tr key={f.node_id + "-" + f.fid}>
-                      <td>{f.node}</td><td><b className="mono">F{f.fid}</b>{f.name && <span className="mgr-dim"> {f.name}</span>}</td>
-                      <td className="mono">{M.fmtCount(f.mps)}</td><td className="mono">{M.fmtCount(f.mps_max)}</td>
-                      <td><span className="mgr-hbar"><span style={{ width: `${(100 * f.matched) / mx}%` }} /></span> <span className="mono">{M.fmtCount(f.matched)}</span></td>
-                    </tr>
-                  );
-                })}</tbody>
-              </table>
-            )}
-          </div>
           {d.tags.length > 0 ? (
             <ChartCard t={t} title={t("tr.byTagTitle")} sub={d.tags_more ? t("tr.tagsMore").replace("{n}", d.tags_more) : t("tr.byTagSub")}
               series={d.tags.map((g, i) => ({ key: g.tag, label: `${g.tag} (${g.nodes})`, slot: i + 1, points: g.points }))}
