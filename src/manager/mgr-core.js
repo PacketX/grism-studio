@@ -19,6 +19,10 @@ export function isProblem(n) {
   return nodeStatus(n) !== "online" || nodeAlerts(n) > 0;
 }
 
+/* The node itself cannot be reached or signed in to: what turns its name red in the list. An alert does not (the
+   user, 2026-12-16: 告警 名稱不用變成紅色): the alerts column has its count. */
+export const isDown = (n) => statusTone(nodeStatus(n)) === "bad";
+
 /* A node's Studio opens through the manager only while the node is online
    (the user's rule, 2026-11-26): a page that signs in and then fails call by
    call tells less than the status does. The manager refuses the page too. */

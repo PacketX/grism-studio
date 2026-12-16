@@ -6052,6 +6052,9 @@ group("manager: node list");
   check("status tones", MG.statusTone("online") === "ok" && MG.statusTone("offline") === "bad"
     && MG.statusTone("cert") === "bad" && MG.statusTone("unknown") === "dim" && MG.statusTone(undefined) === "dim");
   check("a node with no state yet is unknown", MG.nodeStatus(list[3]) === "unknown");
+  check("a name turns red for a node that is down, not for its alerts",
+    !MG.isDown({ state: { status: "online", alerts: [{ rule: "psu" }] } }) && MG.isDown({ state: { status: "offline" } })
+    && MG.isDown({ state: { status: "auth" } }) && !MG.isDown({ state: {} }) && !MG.isDown(null));
   check("problems: not online, or an alert", MG.isProblem(list[1]) && MG.isProblem(list[2]) && MG.isProblem(list[3]) && !MG.isProblem(list[0]));
   // the Studio opens through the manager for an online node only; an alert is not a reason, an unchecked node is
   check("open Studio: online nodes only", MG.canOpenStudio(list[0]) && !MG.canOpenStudio(list[1]) && MG.canOpenStudio(list[2]) && !MG.canOpenStudio(list[3]));

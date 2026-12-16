@@ -349,7 +349,7 @@ function NodesView({ t, call, me, goTab }) {
                   {list.map((n) => {
                     const st = n.state || {};
                     return (
-                      <tr key={n.id} className={(openId === n.id ? "on " : "") + (M.isProblem(n) ? "mgr-problem" : "")}
+                      <tr key={n.id} className={(openId === n.id ? "on " : "") + (M.isDown(n) ? "mgr-problem" : "")}
                         onClick={() => setOpenId(n.id)}>
                         <td>{n.maintenance ? <span className="mgr-st run"><i />{t("st.maint." + n.maintenance)}</span>
                           : <StatusDot t={t} status={st.status} />}</td>
