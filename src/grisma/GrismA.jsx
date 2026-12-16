@@ -605,6 +605,7 @@ function Overview({ ctx }) {
   const cpu = A.cpuParts(sys?.cpu_usage).total;
   const mem = A.memPct(sys?.mem_usage);
   const temps = Object.values(sys?.Temperature || {}).map((v) => parseFloat(v)).filter((v) => !Number.isNaN(v));
+  const ft = A.flowTables(sys)?.[0];                 // the fullest of the chip's rule tables
   const act = A.sortAlerts(alerts?.active);
   const sum = running ? A.readConfig(running.cli) : null;
   const dev = caps?.device || {};
@@ -619,6 +620,7 @@ function Overview({ ctx }) {
         <Card label={t("ov.cpu")} value={cpu == null ? "–" : cpu + "%"} tone={cpu >= 90 ? "bad" : ""} />
         <Card label={t("ov.mem")} value={mem == null ? "–" : mem + "%"} tone={mem >= 90 ? "bad" : ""} />
         <Card label={t("ov.temp")} value={temps.length ? Math.max(...temps).toFixed(0) + " °C" : "–"} />
+        {ft && <Card label={t("ft.title")} sub={ft.name} value={ft.pct + "%"} tone={ft.tone === "ok" ? "" : "bad"} onClick={() => setTab("status")} />}
       </div>
       <div className="sys-grid">
         <div className="sys-card">
@@ -2736,7 +2738,7 @@ function EventsView({ ctx }) {
    trap targets, the e-mail and the webhooks (config). Each card applies on its own; the rules card sends the trap
    targets as saved, the trap card the rules as saved, so an unapplied edit of the one never rides with the other. */
 function AlertSettingsView({ ctx }) {
-  const { t, call, priv, lang } = ctx;
+  const { t, call, priv, lang, caps } = ctx;
   const cfg = priv >= A.PRIV.config;
   const [data, setData] = useState(null);
   const [rules, setRules] = useState(null);
@@ -2822,7 +2824,7 @@ function AlertSettingsView({ ctx }) {
       </div>
       <div className="sys-card ga-mt2" id="sec-alert-traps">
         <div className="sys-card-title">{t("as.trapTitle")}</div>
-        <p className="set-hint">{t("as.trapLead")}</p>
+        <p className="set-hint">{t("as.trapLead")}{caps?.agent?.mib && <> <a className="mgr-link mono" href={apiUrl("/grism/task/get_mib")} download="PACKETX-MIB.txt">{t("mib.get")}</a></>}</p>
         {traps && (traps.length === 0 ? <p className="mgr-dim">{t("as.trapNone")}</p> : (
           <table className="acct-table ga-al-table">
             <thead><tr><th>{t("as.enabled")}</th><th>{t("as.trapHost")}</th><th>{t("as.trapPort")}</th><th>{t("as.trapCommunity")}</th><th /></tr></thead>
@@ -3483,6 +3485,7 @@ function StatusView({ ctx }) {
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
         </div>
         {svcs !== false && <ServicesCard t={t} data={svcs} />}
+        <FlowTablesCard t={t} sys={sys} />
         <div className="sys-card">
           <div className="sys-card-title">{t("sys.disks")}</div>
           {sys ? (
@@ -3515,6 +3518,30 @@ function StatusView({ ctx }) {
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/* How full the switch chip's rule tables are (the user, 2026-12-16: 做流表使用量): the Go console's Flow Table Used. */
+function FlowTablesCard({ t, sys }) {
+  const list = A.flowTables(sys);
+  if (sys && !list) return null;                    // an agent before 0.28.0
+  return (
+    <div className="sys-card" id="sec-flowtables">
+      <div className="sys-card-title">{t("ft.title")}</div>
+      {!sys ? <p className="mgr-dim">{t("app.loading")}</p> : list.length === 0 ? <p className="mgr-dim">{t("ft.none")}</p> : (
+        <div className="ga-disks">
+          {list.map((x) => (
+            <div key={x.name} className="ga-disk">
+              <div className="ga-disk-head"><b className="mono">{x.name}</b> <span className="mgr-dim">{t("ft.k." + x.name) === "ft.k." + x.name ? "" : t("ft.k." + x.name)}</span>
+                <span className={"ga-disk-pct " + x.tone}>{x.pct}%</span></div>
+              <div className={"ga-bar " + x.tone}><i style={{ width: Math.min(100, x.pct) + "%" }} /></div>
+              <div className="mgr-dim ga-note">{t("ft.use", { used: x.used.toLocaleString(), max: x.max.toLocaleString(), free: (x.max - x.used).toLocaleString() })}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="set-hint">{t("ft.hint")}</p>
     </div>
   );
 }
@@ -3871,6 +3898,21 @@ function SnmpSyslogView({ ctx }) {
         {cfg && <Saver t={t} busy={busy === "snmp"} err={sn.err} msg={msg} onSave={saveSnmp} />}
         {!cfg && sn.err && <p className="set-hint err">{sn.err}</p>}
       </div>
+      {/* the files a management station needs (agent 0.28.0; the user, 2026-12-16: SNMP MIB 下載) */}
+      {sn.data?.mibs?.length > 0 && (
+        <div className="sys-card ga-mt2" id="sec-mibs">
+          <div className="sys-card-title">{t("mib.title")}</div>
+          <p className="set-hint">{t("mib.lead")}</p>
+          <dl className="mgr-kv">
+            {sn.data.mibs.map((m) => (
+              <Fragment key={m.file}>
+                <dt><a className="mgr-link mono" href={apiUrl("/grism/task/get_mib?name=" + encodeURIComponent(m.file))} download={m.file}>{m.file}</a></dt>
+                <dd>{t("mib.f." + m.file) === "mib.f." + m.file ? "" : t("mib.f." + m.file)} <span className="mgr-dim">{A.fmtBytes(m.size)}</span></dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
+      )}
       {/* the trap targets are the alerts' alone since agent 0.21.5 (the user, 2026-12-14: 直接把系統的snmp trap拿掉好了) */}
       <div className="sys-card ga-mt2 ga-sl-moved">
         <div className="sys-card-title">SNMP Trap</div>

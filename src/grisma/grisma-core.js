@@ -1014,6 +1014,15 @@ export function eventDetail(e) {
 }
 
 
+/* The switch chip's rule tables (流表, get_system_status `flow_tables` since agent 0.28.0) with their fill, the
+   fullest first; null from an agent that does not say. */
+export function flowTables(sys) {
+  if (!Array.isArray(sys?.flow_tables)) return null;
+  return sys.flow_tables.filter((x) => x.max > 0)
+    .map((x) => { const pct = Math.round((x.used / x.max) * 1000) / 10; return { ...x, pct, tone: pct >= 90 ? "bad" : pct >= 80 ? "warn" : "ok" }; })
+    .sort((a, b) => b.pct - a.pct);
+}
+
 /* ===================== alert settings (the agent's alerts.py: GRISM's rules, traps, e-mail, webhooks) ===================== */
 /* Every rule has enable and sustain; the measured ones a threshold and a clear margin (how far below the threshold
    the value must fall before the alert clears), the drop rules a floor in drops a second. */
@@ -1029,6 +1038,7 @@ export const ALERT_RULES = {
   out_drops: { unit: "%", fields: ["threshold", "clear", "min_pps", "sustain"] },
   port_errors: { unit: "/s", fields: ["threshold", "clear", "sustain"] },
   optics: { fields: ["sustain"] },
+  flow_table: { unit: "%", fields: ["threshold", "clear", "sustain"] },
   icmp: { fields: ["sustain"] },
 };
 const ALERT_LIMITS = { threshold: [0, 1000], clear: [0, 1000], sustain: [0, 86400], min_pps: [0, 100000000] };
@@ -1153,7 +1163,8 @@ const numText = (v) => (typeof v === "number" ? String(Math.round(v * 100) / 100
 export function alertText(a, t) {
   if (!a || !ALERT_RULES[a.rule]) return a?.text ?? "";
   const roles = String(a.detail ?? "").split(",").filter(Boolean).map((r) => t("at.role." + r)).join(t("at.roleSep"));
-  const detail = a.rule === "fan" ? (t("at.fan." + a.detail) === "at.fan." + a.detail ? s_(a.detail) : t("at.fan." + a.detail)) : s_(a.detail);
+  const detail = a.rule === "fan" ? (t("at.fan." + a.detail) === "at.fan." + a.detail ? s_(a.detail) : t("at.fan." + a.detail))
+    : a.rule === "flow_table" ? s_(a.detail).replace(" of ", " / ") : s_(a.detail);
   // the ICMP check with no trigger applying a configuration when its target stops answering (agent 0.20.0)
   const key = a.rule === "icmp" && !detail ? "at.icmpBare" : "at." + a.rule;
   const s = t(key, { subject: a.subject ?? "", value: numText(a.value), detail: a.rule === "link_down" ? roles : detail,

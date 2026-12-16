@@ -4669,6 +4669,15 @@ group("SNMP examples");
     !by["snmp.exSessions"].row);
   check("the name column is walked, the rest are got",
     by["snmp.exName"].walk === true && !by["snmp.exInBytes"].walk);
+  {
+    const mib = "PACKETX-MIB DEFINITIONS ::= BEGIN\n", cur = mib + "grismAlertRaised NOTIFICATION-TYPE\n";
+    const box = (a) => async (p) => { const b = a[p]; if (b === undefined) throw new Error("no answer"); return { ok: b !== null, text: async () => b ?? "" }; };
+    const N = "/grism/task/get_mib", O = "/data/PACKETX-MIB.txt";
+    const got = await Promise.all([{ [N]: cur, [O]: mib }, { [N]: null, [O]: mib }, { [N]: null, [O]: null }, { [N]: "<html>", [O]: "<html>" }, {}]
+      .map((a) => C.fetchMib(box(a))));
+    check("the MIB: the firmware's own, the old console's named as old, or none", got.map((g) => g.state).join() === ",old,none,none,none"
+      && got[0].text === cur && got[1].text === mib && got[3].text === "");
+  }
   check("the command carries the device and the community", (() => {
     const cmd = C.snmpCommand(by["snmp.exInBytes"], "192.168.1.189", "packetxsnmp");
     return cmd === "snmpget -v2c -c packetxsnmp 192.168.1.189 " +
@@ -7207,6 +7216,15 @@ group("GRISM-A automatic actions");
     && GA.svcNote(tz, { key: "ntpd", running: false, detail: {} }) === ""
     && GA.svcNote(te, { key: "snmpd", running: true, detail: { open: false } }) === "answers this box only"
     && GA.svcNote(tz, { key: "www", running: false, expected: false }) === "已由 GRISM-A agent 取代");
+  // the chip's rule tables (agent 0.28.0)
+  {
+    const l = GA.flowTables({ flow_tables: [{ name: "ICAP", used: 97, max: 3070 }, { name: "VCAP", used: 470, max: 510 }, { name: "X", used: 0, max: 0 }] });
+    const z = makeAT("zh-TW"), e = makeAT("en");
+    check("GRISM-A: the flow tables, the fullest first", l.map((x) => `${x.name} ${x.pct} ${x.tone}`).join(",") === "VCAP 92.2 bad,ICAP 3.2 ok"
+      && GA.flowTables({}) === null && GA.flowTables(null) === null && GA.flowTables({ flow_tables: [] }).length === 0);
+    check("GRISM-A: a flow table's alert in words", GA.alertText({ rule: "flow_table", subject: "ICAP", value: 91.2, detail: "2800 of 3070" }, z) === "流表 ICAP 已使用 91.2%(2800 / 3070)"
+      && GA.alertText({ rule: "flow_table", subject: "ICAP", value: 91.2, detail: "2800 of 3070" }, e) === "Flow table ICAP is 91.2% full (2800 / 3070)");
+  }
   // a reboot asked for (agent 0.27.0): back once it has been gone and answers as one that booted since
   {
     const w0 = { since: 0, bootAt: -900000 };

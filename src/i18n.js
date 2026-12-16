@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.436.1";
+export const STUDIO_VERSION = "2.437.0";
 
 export const I18N = {
   en: {
@@ -200,6 +200,8 @@ export const I18N = {
     "set.alRule": "Rule", "set.alThreshold": "Threshold", "set.alClear": "Clears below threshold by", "set.alSustain": "Holds for (s)",
     "set.lgAlertDeviceTip": "The alerts raised under Settings → Alerts: CPU, memory, disk, temperature, fans, services, input drops",
     "svcDesc.packetx_trap_dispatcher": "Sends the system SNMP traps (boot, shutdown, power) to the targets under Settings → Alerts",
+    "set.mibGet": "Download the MIB file (PACKETX-MIB.txt)", "set.mib.none": "This firmware has no MIB file to download: update it first.",
+    "set.mib.old": "This firmware only has the older MIB, without the alert traps: update it for the current one.",
     "set.trapTitle": "SNMP trap targets", "set.trapNote": "SNMPv2c traps for every alert raised and cleared, and for the system notifications (boot, shutdown, power). PACKETX-MIB: grismAlertNotifications.",
     "set.trapSvcOff": "The packetx_trap_dispatcher service is off, so the system notifications (boot, shutdown, power) are not sent. The alert traps are not affected.",
     "set.trapSvcGo": "Go to Services",
@@ -717,7 +719,7 @@ export const I18N = {
     "set.uploadTitle": "Replace this component?",
     "set.uploadBody": "The uploaded build replaces what is installed now. A device is not rebooted, and the firmware image is not changed — reflashing puts its own copy back.",
     "set.svcVersion": "Version",
-    "set.snmpNote": "Community string for SNMP reads. MIB file:",
+    "set.snmpNote": "Community string for SNMP reads.",
     "set.mgmtAccess": "Management access",
     "set.mgmtNote": "Only these IPv4 addresses and networks may reach the device's own services ({ports}); everyone else is dropped. One per line, CIDR allowed (192.168.1.0/24). Empty means no restriction.",
     "set.mgmtNoIptables": "This device has no iptables, so an allow list cannot be enforced here.",
@@ -1608,6 +1610,8 @@ export const I18N = {
     "set.alRule": "規則", "set.alThreshold": "門檻", "set.alClear": "低於門檻多少才解除", "set.alSustain": "持續秒數",
     "set.lgAlertDeviceTip": "設定 → 告警 裡的告警:CPU、記憶體、磁碟、溫度、風扇、服務、輸入丟包",
     "svcDesc.packetx_trap_dispatcher": "送出系統 SNMP trap(開機、關機、電源),目標在 設定 → 告警",
+    "set.mibGet": "下載 MIB 檔(PACKETX-MIB.txt)", "set.mib.none": "這版韌體沒有可下載的 MIB 檔,請先更新韌體。",
+    "set.mib.old": "這版韌體只有較舊的 MIB,沒有告警 trap 的定義;更新韌體後可下載新版。",
     "set.trapTitle": "SNMP trap 目標", "set.trapNote": "每個告警的觸發與解除,以及系統通知(開機、關機、電源)都會以 SNMPv2c trap 送出。PACKETX-MIB:grismAlertNotifications。",
     "set.trapSvcOff": "packetx_trap_dispatcher 服務未啟用,系統通知(開機、關機、電源)的 trap 不會送出;告警的 trap 不受影響。",
     "set.trapSvcGo": "前往服務設定",
@@ -2125,7 +2129,7 @@ export const I18N = {
     "set.uploadTitle": "要取代這個元件嗎?",
     "set.uploadBody": "上傳的版本會取代目前安裝的內容。裝置不會重新開機,韌體本身也不會變更 — 重新燒錄時會換回韌體內附的版本。",
     "set.svcVersion": "版本",
-    "set.snmpNote": "SNMP 讀取用的社群字串。MIB 檔:",
+    "set.snmpNote": "SNMP 讀取用的社群字串。",
     "set.mgmtAccess": "管理介面存取限制",
     "set.mgmtNote": "只允許下列 IPv4 位址或網段連到設備本身的服務({ports}),其他來源一律丟棄。每行一筆,可用 CIDR(例如 192.168.1.0/24)。空白表示不限制。",
     "set.mgmtNoIptables": "此設備沒有 iptables,無法啟用存取限制。",

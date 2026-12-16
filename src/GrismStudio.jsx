@@ -60,7 +60,7 @@ import {
   bondVictims, statsBonds, bondPanelLayout, cpssService, dbmText, bondTag, portMovement,
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
   parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, firmwareRestartsOnly,
-  XMLRPC_PORT, SNMP_EXAMPLES, snmpCommand, parseFirmwareVersion,
+  XMLRPC_PORT, SNMP_EXAMPLES, fetchMib, snmpCommand, parseFirmwareVersion,
   firmwareKeptView, firmwareOlder, fwKeptTime,
   parseSnmpV3, mkSnmpV3User, snmpV3Problems, buildSnmpV3Body, snmpV3Changed, snmpV3OnDefaults,
   FIRMWARE_RESTART_HOLD_SECONDS, firmwareHoldLeft,
@@ -1684,6 +1684,27 @@ export default function GrismStudio() {
    file over the size limit, or whose size the device does not report, is
    listed greyed with the reason; the Export tab's other files is where such a
    list is downloaded. No ▾ (split false) is the button alone. */
+/* The MIB file as a download (the user, 2026-12-16: SNMP MIB 下載 (GRISM也幫我提供)). pywww 1.50.60 / 1.48.67 hands out the
+   one the box's firmware came with (get_mib). Before that there was only /data/PACKETX-MIB.txt, left by the old web
+   console: the 2017 file without the alert traps, and nothing at all on a box first installed since or through the
+   manager -- so that one is the fall-back, named for what it is. */
+function MibLink({ tr }) {
+  const [st, setSt] = React.useState(null);          // busy | none | old
+  const get = async () => {
+    setSt("busy");
+    const r = await fetchMib();
+    if (r.text) {
+      const url = URL.createObjectURL(new Blob([r.text], { type: "text/plain" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: "PACKETX-MIB.txt" });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    setSt(r.state);
+  };
+  return <><button type="button" className="mib-link" disabled={st === "busy"} onClick={get}>{tr("set.mibGet")}</button>
+    {(st === "none" || st === "old") && <span className="set-hint warn"> {tr("set.mib." + st)}</span>}</>;
+}
+
 function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, onOpen, onClose, onPick, children,
   canWrite = false, isNew = false, onDelete, onNew, onUpload }) {
   const ref = useRef(null);
@@ -6180,7 +6201,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               </section>
               <section className="sys-card">
                 <h3 className="sys-card-title">{tr("set.trapTitle")}</h3>
-                <p className="set-hint">{tr("set.trapNote")}</p>
+                <p className="set-hint">{tr("set.trapNote")} <MibLink tr={tr} /></p>
                 {/* The alert traps are sent by the web API and need nothing more;
                     the system ones -- boot, shutdown, power -- come from
                     packetx_trap_dispatcher, which ships switched off. */}
@@ -6592,7 +6613,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
 
             <section className="sys-card">
               <h3 className="sys-card-title">{tr("set.snmp")}</h3>
-              <p className="set-hint">{tr("set.snmpNote")} <a href={apiUrl("/data/PACKETX-MIB.txt")} download>PACKETX-MIB.txt</a></p>
+              <p className="set-hint">{tr("set.snmpNote")} <MibLink tr={tr} /></p>
               <div className="set-grid">
                 <label className="ml"><span>{tr("set.readCommunity")}</span>
                   <input value={community} onChange={(e) => setCommunity(e.target.value)} /></label>

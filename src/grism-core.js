@@ -4594,6 +4594,20 @@ export const ALWAYS_ON_SERVICES = new Set(["grism"]);
 export const MIB_ROOT = ".1.3.6.1.4.1.49584";
 export const MIB_FLOW_ENTRY = MIB_ROOT + ".2.1.2.1.1";
 
+/* The box's MIB file, and which one it is: the firmware's own (pywww 1.50.60 / 1.48.67, state null), the old web
+   console's 2017 copy some boxes still hold ("old", no alert traps), or none at all ("none"). An answer that is not
+   a MIB -- a page, a manager's own 404 -- is none. */
+export async function fetchMib(fetchFn = fetch) {
+  for (const path of ["/grism/task/get_mib", "/data/PACKETX-MIB.txt"]) {
+    try {
+      const r = await fetchFn(path, { credentials: "include", cache: "no-store" });
+      const text = r.ok ? await r.text() : "";
+      if (/PACKETX-MIB\s+DEFINITIONS/.test(text)) return { text, state: /grismAlertRaised/.test(text) ? null : "old" };
+    } catch { /* the next one, else none */ }
+  }
+  return { text: "", state: "none" };
+}
+
 export const SNMP_EXAMPLES = [
   { key: "snmp.exPorts", oid: MIB_ROOT + ".2.1.1.0" },
   { key: "snmp.exName", oid: MIB_FLOW_ENTRY + ".3", walk: true },
