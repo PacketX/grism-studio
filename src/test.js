@@ -7064,6 +7064,9 @@ group("GRISM-A diff, ports, formats");
   check("revState", GA.revState({ rev: 5 }, 5, { rev: 5 }) === "pending" && GA.revState({ rev: 4, rolled_back: { ts: 1 } }, 5, null) === "rolledBack"
     && GA.revState({ rev: 5 }, 5, null) === "current" && GA.revState({ rev: 3, confirmed: { ts: 1 } }, 5, null) === "confirmed");
   check("memPct", GA.memPct([1000, 250]) === 75 && GA.memPct(null) === null);
+  check("cpuParts: the whole box first, then the cores (the AS4610's two were drawn as three)",
+    JSON.stringify(GA.cpuParts([11.6, 15, 8.2])) === '{"total":12,"cores":[15,8.2]}'
+    && JSON.stringify(GA.cpuParts([7])) === '{"total":7,"cores":[]}' && JSON.stringify(GA.cpuParts(null)) === '{"total":null,"cores":[]}');
   check("roleOf", GA.roleOf(15) === "admin" && GA.roleOf(10) === "config" && GA.roleOf(5) === "operator" && GA.roleOf(1) === "view");
 }
 group("GRISM-A alert settings");

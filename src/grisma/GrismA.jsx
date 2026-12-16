@@ -601,7 +601,7 @@ function Overview({ ctx }) {
   const ports = (stats?.statistics || []).filter((p) => p.enable !== false);
   const up = ports.filter((p) => p.linkStatus).length;
   const inM = ports.reduce((s, p) => s + (p.inMbps || 0), 0), outM = ports.reduce((s, p) => s + (p.outMbps || 0), 0);
-  const cpu = sys?.cpu_usage?.length ? Math.round(sys.cpu_usage.reduce((a, b) => a + b, 0) / sys.cpu_usage.length) : null;
+  const cpu = A.cpuParts(sys?.cpu_usage).total;
   const mem = A.memPct(sys?.mem_usage);
   const temps = Object.values(sys?.Temperature || {}).map((v) => parseFloat(v)).filter((v) => !Number.isNaN(v));
   const act = A.sortAlerts(alerts?.active);
@@ -3443,6 +3443,7 @@ function StatusView({ ctx }) {
   useInterval(load, 10000);
   const dev = caps?.device || {};
   const mem = A.memPct(sys?.mem_usage);
+  const cpu = A.cpuParts(sys?.cpu_usage);
   return (
     <div className="ga-page">
       <div className="sys-grid">
@@ -3468,10 +3469,14 @@ function StatusView({ ctx }) {
             <>
               <dl className="mgr-kv">
                 <dt>{t("sys.load")}</dt><dd className="mono">{(sys.loadavg || "").split(" ").slice(0, 3).join(" ")}</dd>
+                <dt>{t("ov.cpu")}</dt><dd className="mono">{cpu.total == null ? "–" : cpu.total + "%"} · {t("sys.cores", { n: cpu.cores.length })}</dd>
                 <dt>{t("ov.mem")}</dt><dd className="mono">{mem}% · {A.fmtBytes((sys.mem_usage?.[0] || 0) * 1024)}</dd>
               </dl>
-              <div className="ga-cores">{(sys.cpu_usage || []).map((c, i) => (
-                <div key={i} className="ga-core" title={`CPU ${i}: ${c}%`}><div style={{ height: Math.min(100, c) + "%" }} /></div>
+              <div className="ga-cores">{cpu.cores.map((c, i) => (
+                <div key={i} className="ga-core-col" title={`CPU ${i}: ${c}%`}>
+                  <div className="ga-core"><div style={{ height: Math.min(100, c) + "%" }} /></div>
+                  {cpu.cores.length <= 8 && <div className="ga-core-name mono">{cpu.cores.length <= 4 ? `CPU ${i} · ${Math.round(c)}%` : i}</div>}
+                </div>
               ))}</div>
             </>
           ) : <p className="mgr-dim">{t("app.loading")}</p>}
@@ -3502,7 +3507,7 @@ function StatusView({ ctx }) {
           {sys ? (
             <dl className="mgr-kv">
               {Object.entries(sys.Temperature || {}).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className="mono">{v}</dd></Fragment>)}
-              {(sys.Fan || []).map((f) => <Fragment key={"f" + f.Index}><dt>{f.Name}</dt><dd className={"mono" + (f.Fault ? " mgr-bad" : "")}>{f.Fault ? t("sys.fault") : f.Speed + " rpm"}</dd></Fragment>)}
+              {(sys.Fan || []).map((f) => <Fragment key={"f" + f.Index}><dt>{f.Name}</dt><dd className={"mono" + (f.Fault ? " mgr-bad" : "")}>{f.Fault ? t("sys.fault") : f.Speed == null ? "–" : f.Speed + " rpm"}</dd></Fragment>)}
               {(sys.Rpsu || []).map((p) => <Fragment key={"p" + p.Index}><dt>PSU{p.Index}</dt>
                 <dd className={!p.Present ? "mgr-dim" : p.Powered ? "mgr-ok" : "mgr-bad"}>{!p.Present ? t("sys.absent") : p.Powered ? t("sys.powered") : t("sys.notPowered")} <span className="mgr-dim">{p.Model}</span></dd></Fragment>)}
             </dl>

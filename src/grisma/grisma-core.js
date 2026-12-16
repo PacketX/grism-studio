@@ -952,6 +952,12 @@ export function revState(h, running, pending) {
 const SEV = { critical: 0, major: 1, warning: 2, minor: 3, info: 4 };
 export const sortAlerts = (xs) => (xs || []).slice().sort((a, b) => (SEV[a.severity] ?? 5) - (SEV[b.severity] ?? 5) || (b.since || 0) - (a.since || 0));
 
+// cpu_usage is [the whole box, cpu0, cpu1, ...]: the first is not a core (the AS4610's two were drawn as three).
+export function cpuParts(list) {
+  const v = (Array.isArray(list) ? list : []).map((x) => Number(x) || 0);
+  return { total: v.length ? Math.round(v[0]) : null, cores: v.length > 1 ? v.slice(1) : [] };
+}
+
 /* A system status's memory as a percentage used. */
 export function memPct(mem) {
   if (!Array.isArray(mem) || !mem[0]) return null;
