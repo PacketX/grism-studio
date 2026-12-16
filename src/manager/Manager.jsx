@@ -1996,18 +1996,22 @@ function useWidth(ref) {
 
 /* Lines over time on one axis: a legend for two or more, direct end labels for
    up to four when they do not collide, a 10% wash under at most two, and a
-   crosshair readout of every series at the nearest time (pointer or arrow keys). */
+   crosshair readout of every series at the nearest time (pointer or arrow keys).
+   A series with a `peak` (the highest reading of each slot, beside its mean) has it
+   as a thin line of its own colour, the axis reaches it, and the highest is marked. */
 function LineChart({ t, series, from, to, res, height = 220, fmt = M.fmtBps, area = false }) {
   const box = useRef(null);
   const width = useWidth(box);
   const [hi, setHi] = useState(null);
   const times = useMemo(() => [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b), [series]);
   const lookup = useMemo(() => series.map((s) => new Map(s.points)), [series]);
-  const max = Math.max(0, ...series.flatMap((s) => s.points.map((p) => p[1])));
+  const peaks = useMemo(() => series.map((s) => (s.peak ? new Map(s.peak) : null)), [series]);
+  const high = M.topPeak(series);
+  const max = Math.max(0, ...series.flatMap((s) => [...s.points, ...(s.peak || [])].map((p) => p[1])));
   const ticks = M.niceTicks(max);
   const top = ticks[ticks.length - 1] || 1;
   const labelled = series.length >= 1 && series.length <= 4;
-  const pad = { l: 64, r: labelled ? 92 : 16, t: 12, b: 26 };
+  const pad = { l: 64, r: labelled ? 92 : 16, t: high ? 26 : 12, b: 26 };
   const W = width, H = height;
   const x = (tt) => pad.l + ((tt - from) / Math.max(1, to - from)) * (W - pad.l - pad.r);
   const y = (v) => pad.t + (1 - v / top) * (H - pad.t - pad.b);
@@ -2033,7 +2037,10 @@ function LineChart({ t, series, from, to, res, height = 220, fmt = M.fmtBps, are
     <div className="mgr-chart" ref={box}>
       {series.length >= 2 && (
         <div className="mgr-legend">
-          {series.map((s) => <span key={s.key}><i style={{ background: `var(--viz-${s.slot})` }} />{s.label}</span>)}
+          {series.flatMap((s) => [
+            <span key={s.key}><i style={{ background: `var(--viz-${s.slot})` }} />{s.label}{s.peak && ` ${t("tr.mean")}`}</span>,
+            s.peak && <span key={s.key + "p"}><i className="peak" style={{ background: `var(--viz-${s.slot})` }} />{s.label} {t("tr.peakOf")}</span>,
+          ])}
         </div>
       )}
       <svg width={W} height={H} role="img" aria-label={series.map((s) => s.label).join(", ")} tabIndex={0}
@@ -2048,18 +2055,27 @@ function LineChart({ t, series, from, to, res, height = 220, fmt = M.fmtBps, are
           <text key={tt} x={x(tt)} y={H - 6} textAnchor="middle" className="mgr-tick">{M.fmtTick(tt, span)}</text>
         ))}
         {area && series.length <= 2 && series.map((s) => {
-          const d = M.linePath(s.points, x, y, gap);
+          const d = M.linePath(s.peak || s.points, x, y, gap);
           return d.split("M").filter(Boolean).map((seg, k) => {
             const pts = seg.split("L");
             const first = pts[0].split(",")[0], last = pts[pts.length - 1].split(",")[0];
             return <path key={s.key + k} d={`M${seg}L${last},${base}L${first},${base}Z`} style={{ fill: `var(--viz-${s.slot})` }} className="mgr-area" />;
           });
         })}
+        {series.map((s) => s.peak && <path key={s.key} d={M.linePath(s.peak, x, y, gap)} style={{ stroke: `var(--viz-${s.slot})` }} className="mgr-line peak" />)}
         {series.map((s) => <path key={s.key} d={M.linePath(s.points, x, y, gap)} style={{ stroke: `var(--viz-${s.slot})` }} className="mgr-line" />)}
         {ends.map((e) => <circle key={e.i} cx={x(e.p[0])} cy={y(e.p[1])} r={4} style={{ fill: `var(--viz-${series[e.i].slot})` }} className="mgr-dot" />)}
         {endLabels && ends.map((e) => (
           <text key={"l" + e.i} x={x(e.p[0]) + 8} y={y(e.p[1]) + 4} className="mgr-endlabel">{series[e.i].label}</text>
         ))}
+        {high && (
+          <g className="mgr-high">
+            <circle cx={x(high.t)} cy={y(high.v)} r={4} style={{ fill: `var(--viz-${series[high.i].slot})` }} className="mgr-dot" />
+            <text x={x(high.t)} y={y(high.v) - 10} className="mgr-peaklabel"
+              textAnchor={x(high.t) < pad.l + 110 ? "start" : x(high.t) > W - pad.r - 20 ? "end" : "middle"}>
+              {`${series[high.i].label} ${t("tr.peakOf")} ${fmt(high.v)} · ${M.fmtWhen(high.t, span)}`}</text>
+          </g>
+        )}
         {ht != null && (
           <g>
             <line x1={x(ht)} x2={x(ht)} y1={pad.t} y2={base} className="mgr-cross" />
@@ -2072,10 +2088,12 @@ function LineChart({ t, series, from, to, res, height = 220, fmt = M.fmtBps, are
       {ht != null && (
         <div className="mgr-tip" style={{ left: Math.min(x(ht) + 12, W - 200), top: 8 + (series.length >= 2 ? 24 : 0) }}>
           <div className="mgr-tip-when">{M.fmtWhen(ht, span)}</div>
-          {series.map((s, i) => (
+          {series.flatMap((s, i) => [
             <div key={s.key} className="mgr-tip-row"><i style={{ background: `var(--viz-${s.slot})` }} />
-              <b>{lookup[i].has(ht) ? fmt(lookup[i].get(ht)) : "–"}</b><span>{s.label}</span></div>
-          ))}
+              <b>{lookup[i].has(ht) ? fmt(lookup[i].get(ht)) : "–"}</b><span>{s.label}{s.peak && ` ${t("tr.mean")}`}</span></div>,
+            peaks[i] && <div key={s.key + "p"} className="mgr-tip-row"><i className="peak" style={{ background: `var(--viz-${s.slot})` }} />
+              <b>{peaks[i].has(ht) ? fmt(peaks[i].get(ht)) : "–"}</b><span>{s.label} {t("tr.peakOf")}</span></div>,
+          ])}
         </div>
       )}
       {!times.length && <div className="mgr-chart-empty">{t("tr.noData")}</div>}
@@ -2083,7 +2101,9 @@ function LineChart({ t, series, from, to, res, height = 220, fmt = M.fmtBps, are
   );
 }
 
-function SeriesTable({ series, span, fmt = M.fmtBps }) {
+function SeriesTable({ t, series: given, span, fmt = M.fmtBps }) {
+  const series = given.flatMap((s) => (s.peak ? [{ ...s, label: `${s.label} ${t("tr.mean")}` },
+    { key: s.key + "p", label: `${s.label} ${t("tr.peakOf")}`, points: s.peak }] : [s]));
   const times = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => b - a);
   const maps = series.map((s) => new Map(s.points));
   return (
@@ -2102,19 +2122,23 @@ function SeriesTable({ series, span, fmt = M.fmtBps }) {
 /* A chart card with its table view a click away. */
 function ChartCard({ t, title, sub, series, from, to, res, area, fmt, height }) {
   const [asTable, setAsTable] = useState(false);
+  const [withPeak, setWithPeak] = useState(true);     // off: the means alone, on an axis of their own
+  const hasPeak = series.some((s) => s.peak);
+  const shown = useMemo(() => (withPeak ? series : series.map(({ peak, ...s }) => s)), [series, withPeak]);
   return (
     <div className="sys-card">
       <div className="mgr-toolbar">
         <h3 className="sys-card-title">{title}</h3>
         {sub && <span className="mgr-dim">{sub}</span>}
         <span className="mgr-spacer" />
+        {hasPeak && !asTable && <label className="mgr-check"><input type="checkbox" checked={withPeak} onChange={(e) => setWithPeak(e.target.checked)} />{t("tr.showPeak")}</label>}
         <span className="acct-seg">
           <button className={asTable ? "" : "on"} onClick={() => setAsTable(false)}>{t("tr.chart")}</button>
           <button className={asTable ? "on" : ""} onClick={() => setAsTable(true)}>{t("tr.table")}</button>
         </span>
       </div>
-      {asTable ? <SeriesTable series={series} span={to - from} fmt={fmt} />
-        : <LineChart t={t} series={series} from={from} to={to} res={res} area={area} fmt={fmt} height={height} />}
+      {asTable ? <SeriesTable t={t} series={series} span={to - from} fmt={fmt} />
+        : <LineChart t={t} series={shown} from={from} to={to} res={res} area={area} fmt={fmt} height={height} />}
     </div>
   );
 }
@@ -2166,10 +2190,12 @@ function TrafficView({ t, call, me }) {
   }, [load]);
   useEffect(() => { call("/api/v1/nodes", { background: true }).then((r) => setNodes(r.nodes)).catch(() => {}); }, [call]);
   useEffect(() => {
-    if (!sel) { setPortData(null); return; }
+    if (!sel) { setPortData(null); return undefined; }
+    let gone = false;
     call(`/api/v1/traffic/port?node=${sel.node_id}&port=${encodeURIComponent(sel.port)}&range=${range}`, { background: true })
-      .then(setPortData).catch((e) => setErr(e.message));
-  }, [call, sel, range]);
+      .then((r) => { if (!gone) setPortData(r); }).catch((e) => { if (!gone) setErr(e.message); });
+    return () => { gone = true; };
+  }, [call, sel, range, d]);       // with the table's own refresh, or its peak runs ahead of the chart's
   const tags = [...new Set(nodes.flatMap((n) => n.tags || []))].sort();
   const scopeName = scope.startsWith("node:") ? (nodes.find((n) => String(n.id) === scope.slice(5)) || {}).name
     : scope.startsWith("tag:") ? t("tr.tagScope").replace("{tag}", scope.slice(4)) : t("tr.allNodes");
@@ -2187,6 +2213,8 @@ function TrafficView({ t, call, me }) {
     } catch (e) { setErr(e.message); setClearing(null); }
   };
   const from = d ? d.from : 0, to = d ? d.to : 0, span = to - from;
+  const perPoint = (res) => t(res === 60 ? "tr.perMin" : res === 600 ? "tr.perTen" : "tr.perHour");
+  const portLines = useMemo(() => (portData ? M.portSeries(portData.points, { in: t("tr.in"), out: t("tr.out") }) : []), [portData, t]);
   const inOut = (pts, ii, oi) => [
     { key: "in", label: t("tr.in"), slot: 1, points: pts.map((p) => [p[0], p[ii]]) },
     { key: "out", label: t("tr.out"), slot: 2, points: pts.map((p) => [p[0], p[oi]]) },
@@ -2238,12 +2266,12 @@ function TrafficView({ t, call, me }) {
             <div className="mgr-tile"><span>{t("tr.nowIn")}</span><b>{M.fmtBps(d.now.in)}</b></div>
             <div className="mgr-tile"><span>{t("tr.nowOut")}</span><b>{M.fmtBps(d.now.out)}</b></div>
             <div className="mgr-tile"><span>{t("tr.peak")}</span><b>{M.fmtBps(Math.max(d.peak.in, d.peak.out))}</b>
-              <em>{d.peak.in >= d.peak.out ? t("tr.in") : t("tr.out")}{(d.peak.in_t || d.peak.out_t) ? " · " + M.fmtWhen(d.peak.in >= d.peak.out ? d.peak.in_t : d.peak.out_t, span) : ""}</em></div>
+              <em>{d.peak.in >= d.peak.out ? t("tr.in") : t("tr.out")}{(d.peak.in_t || d.peak.out_t) ? " · " + M.fmtWhen(d.peak.in >= d.peak.out ? d.peak.in_t : d.peak.out_t, span) : ""}{" · "}{perPoint(d.res)}</em></div>
             <div className="mgr-tile"><span>{t("tr.dropsErrors")}</span><b>{M.fmtCount(d.drops)} / {M.fmtCount(d.errors)}</b>
               <em>{t("tr.inRange")}</em></div>
             <div className="mgr-tile"><span>{t("tr.ports")}</span><b>{d.now.ports_busy} / {d.now.ports_up}</b></div>
           </div>
-          <ChartCard t={t} title={t("tr.total")} sub={t("tr.totalSub")} series={inOut(d.total, 1, 2)} from={from} to={to} res={d.res} area />
+          <ChartCard t={t} title={t("tr.total")} sub={`${t("tr.totalSub")} · ${perPoint(d.res)}`} series={inOut(d.total, 1, 2)} from={from} to={to} res={d.res} area />
           <div className="sys-card">
             <h3 className="sys-card-title">{t("tr.topPorts")}</h3>
             {d.top_ports.length === 0 ? <p className="mgr-dim">{t("tr.noData")}</p> : (
@@ -2265,8 +2293,8 @@ function TrafficView({ t, call, me }) {
           </div>
           {sel && portData && (
             <ChartCard t={t} title={`${portData.node} ${portData.port}`}
-              sub={portData.speed ? t("tr.speed").replace("{s}", fmtSpeed(portData.speed)) : ""}
-              series={inOut(portData.points, 1, 2)} from={portData.from} to={portData.to} res={portData.res} area />
+              sub={[portData.speed && t("tr.speed").replace("{s}", fmtSpeed(portData.speed)), perPoint(portData.res)].filter(Boolean).join(" · ")}
+              series={portLines} from={portData.from} to={portData.to} res={portData.res} area />
           )}
           <div className="sys-card">
             <h3 className="sys-card-title">{t("tr.topFilters")}</h3>

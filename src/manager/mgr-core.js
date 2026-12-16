@@ -579,6 +579,21 @@ export function linePath(points, x, y, gap) {
   return d;
 }
 
+/* A port's history as the chart's two series. A point is the mean of its slot (a minute, ten minutes, an hour) and
+   `peak` the highest reading in it: the busiest ports' table goes by the latter, and over ten minutes a short
+   burst all but vanishes in the mean. */
+export function portSeries(points, labels) {
+  return [["in", 1, 1, 3], ["out", 2, 2, 4]].map(([key, slot, mean, peak]) => ({ key, slot, label: labels[key],
+    points: points.map((p) => [p[0], p[mean]]), peak: points.map((p) => [p[0], Math.max(p[peak] ?? 0, p[mean])]) }));
+}
+
+/* The highest of the series' peaks, {i: the series, t, v}; the first one where it was reached more than once. */
+export function topPeak(series) {
+  let out = null;
+  series.forEach((s, i) => { for (const [t, v] of s.peak || []) if (v > (out ? out.v : 0)) out = { i, t, v }; });
+  return out;
+}
+
 /* The nearest of sorted `times` to `t`. */
 export function nearestIndex(times, t) {
   if (!times.length) return -1;

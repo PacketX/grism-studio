@@ -216,11 +216,14 @@
 .mgr-tick{fill:var(--txt-faint); font-size:11px; font-variant-numeric:tabular-nums;}
 .mgr-line{fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round;}
 .mgr-area{opacity:.1; stroke:none;}
+.mgr-line.peak{stroke-width:1.25; opacity:.75;}
 .mgr-dot{stroke:var(--panel-2); stroke-width:2;}
+.mgr-peaklabel{fill:var(--txt); font-size:12px; font-variant-numeric:tabular-nums; paint-order:stroke; stroke:var(--panel-2); stroke-width:4px; stroke-linejoin:round;}
 .mgr-cross{stroke:var(--txt-faint); stroke-width:1;}
 .mgr-endlabel{fill:var(--txt-dim); font-size:12px;}
 .mgr-legend{display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--txt-dim); margin:0 0 6px 64px;}
 .mgr-legend i{display:inline-block; width:14px; height:2px; border-radius:1px; margin-right:6px; vertical-align:middle;}
+.mgr-legend i.peak, .mgr-tip-row i.peak{opacity:.5;}
 .mgr-tip{position:absolute; pointer-events:none; background:var(--panel); border:1px solid var(--line-2); border-radius:8px;
   padding:8px 10px; font-size:12px; min-width:150px; box-shadow:0 6px 18px -8px rgba(0,0,0,.5); z-index:2;}
 .mgr-tip-when{color:var(--txt-dim); margin-bottom:4px;}

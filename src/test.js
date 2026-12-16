@@ -6333,6 +6333,11 @@ group("manager: traffic charts");
     && tt.every((t, i) => i === 0 || t - tt[i - 1] === tt[1] - tt[0]));
   const x = (t) => t, y = (v) => v;
   check("a line breaks at a gap", MG.linePath([[0, 1], [60, 2], [300, 3]], x, y, 90) === "M0.0,1.0L60.0,2.0M300.0,3.0");
+  const ps = MG.portSeries([[0, 10, 20, 90, 30], [600, 5, 1, 400, 2], [1200, 7, 8]], { in: "In", out: "Out" });
+  check("a port's chart has each slot's mean and its highest reading", JSON.stringify(ps[0].points) === "[[0,10],[600,5],[1200,7]]"
+    && JSON.stringify(ps[0].peak) === "[[0,90],[600,400],[1200,7]]" && JSON.stringify(ps[1].peak) === "[[0,30],[600,2],[1200,8]]");
+  check("the highest is the one the table names", JSON.stringify(MG.topPeak(ps)) === '{"i":0,"t":600,"v":400}'
+    && MG.topPeak([{ points: [[0, 5]] }]) === null && MG.topPeak([{ peak: [[0, 0]] }]) === null);
   check("nearest index", MG.nearestIndex([0, 60, 120], 80) === 1 && MG.nearestIndex([0, 60, 120], 100) === 2
     && MG.nearestIndex([], 5) === -1);
   check("counts", MG.fmtCount(1234) === "1234" && MG.fmtCount(25600) === "25.6K" && MG.fmtCount(3.2e6) === "3.2M");
