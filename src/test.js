@@ -6140,6 +6140,15 @@ group("manager: formatting and forms");
   check("feed: the manager's words", MG.feedError("the Feed refused this key").key === "feed.e.key" && MG.feedError("the Feed refused the API key").key === "feed.e.key"
     && MG.feedError("the Feed's points are used up until 2026-12-17 08:00").until === "2026-12-17 08:00" && MG.feedError("https://x is not answering: timeout").key === "feed.e.down"
     && MG.feedError("boom") === null);
+  {
+    const v = { host: "feed.packetx.biz", default_host: "feed.packetx.biz", verify: true, key_set: true }, e = (f, w = v) => JSON.stringify(MG.feedEdit(w, f));
+    check("feed: nothing changed, nothing to save", e({ key: "", host: null, verify: null }) === '{"needsKey":false,"body":null}' && e({ key: "", host: "  ", verify: true }) === '{"needsKey":false,"body":null}');
+    check("feed: another host waits for its key", e({ key: "", host: "10.0.0.5", verify: false }) === '{"needsKey":true,"body":null}'
+      && e({ key: " k ", host: "10.0.0.5", verify: false }) === '{"needsKey":false,"body":{"host":"10.0.0.5","verify":false,"key":"k","enabled":true}}'
+      && e({ key: "", host: "10.0.0.5", verify: null }, { ...v, key_set: false }) === '{"needsKey":false,"body":{"host":"10.0.0.5"}}');
+    check("feed: what is wrong with a host", MG.feedError("x.tw is no PacketX Feed: HTTP 404").key === "feed.e.notFeed" && MG.feedError("the certificate of 10.0.0.5 is not trusted: x").key === "feed.e.cert"
+      && MG.feedError("another host needs its API key typed again").key === "feed.keyAgain" && MG.feedError("that is not a host name or an address").key === "feed.e.host");
+  }
   check("ago", MG.fmtAgo(100, 130) === "30 s" && MG.fmtAgo(100, 100 + 3600 * 2) === "2 h" && MG.fmtAgo(0, 5) === ""
     && MG.fmtAgo(200, 100) === "0 s");
   check("time stamp", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(MG.fmtTime(1794464400)) && MG.fmtTime(0) === "");

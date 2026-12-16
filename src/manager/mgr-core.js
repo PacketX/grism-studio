@@ -184,13 +184,25 @@ export function feedStep(p) {
   return m ? { what: m[1], n: m[2] || "" } : null;
 }
 
+/** The Feed card's connection fields (host, key, certificate check) against what is saved: the request that saves them,
+ *  or null while there is nothing to save or the key is still missing (another host needs its key typed again). */
+export function feedEdit(v, f) {
+  const key = String(f.key || "").trim(), host = f.host === null || f.host === undefined ? v.host : String(f.host).trim() || v.default_host;
+  const moved = host !== v.host, check = f.verify === null || f.verify === undefined ? v.verify : f.verify;
+  const needsKey = moved && !!v.key_set && !key;
+  if (needsKey || (!key && !moved && check === v.verify)) return { needsKey, body: null };
+  return { needsKey, body: { ...(moved ? { host } : {}), ...(check !== v.verify ? { verify: check } : {}), ...(key ? { key, enabled: true } : {}) } };
+}
+
 /** The manager's words on a Feed that failed, as a text key and what goes into it; null for anything else. */
 export function feedError(text) {
   const x = String(text || "");
   const until = /points are used up until (.+)$/.exec(x);
   return /refused (?:this|the API) key/.test(x) ? { key: "feed.e.key" } : until ? { key: "feed.e.points", until: until[1] }
     : /is not answering/.test(x) ? { key: "feed.e.down" } : /no application source/.test(x) ? { key: "feed.e.source" }
-    : /not an API key/.test(x) ? { key: "feed.e.form" } : null;
+    : /not an API key/.test(x) ? { key: "feed.e.form" } : /is no PacketX Feed/.test(x) ? { key: "feed.e.notFeed" }
+    : /is not trusted/.test(x) ? { key: "feed.e.cert" } : /over https only/.test(x) ? { key: "feed.e.https" }
+    : /not a host name or an address/.test(x) ? { key: "feed.e.host" } : /typed again/.test(x) ? { key: "feed.keyAgain" } : null;
 }
 
 export function fmtTime(ts) {

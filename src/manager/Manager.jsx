@@ -3088,6 +3088,8 @@ function SignInServerCard({ t, call }) {
 function FeedCard({ t, call }) {
   const [v, setV] = useState(null);
   const [key, setKey] = useState("");
+  const [host, setHost] = useState(null);         // null: as saved
+  const [verify, setVerify] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -3107,7 +3109,7 @@ function FeedCard({ t, call }) {
   if (!v) return <div className="sys-card" id="sec-feed"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
   const put = async (body, done) => {
     setBusy(true); setErr(""); setMsg("");
-    try { setV(await call("/api/v1/settings/feed", { method: "PUT", body })); setKey(""); setMsg(done); }
+    try { setV(await call("/api/v1/settings/feed", { method: "PUT", body })); setKey(""); setHost(null); setVerify(null); setMsg(done); }
     catch (e) { setErr(e.message); load(); } finally { setBusy(false); }
   };
   const sync = async () => {
@@ -3115,6 +3117,7 @@ function FeedCard({ t, call }) {
     try { setV(await call("/api/v1/settings/feed/sync", { method: "POST", body: {} })); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
+  const edit = M.feedEdit(v, { key, host, verify });
   const n = (x) => Number(x || 0).toLocaleString();
   const step = M.feedStep(v.progress);
   const say = (x) => { const e = M.feedError(x); return e ? t(e.key).replace("{until}", e.until || "") : x; };
@@ -3122,20 +3125,24 @@ function FeedCard({ t, call }) {
     <div className="sys-card" id="sec-feed">
       <h3 className="sys-card-title">{t("feed.title")}</h3>
       <p className="set-hint">{t("feed.lead")}</p>
+      <label className="ml"><span>{t("feed.host")}</span>
+        <input type="text" spellCheck="false" autoComplete="off" value={host ?? v.host} placeholder={v.default_host} onChange={(e) => setHost(e.target.value)} /></label>
       <label className="ml"><span>{t("feed.key")}</span>
-        <input type="password" autoComplete="new-password" value={key} placeholder={v.key_set ? t("feed.keyKept") : ""} onChange={(e) => setKey(e.target.value)} /></label>
-      <label className="mgr-check"><input type="checkbox" disabled={busy || (!v.key_set && !key)} checked={v.enabled}
-        onChange={(e) => put({ enabled: e.target.checked, ...(key ? { key } : {}) }, t("common.saved"))} /> {t("feed.enable")}</label>
-      <label className="mgr-check"><input type="checkbox" disabled={busy} checked={v.networks}
-        onChange={(e) => put({ networks: e.target.checked }, t("common.saved"))} /> {t("feed.networks")}</label>
-      <p className="set-hint dim">{t("feed.networksHint")}</p>
+        <input type="password" autoComplete="new-password" value={key} placeholder={edit.needsKey ? t("feed.keyAgain") : v.key_set ? t("feed.keyKept") : ""} onChange={(e) => setKey(e.target.value)} /></label>
+      <label className="mgr-check"><input type="checkbox" disabled={busy} checked={verify ?? v.verify} onChange={(e) => setVerify(e.target.checked)} /> {t("feed.verify")}</label>
+      {!(verify ?? v.verify) && <p className="set-hint warn">{t("feed.verifyOff")}</p>}
       <div className="mgr-buttons left">
-        <button className="sys-refresh" disabled={busy || !key.trim()} onClick={() => put({ enabled: true, key: key.trim() }, t("common.saved"))}>{t("feed.saveKey")}</button>
-        {v.enabled && <button className="copy-btn" disabled={busy || running} onClick={sync}>{running ? t("feed.syncing") : t("feed.sync")}</button>}
+        <button className="sys-refresh" disabled={busy || !edit.body} onClick={() => put(edit.body, t("common.saved"))}>{t("feed.save")}</button>
         {v.key_set && <button className="copy-btn" disabled={busy || running} onClick={() => { if (window.confirm(t("feed.removeConfirm"))) put({ key: "" }, t("feed.removed")); }}>{t("feed.remove")}</button>}
         {msg && <span className="mgr-ok">{msg}</span>}
       </div>
-      {err && <p className="set-hint err">{say(err)}</p>}
+      {err && <p className="set-hint err" title={err}>{say(err)}</p>}
+      <label className="mgr-check"><input type="checkbox" disabled={busy || !v.key_set} checked={v.enabled}
+        onChange={(e) => put({ enabled: e.target.checked }, t("common.saved"))} /> {t("feed.enable")}</label>
+      <label className="mgr-check"><input type="checkbox" disabled={busy} checked={v.networks}
+        onChange={(e) => put({ networks: e.target.checked }, t("common.saved"))} /> {t("feed.networks")}</label>
+      <p className="set-hint dim">{t("feed.networksHint")}</p>
+      {v.enabled && <div className="mgr-buttons left"><button className="copy-btn" disabled={busy || running} onClick={sync}>{running ? t("feed.syncing") : t("feed.sync")}</button></div>}
       {v.key_set && (
         <dl className="mgr-kv">
           <dt>{t("feed.state")}</dt><dd>{running ? t("feed.syncing") + (step ? ` ${t("feed.step." + step.what)}${step.n ? ` ${step.n}` : ""}` : "") : !v.enabled ? t("feed.off") : v.ready ? t("feed.ready") : t("feed.empty")}</dd>
