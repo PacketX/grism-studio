@@ -3976,8 +3976,14 @@ export function summarizeCountryExtras(data) {
   const num = (v) => Number(v) || 0;
   const bucket = (b) => (b && typeof b === "object" ? { packets: num(b.packets), bytes: num(b.bytes), flows: num(b.flows) } : null);
   const mode = data?.mode === "remote" ? "remote" : "both";
-  return { mode, local: bucket(data?.local), unknown: bucket(data?.unknown), undirected: bucket(data?.undirected) };
+  return { mode, local: bucket(data?.local), unknown: bucket(data?.unknown), undirected: bucket(data?.undirected),
+    ports: Array.isArray(data?.ports) ? sortPortNames(data.ports.map(String)) : [] };
 }
+
+/* Whether the device's engine can count some ports only: its answer names the ports it
+   counts (an empty list for all), an older one has no such field and would take the
+   setting without a word. */
+export const countryPortsKnown = (data) => Array.isArray(data?.ports);
 
 /* args.countryLocalNetworks as the device takes it: IPv4 addresses or networks, any of
    space, comma or semicolon between them. What does not parse is reported, not dropped
@@ -5347,8 +5353,10 @@ export function listToInterfaces(selected, allPorts) {
    though they're written back to two different places. */
 /* countryLocalNetworks rides with the flow card: the country statistics are a
    by-product of the flow table, and the setting says which addresses are this
-   site's own. */
-export const FLOW_ARGS = ["flow", "flowv6", "flowCacheBaseSize", "flowv6TableSize", "countryLocalNetworks"];
+   site's own. countryPorts beside it: the ports whose traffic they count, empty
+   for every one (engines 2.11.58 / 2.9.72; an older one ignores it, see
+   countryPortsKnown). */
+export const FLOW_ARGS = ["flow", "flowv6", "flowCacheBaseSize", "flowv6TableSize", "countryLocalNetworks", "countryPorts"];
 export const FLOW_TIMEOUTS = ["active_timeout", "inactive_timeout", "tcp_fin_rst_timeout"];
 
 export function parseFlowArgs(cfg) {
@@ -5359,6 +5367,7 @@ export function parseFlowArgs(cfg) {
     flowCacheBaseSize: n_(a.flowCacheBaseSize, 0),
     flowv6TableSize: n_(a.flowv6TableSize, 0),
     countryLocalNetworks: typeof a.countryLocalNetworks === "string" ? a.countryLocalNetworks : "",
+    countryPorts: typeof a.countryPorts === "string" ? formatPortList(parsePortList(a.countryPorts)) : "",
   };
 }
 

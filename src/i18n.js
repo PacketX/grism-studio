@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.441.0";
+export const STUDIO_VERSION = "2.442.0";
 
 export const I18N = {
   en: {
@@ -179,6 +179,7 @@ export const I18N = {
     "ctry.flows": "Flows", "ctry.flowsInOut": "Flows in / out", "ctry.in": "Inbound", "ctry.out": "Outbound",
     "ctry.local": "Local to local", "ctry.unknown": "Country unknown", "ctry.undirected": "Side not known",
     "ctry.modeBoth": "Each flow is counted under the country of both its ends, so a flow between two countries appears twice and this site's own public addresses show up as their country. Give the ports a side (Settings › Interfaces) or list the local networks (Settings › Packet handling › Flow tracking) to count the remote end only, with the direction.",
+    "ctry.ports": "Counting only what comes in on {ports} (Settings › Packet handling › Flow tracking).",
     "ctry.modeRemote": "Each flow is counted once, under the country of its remote end: an address in the local networks or a private one is local, otherwise the side of the port the flow arrived on decides. Inbound is traffic from the remote end to the local one. A flow neither rule could place is counted under both countries, as before.",
     "tab.status": "System status",
     "tab.settings": "Settings",
@@ -622,6 +623,11 @@ export const I18N = {
     "set.ctryLocal": "Traffic by country: the local side",
     "set.ctryLocalNote": "Addresses or networks that are this site's own, public ones included. With any listed here, or a port given a side under Interfaces, the country page counts each flow once, under its remote end, and tells inbound from outbound. Private addresses are always local. Left empty, the page counts both ends as before.",
     "set.ctryLocalNets": "Local networks",
+    "set.ctryPorts": "Traffic by country: the ports counted",
+    "set.ctryPortsLabel": "Ports", "set.ctryPortsAll": "all ports",
+    "set.ctryPortsAllNote": "With nothing selected, what comes in on any port is counted. Where the same traffic comes in on several ports — two mirrors of one link, or a LOOP port a chain sends it through — it is counted on each: select the ones to go by.",
+    "set.ctryPortsSomeNote": "Only what comes in on the selected ports is counted. Inline, each port of a pair carries one direction: select both for both. The country table starts from zero when this changes.",
+    "set.ctryPortsOld": "The device's packet engine cannot count some ports only: it takes 2.11.58 (MIPS) or 2.9.72 (ARM64).",
     "set.flowTimeouts": "Flow timeouts",
     "set.flowTimeoutsNote": "When a flow is considered finished: after this long while still active, after this long idle, or once a TCP FIN/RST is seen.",
     "set.dedup": "Deduplication", "set.dedupOn": "Drop duplicate packets",
@@ -1589,6 +1595,7 @@ export const I18N = {
     "ctry.flows": "連線數", "ctry.flowsInOut": "連線數 進 / 出", "ctry.in": "進向", "ctry.out": "出向",
     "ctry.local": "本地對本地", "ctry.unknown": "國別不明", "ctry.undirected": "無法判定內外",
     "ctry.modeBoth": "每條連線依兩端的國家各計一次,所以跨國的連線會出現在兩個國家,本站自己的公網位址也會以其國家列出。到「設定 › 介面」為埠指定 WAN/LAN 端,或在「設定 › 封包處理 › 連線追蹤」填入本地網段,就改為只計遠端並區分進出。",
+    "ctry.ports": "只統計從 {ports} 進來的流量(設定 › 封包處理 › 連線追蹤)。",
     "ctry.modeRemote": "每條連線只計一次,歸在遠端那一端的國家:位址在本地網段內或為私有位址者視為本地,否則依連線第一個封包進入埠的 WAN/LAN 端判定。「進向」是遠端送往本地的流量。兩種規則都無法判定的連線照舊計入兩端的國家。",
     "tab.status": "系統狀態",
     "tab.settings": "設定",
@@ -2032,6 +2039,11 @@ export const I18N = {
     "set.ctryLocal": "各國流量:本地端",
     "set.ctryLocalNote": "屬於本站自己的位址或網段,公網位址也算。只要這裡填了任一筆,或在「介面」為某個埠指定了 WAN/LAN 端,各國流量頁就改為每條連線只計一次、歸在遠端的國家,並區分進向與出向。私有位址一律視為本地。留空則照舊計入兩端。",
     "set.ctryLocalNets": "本地網段",
+    "set.ctryPorts": "各國流量:要統計的連接埠",
+    "set.ctryPortsLabel": "連接埠", "set.ctryPortsAll": "全部連接埠",
+    "set.ctryPortsAllNote": "未選取任何埠時,從每個埠進來的流量都會統計。同一份流量如果從多個埠進來(例如同一條線路有兩份鏡像,或鏈結把封包轉進 LOOP 埠),每個埠都會各算一次,這時請選取要作準的埠。",
+    "set.ctryPortsSomeNote": "只統計從選取的埠進來的流量。串接時兩個埠各走一個方向,要雙向就兩個都選。變更後,各國流量會從零重新累計。",
+    "set.ctryPortsOld": "裝置的封包引擎還不支援指定連接埠,需要 2.11.58(MIPS)或 2.9.72(ARM64)以上。",
     "set.flowTimeouts": "連線逾時",
     "set.flowTimeoutsNote": "判定連線結束的條件:持續活躍達此秒數、閒置達此秒數,或偵測到 TCP FIN/RST。",
     "set.dedup": "去重複", "set.dedupOn": "丟棄重複封包",

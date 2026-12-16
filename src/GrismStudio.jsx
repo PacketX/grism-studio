@@ -34,7 +34,7 @@ import {
   buildInstantCapture, captureProblems, captureRewriteRisk, captureFolderChoices, capturePrefKey, restoredCapture, captureDirFor, buildLoopFix, filterLabel, waitForDeviceApply, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
   createPcapReader, decodePacket, packetRowText, hexDump, fmtPacketTime, captureFileHref, finishedCaptureName, parseFilterExpr,
   branchConditions, outDestinations, destPitch, compactPorts, fitNodeText, vlanOpText, plainPortRuns, portChoices, advancedInUse, selectAfterRemoval, dirCrumbs, joinDir, parentDir, trafficGenDefaults, parseStorageDirs, parseStorageFiles, parseStorages, storagePath, namesOnly, nid, portLabel, protocolName, signedInUser, sortPortNames,
-  summarizeCountries, summarizeCountryExtras, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
+  summarizeCountries, summarizeCountryExtras, countryPortsKnown, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
   summarizePacketTypes, summarizeSessions, normalizeDoc, outputProblems, parseMgmtIfaces, parseRun, parseRunOrEmpty, parseUserList, sha256Hex,
   newUserProblem, changePasswordProblem, internalAccountsNoteKey, accountsErrorKey,
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
@@ -5307,6 +5307,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                     placeholder="203.0.113.0/24, 198.51.100.7"
                     onChange={(e) => setSysField("countryLocalNetworks", e.target.value)} /></label>
               </div>
+              <CountryPorts cfg={rawCfg} descs={portDescs} value={sys.countryPorts} onChange={(v) => setSysField("countryPorts", v)} tr={tr} />
               {flowProblems(sys).length > 0 && (
                 <ul className="problem-list">
                   {flowProblems(sys).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
@@ -8153,6 +8154,42 @@ function TrafficServicesTab({ loggedIn, t }) {
   );
 }
 
+/* Which ports the country statistics count (args.countryPorts, empty = all). Whether the engine knows the
+   setting is read off the answer of get_country_counter: an older one would take it without a word, so the
+   choice is not offered there. LOOP ports are offered too -- a chain can send traffic through one, and that
+   is where the same packets come in a second time. */
+function CountryPorts({ cfg, descs, value, onChange, tr }) {
+  const [known, setKnown] = React.useState(null);
+  React.useEffect(() => {
+    let gone = false;
+    fetch("/grism/task/get_country_counter", { credentials: "include" }).then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!gone) setKnown(d ? countryPortsKnown(d) : null); }).catch(() => {});
+    return () => { gone = true; };
+  }, []);
+  const chosen = parsePortList(value);
+  const real = dataPortNames(cfg, { includeLoop: true, enabledOnly: true });
+  const ports = [...new Set([...real, ...chosen])];
+  const set = (list) => onChange(formatPortList(sortPortNames(list)));
+  return (
+    <div id="set-ctry-ports">
+      <div className="oattr-subhead">{tr("set.ctryPorts")}</div>
+      {known === false ? <p className="set-hint">{tr("set.ctryPortsOld")}</p> : (<>
+        <div className="sdw-ports">
+          <span className="sdw-ports-label">{tr("set.ctryPortsLabel")}</span>
+          {ports.length === 0 ? <span className="dim">{tr("set.loading")}</span>
+            : <CheckAccordion label={tr("set.ctryPortsAll")} alwaysMulti t={tr}
+                items={ports.map((n) => ({ id: n, b: n, sub: descs[n] ?? "", on: chosen.includes(n) }))}
+                onToggle={(n) => set(chosen.includes(n) ? chosen.filter((p) => p !== n) : [...chosen, n])}
+                onSetOne={(n) => set(n ? [n] : [])}
+                onAll={(on) => set(on ? ports : [])} />}
+        </div>
+        <p className="set-hint">{tr(chosen.length ? "set.ctryPortsSomeNote" : "set.ctryPortsAllNote")}</p>
+        {real.length > 0 && chosen.filter((p) => !real.includes(p)).map((p) => <p className="set-hint err" key={p}>{tr("set.sdwanUnknownPort")} {p}</p>)}
+      </>)}
+    </div>
+  );
+}
+
 /* ============================================================
    Traffic → Countries: GeoIP traffic breakdown
    ============================================================ */
@@ -8187,6 +8224,7 @@ function TrafficCountriesTab({ loggedIn, t, lang = "en" }) {
       <TrafficHead title={tr("ctry.title")} tr={tr} poll={poll}
         onClear={() => clearCounters("/grism/task/clear_country_counter")} />
       {poll.state === "error" && <div className="sys-err">{tr("tf.loadFailed")}: {poll.errMsg}</div>}
+      {extras.ports.length > 0 && <p className="sys-note ctry-ports">{tr("ctry.ports").replace("{ports}", extras.ports.join(lang.startsWith("zh") ? "、" : ", "))}</p>}
       {poll.data && <p className="sys-note dim">{tr(remote ? "ctry.modeRemote" : "ctry.modeBoth")}</p>}
 
       {rows.length === 0 && extraRows.length === 0 ? <p className="sys-note dim">{tr("ctry.none")}</p> : (
@@ -10726,7 +10764,7 @@ function CheckAccordion({ label, items, onToggle, onAll, onSetOne, onNegate, onO
           )}
           {picked > 1 && extra}
           {multi && items.length > 0 && <button className="acc-all" onClick={() => onAll(!allOn)}>
-            {allOn ? "Clear all" : "Select all"}
+            {tr(allOn ? "set.lgSelectNone" : "set.lgSelectAll")}
           </button>}
         </div>
         <div className="fid-checks">

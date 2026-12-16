@@ -2228,6 +2228,14 @@ group("traffic statistics");
     && C.parseFlowArgs({ args: { countryLocalNetworks: "10.0.0.0/8" } }).countryLocalNetworks === "10.0.0.0/8"
     && C.parseFlowArgs({ args: {} }).countryLocalNetworks === "");
 
+  // the ports the country statistics count (engines 2.11.58 / 2.9.72)
+  check("the counted ports ride with the flow args", C.FLOW_ARGS.includes("countryPorts")
+    && C.parseFlowArgs({ args: { countryPorts: "P0, P2" } }).countryPorts === "P0,P2" && C.parseFlowArgs({ args: {} }).countryPorts === "");
+  check("an engine that knows the setting names its ports", C.countryPortsKnown({ ports: [] }) && !C.countryPortsKnown({ mode: "both" }) && !C.countryPortsKnown(null));
+  check("the counted ports read in order", C.summarizeCountryExtras({ ports: ["P10", "P2"] }).ports.join() === "P2,P10"
+    && C.summarizeCountryExtras({}).ports.length === 0);
+  check("emptied, the element is still sent", /<countryPorts><\/countryPorts>/.test(C.buildArgsConfigSet({ countryPorts: "" })));
+
   // a port's side: read, compared, and sent only where it changed
   const pbase = [{ name: "P0", description: "", enable: true, side: "" }, { name: "P1", description: "", enable: true, side: "wan" }];
   const pedit = [{ name: "P0", description: "", enable: true, side: "lan" }, { name: "P1", description: "x", enable: true, side: "wan" }];
