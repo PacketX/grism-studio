@@ -2938,8 +2938,9 @@ export function fmtUptime(sec) {
 export function summarizeStatus(s) {
   if (!s) return null;
   const u = parseUname(s.uname);
-  const cpu = Array.isArray(s.cpu_usage) ? s.cpu_usage.map((v) => Number(v) || 0) : [];
-  const cpuOverall = cpu.length ? cpu.reduce((a, b) => a + b, 0) / cpu.length : 0;
+  // cpu_usage is [average, cpu0, cpu1, ...] (pywww system_status.py): the first is not a core.
+  const usage = Array.isArray(s.cpu_usage) ? s.cpu_usage.map((v) => Number(v) || 0) : [];
+  const cpuOverall = usage[0] || 0, cpu = usage.slice(1);
   // mem_usage is [total, free] in KB — used is the difference, not the second value.
   const mem = Array.isArray(s.mem_usage) ? s.mem_usage : [0, 0];
   const memTotal = Number(mem[0]) || 0, memFree = Number(mem[1]) || 0;
