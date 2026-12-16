@@ -7210,15 +7210,21 @@ group("GRISM-A automatic actions");
   // a reboot asked for (agent 0.27.0): back once it has been gone and answers as one that booted since
   {
     const w0 = { since: 0, bootAt: -900000 };
-    const still = { status: 200, bootAt: -900500 }, out = { status: 401, bootAt: null }, anew = { status: 200, bootAt: 150000 };
+    const still = { bootAt: -900500 }, out = { out: true, bootAt: null }, anew = { bootAt: 150000 };
     let w = GA.rebootNext(w0, 3000, still);
-    const going = !w.gone && !w.ok && !GA.rebootNext(w0, 3000, out).ok;     // a 401 before it went proves nothing
+    const going = !w.gone && !w.ok && !GA.rebootNext(w0, 3000, out).ok;     // signed out before it went proves nothing
     w = GA.rebootNext(w, 9000, null);
     const gone = w.gone && !w.ok && !GA.rebootNext(w, 12000, still).ok;      // one lost answer, and still the old one
     check("GRISM-A: a reboot is over when the switch answers as one that booted since", going && gone
       && GA.rebootNext(w, 200000, out).ok && GA.rebootNext(w, 200000, anew).ok && GA.rebootNext({ ...w, bootAt: null }, 200000, anew).ok
       && !GA.rebootNext(w, 800000, null).timeout && GA.rebootNext(w, 900001, null).timeout && !GA.rebootNext(w, 900001, out).timeout
       && GA.bootTime({ uptime_s: 10 }, 50000) === 40000 && GA.bootTime({}, 5) === null);
+    // what the switch, the manager and nobody answer: no session is a 404 (.140, 2026-12-16)
+    const said = (status, o = {}) => async () => ({ ok: status === 200, status, headers: { get: (h) => (h === "x-gm-proxy" ? o.gm || null : null) }, json: async () => o.body });
+    const g = { since: 0, bootAt: -900000, gone: true };
+    Promise.all([said(404), said(401), said(200, { body: { uptime_s: 60 } }), said(502), said(502, { gm: "down" }), said(404, { gm: "no" }),
+      async () => { throw new Error("no answer"); }].map((f) => GA.rebootStep(g, 200000, f))).then((r) =>
+      check("GRISM-A: which answers mean the switch is back", r.map((x) => (x.ok ? 1 : 0)).join("") === "1110000"));
   }
   // going back to the Go console (agent 0.21.0): the agent answers 6.x, the Go www anything else, twice booted
   {

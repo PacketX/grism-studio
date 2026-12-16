@@ -803,14 +803,15 @@ export function fwGoBackNext(w, now, ans) {
 
 /* A reboot asked for on the page (agent 0.27.0, POST /grism/task/reboot): the switch answers for a while yet, goes,
    and is back when it answers as one that booted since. An answer alone proves nothing: the agent's sessions went with
-   the boot (401), or -- through GRISM Manager, which signs in again by itself -- the boot time read off its uptime has
-   moved. `bootAt` (ms) is the boot before, null when it was not known. */
+   the boot, or -- through GRISM Manager, which signs in again by itself -- the boot time read off its uptime has
+   moved. Without a session the agent answers 404, as GRISM's nginx does (401 is a level too low). `bootAt` (ms) is the
+   boot before, null when it was not known. */
 export const REBOOT_TIMEOUT = 900000;
 export const bootTime = (sys, now) => (Number.isFinite(sys?.uptime_s) ? now - sys.uptime_s * 1000 : null);
 export function rebootNext(w, now, ans) {
   const out = { ...w };
   if (!ans) out.gone = true;
-  else if (w.gone && (ans.status === 401 || (ans.bootAt != null && (w.bootAt == null || ans.bootAt > w.bootAt + 30000)))) out.ok = true;
+  else if (w.gone && (ans.out || (ans.bootAt != null && (w.bootAt == null || ans.bootAt > w.bootAt + 30000)))) out.ok = true;
   if (!out.ok && now - w.since > REBOOT_TIMEOUT) out.timeout = true;
   return out;
 }
@@ -819,9 +820,8 @@ export async function rebootStep(w, now, fetchFn = fetch) {
   try {
     const r = await fetchFn("/grism/task/get_system_status", { cache: "no-store", credentials: "include", signal: AbortSignal.timeout(5000) });
     // the manager's own answer for a switch it cannot reach, or the 5xx of something still starting: not the switch
-    if (!r.headers?.get?.("x-gm-proxy") && (r.ok || r.status === 401)) {
-      ans = { status: r.status, bootAt: r.ok ? bootTime(await r.json(), now) : null };
-    }
+    const out = r.status === 401 || r.status === 404;
+    if (!r.headers?.get?.("x-gm-proxy") && (r.ok || out)) ans = { out, bootAt: r.ok ? bootTime(await r.json(), now) : null };
   } catch { ans = null; }
   return rebootNext(w, now, ans);
 }
