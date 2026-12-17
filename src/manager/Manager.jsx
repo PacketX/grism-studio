@@ -9,6 +9,7 @@ import { STUDIO_VERSION } from "../i18n.js";
 import { makeMT } from "./manager-i18n.js";
 import { PageFooter } from "../PageFooter.jsx";
 import * as M from "./mgr-core.js";
+import { NoticeBell, NoticesCard } from "./Notices.jsx";
 
 const PREFS_KEY = "grism-studio-prefs";     // the Studio's: one choice of language and theme for both
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -45,12 +46,15 @@ export default function Manager() {
   const t = useMemo(() => makeMT(lang), [lang]);
   const [me, setMe] = useState(undefined);          // undefined: asking; null: signed out
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState("nodes");
+  const [tab, setTab_] = useState("nodes");
+  const [go, setGo] = useState(null);               // where the bell sent the reader: {tab, node | sec | hash + q, at}
+  const setTab = useCallback((x) => { setGo(null); setTab_(x); }, []);
+  const goTo = useCallback((g) => { setGo({ ...g, at: Date.now() }); setTab_(g.tab); }, []);
   // the plugins installed: each running one with a page gets a tab of its own
   const [plugins, setPlugins] = useState([]);
   const loadPlugins = useCallback(() => api("/api/v1/plugins", { background: true }).then((r) => setPlugins(r.plugins || [])).catch(() => {}), []);
   useEffect(() => { if (me && !me.must_change) loadPlugins(); else setPlugins([]); }, [me, loadPlugins]);
-  useEffect(() => { if (tab.startsWith("px:") && !plugins.some((p) => "px:" + p.name === tab && p.running)) setTab("nodes"); }, [plugins, tab]);
+  useEffect(() => { if (tab.startsWith("px:") && !plugins.some((p) => "px:" + p.name === tab && p.running)) setTab("nodes"); }, [plugins, tab, setTab]);
 
   useEffect(() => { api("/api/v1/me").then(setMe).catch(() => setMe(null)); }, []);
   const [ver, setVer] = useState(null);             // the manager's own version, for the foot of the page
@@ -80,7 +84,7 @@ export default function Manager() {
   const logout = useCallback(async () => {
     try { await api("/api/v1/logout", { method: "POST" }); } catch { /* signed out either way */ }
     setMe(null); setNotice(t("login.signedOut")); setTab("nodes");
-  }, [t]);
+  }, [t, setTab]);
 
   const admin = me && me.priv >= 15;
   const L = lang === "zh-TW" ? "zh" : "en";
@@ -127,11 +131,12 @@ export default function Manager() {
                 {TABS_AFTER.filter(([, p]) => me.priv >= p).map(navBtn)}
               </nav>
               <span className="mgr-spacer" />
+              <NoticeBell t={t} L={L} call={call} me={me} onGo={goTo} running={(x) => pluginTabs.some(([id]) => id === "px:" + x)} />
               <UserMenu t={t} me={me} call={call} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme}
                 onLogout={logout} onMe={setMe} />
             </header>
             <main className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
-              {tab.startsWith("px:") && <PluginFrame name={tab.slice(3)} lang={lang} theme={theme} />}
+              {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} />}
               {inSettings && (
                 <nav className="mgr-subnav" aria-label={t("tab.settings")}>
                   {SETTINGS_PAGES.map(([id, , key]) => (
@@ -141,7 +146,7 @@ export default function Manager() {
                 </nav>
               )}
               {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} />}
-              {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} />}
+              {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} go={go} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
               {tab === "files" && <FilesView t={t} call={call} me={me} />}
@@ -150,7 +155,7 @@ export default function Manager() {
               {tab === "backups" && admin && <BackupsView t={t} call={call} />}
               {tab === "accounts" && admin && <AccountsView t={t} call={call} me={me} />}
               {tab === "audit" && admin && <AuditView t={t} call={call} />}
-              {tab === "settings" && <SettingsView t={t} call={call} me={me} />}
+              {tab === "settings" && <SettingsView t={t} L={L} call={call} me={me} go={go} />}
               {!tab.startsWith("px:") && <PageFooter lang={lang} product={(ver?.manager ? "GRISM Manager " + ver.manager + " · " : "") + "GRISM Studio " + STUDIO_VERSION} />}
             </main>
           </>
@@ -294,7 +299,7 @@ function StatusDot({ t, status }) {
   return <span className={"mgr-st " + M.statusTone(status)}><i />{t("st." + (status || "unknown"))}</span>;
 }
 
-function NodesView({ t, call, me, goTab }) {
+function NodesView({ t, call, me, goTab, go }) {
   const [nodes, setNodes] = useState(null);
   const [summary, setSummary] = useState(null);
   const [err, setErr] = useState("");
@@ -303,6 +308,7 @@ function NodesView({ t, call, me, goTab }) {
   const [sort, setSort] = useState({ key: "status", dir: 1 });
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState(null);
+  useEffect(() => { if (go?.node) setOpenId(go.node); }, [go]);
   const load = useCallback(async (background) => {
     try {
       const [n, s] = await Promise.all([call("/api/v1/nodes", { background }), call("/api/v1/summary", { background })]);
@@ -575,7 +581,10 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
         <>
           <h4 className="mgr-h4">{t("node.alerts")}</h4>
           <ul className="mgr-alerts">
-            {st.alerts.map((a, i) => <li key={i}>{a.text || a.message || a.rule || JSON.stringify(a)}</li>)}
+            {st.alerts.map((a, i) => {
+              const w = M.noticeWords({ kind: "node.alert", node: n.name, text: a.text || a.message || a.rule || JSON.stringify(a), data: a }, t);
+              return <li key={i} title={a.text || ""}>{w.title.replace(`${n.name}: `, "")}{w.detail ? ` · ${w.detail}` : ""}</li>;
+            })}
           </ul>
         </>
       )}
@@ -3540,7 +3549,7 @@ function FactoryResetCard({ t, call, me }) {
   );
 }
 
-function SettingsView({ t, call, me }) {
+function SettingsView({ t, L, call, me, go }) {
   const [p, setP] = useState(null);
   const [ver, setVer] = useState("");
   const [msg, setMsg] = useState("");
@@ -3564,6 +3573,7 @@ function SettingsView({ t, call, me }) {
       {admin && <HostSettingsCards t={t} call={call} />}
       {admin && <SignInServerCard t={t} call={call} />}
       {admin && <FeedCard t={t} call={call} />}
+      {me.priv >= 10 && <NoticesCard t={t} L={L} call={call} go={go} />}
       <div className="sys-card mgr-span2">
         <h3 className="sys-card-title">{t("set.policy")}</h3>
         <p className="set-hint">{t("set.policyLead")}</p>
@@ -3600,9 +3610,8 @@ function SettingsView({ t, call, me }) {
 }
 
 /* ---- plugins: a feature added from a signed package, with a tab of its own ---- */
-function PluginFrame({ name, lang, theme }) {
-  const src = `/px/${encodeURIComponent(name)}/ui/index.html?lang=${lang === "zh-TW" ? "zh" : "en"}&theme=${theme}`;
-  return <iframe className="mgr-plugin-frame" title={name} src={src} />;
+function PluginFrame({ name, lang, theme, go }) {
+  return <iframe className="mgr-plugin-frame" title={name} src={M.pluginSrc(name, lang, theme, go)} />;
 }
 
 // "1.1.10" after "1.1.9": the parts as numbers, so a bundled package older than the installed one is not offered as an update

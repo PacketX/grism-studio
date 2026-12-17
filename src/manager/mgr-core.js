@@ -666,3 +666,89 @@ export function fmtFingerprint(hex) {
   const h = String(hex || "").replace(/[^0-9a-fA-F]/g, "").toUpperCase();
   return h ? h.match(/.{1,2}/g).join(":") : "–";
 }
+
+/* ---- the bell (manager 0.28.0): what a notice says, and where it leads ---- */
+const NOTICE_UNIT = { cpu: "%", memory: "%", disk: "%", in_drops: "%", out_drops: "%", mec_table: "%", flow_table: "%", temperature: " °C", port_errors: "/s" };
+const fill = (s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v[k] ?? "") + "");
+const day_ = (ts) => fmtTime(ts).slice(0, 10);
+
+/** {title, detail} of a notice in the page's language, out of its kind and figures; one this page does not know (a newer
+    plugin's) says its own text. `kinds`: the threat lists' kinds, {c2: {zh, en}}. */
+export function noticeWords(n, t, kinds = {}, L = "zh") {
+  const d = n.data || {}, node = n.node || "", k = n.kind || "";
+  const has = (key) => { const x = t(key); return x && x !== key && !x.startsWith("?") ? x : ""; };
+  const own = { title: n.text || k, detail: "" };
+  if (k === "node.alert") {
+    const rule = d.rule || "", name = has("nt.r." + rule);
+    if (!name) return own;
+    if (rule === "certificate") {
+      const out = Number(d.not_after) * 1000 < Date.now();
+      return { title: `${node}: ${name}`, detail: d.not_after ? fill(t(out ? "nt.cert.out" : "nt.cert.early"), { d: day_(out ? d.not_after : d.not_before) }) : d.text || "" };
+    }
+    const num = d.value != null && d.value !== "" && rule in NOTICE_UNIT ? `${d.value}${NOTICE_UNIT[rule]}` : "";
+    return { title: `${node}: ${name}${d.subject ? " " + d.subject : ""}`, detail: [num, d.detail].filter(Boolean).join(" · ") };
+  }
+  if (k.startsWith("node.")) return has("nt." + k) ? { title: fill(t("nt." + k), { node }), detail: d.error || "" } : own;
+  if (k === "host") return { title: n.text, detail: "" };
+  if (k.startsWith("netflow.")) {
+    const what = has("nt.b." + k.slice(8));
+    if (!what) return own;
+    const more = has("nt.b." + k.slice(8) + ".d");
+    const num = (x) => Number(x || 0).toLocaleString();
+    return { title: `${n.subject}: ${what}`, detail: fill(more, { ports: num(d.dports), hosts: num(d.hosts), flows: num(d.flows), peakFlows: num(d.peak_flows), peakPkts: num(d.peak_pkts), noack: num(d.peak_noack),
+      dsts: num(Array.isArray(d.dsts) ? d.dsts.length : d.dsts), count: num(d.count), app: d.app || d.ja4 || "", names: (d.names || d.top_dsts || []).slice(0, 3).join(", ") }).replace(/\s*[,:·、]\s*$/, "") };
+  }
+  if (k === "threat.out") {
+    const kind = kinds[d.kind]?.[L] || d.kind || "";
+    return { title: fill(t(d.met ? "nt.ti.met" : "nt.ti.asked"), { ip: n.subject, what: d.what || "" }),
+      detail: [kind, has("nt.ti." + d.level), (d.mal || []).join(", "), d.count > 1 ? fill(t("nt.ti.more"), { n: d.count - 1 }) : ""].filter(Boolean).join(" · ") };
+  }
+  if (k === "syslog.matched" || k === "syslog.matched.many") {
+    const f = `F${d.filter}${d.name ? ` ${d.name}` : ""}`, top = (d.top || []).slice(0, 3).join(", ");
+    return k.endsWith("many") ? { title: fill(t("nt.m.many"), { f, n: d.hosts }), detail: top }
+      : { title: fill(t("nt.m.one"), { ip: n.subject, f }), detail: [top + (d.entries > (d.top || []).length ? " …" : ""), d.blocked ? t("nt.m.blocked") : ""].filter(Boolean).join(" · ") };
+  }
+  if (k === "syslog.line") return { title: [d.host, d.app].filter(Boolean).join(" · "), detail: d.line || n.text };
+  if (k === "syslog.grism") {
+    const key = d.what === "flows" && d.v6 ? "nt.g.flows6" : "nt.g." + d.what;
+    return has(key) ? { title: `${d.host}: ${fill(t(key), { ...d, why: has("nt.g.why." + d.why) || d.why })}`, detail: "" } : own;
+  }
+  return own;
+}
+
+/** Where a click on a notice leads: {tab, node} or a plugin's page with the place in it; the event log when that plugin is not there. */
+export function noticeGo(n, running) {
+  const d = n.data || {}, px = (name, hash, q) => ({ tab: "px:" + name, hash, q: { range: "24h", ...q } });
+  if (n.source === "node") return { tab: "nodes", node: n.node_id };
+  if (n.source === "host") return { tab: "host" };
+  if (n.source === "behaviour" && running("netflow")) return px("netflow", "behaviour", { host: n.subject });
+  if (n.source === "threat") {
+    if (running("netflow")) return px("netflow", "threats", { host: n.subject });
+    if (running("syslog")) return px("syslog", d.met ? "tls" : "dns", {});
+  }
+  if (n.source === "matched" && running("syslog")) return px("syslog", "matched", { filter: `${n.node_id || 0}:${d.filter}`, source: n.kind === "syslog.matched" ? n.subject : "" });
+  if (n.source === "syslog" && running("syslog")) {
+    const q = { flows: "flows_percent=", drops: `interface=${d.port},drop_packets_${d.why}`, bypass: "bypass_active=", msg: d.msg }[d.what] || String(d.line || "").slice(0, 40);
+    return px("syslog", "lines", { q });
+  }
+  return { tab: "events" };
+}
+
+/** The address of a plugin's page, opened at a place in it ({hash, q}). */
+export function pluginSrc(name, lang, theme, go) {
+  const q = new URLSearchParams({ lang: lang === "zh-TW" ? "zh" : "en", theme });
+  for (const [k, v] of Object.entries(go?.q || {})) if (v != null && v !== "") q.set(k, v);
+  return `/px/${encodeURIComponent(name)}/ui/index.html?${q}${go?.hash ? "#" + go.hash : ""}`;
+}
+
+/** "3 分鐘前": how long ago, in the page's words. */
+export function agoText(ts, t, now = Date.now() / 1000) {
+  const s = Math.max(0, now - Number(ts || 0));
+  return s < 60 ? t("nt.ago.now") : s < 3600 ? fill(t("nt.ago.m"), { n: Math.floor(s / 60) }) : s < 86400 ? fill(t("nt.ago.h"), { n: Math.floor(s / 3600) }) : fill(t("nt.ago.d"), { n: Math.floor(s / 86400) });
+}
+
+/** What the bell itself shows: the unread ones in red or amber by the worst of them, else how many are still in force. */
+export function bellState(v) {
+  const unread = Number(v?.unread) || 0, active = Number(v?.active_n) || 0, cap = (n) => (n > 99 ? "99+" : String(n));
+  return unread ? { tone: v.worst === "critical" ? " hot" : " warm", count: cap(unread) } : active ? { tone: "", count: cap(active) } : { tone: "", count: "" };
+}

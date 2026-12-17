@@ -6363,9 +6363,49 @@ group("manager: traffic charts");
   check("tick labels", /^\d\d:\d\d$/.test(MG.fmtTick(1800000000, 3600)) && /^\d+\/\d+$/.test(MG.fmtTick(1800000000, 604800)));
 }
 
+group("manager: the bell");
+{
+  const T = (lang) => (k) => MI18N[lang][k] || k, zh = T("zh-TW"), kinds = { c2: { zh: "C2 中繼站", en: "Command and control" } };
+  const w = (n, lang = "zh-TW") => { const x = MG.noticeWords(n, T(lang), kinds, lang === "en" ? "en" : "zh"); return x.title + " | " + x.detail; };
+  const cases = [
+    [{ kind: "node.offline", node: "Q16", data: { error: "no answer in time" } }, "Q16 離線 | no answer in time"],
+    [{ kind: "node.alert", node: "Q16", text: "x", data: { rule: "in_drops", subject: "P1", value: 3.2, detail: "3200/100000" } }, "Q16: 輸入丟包 P1 | 3.2% · 3200/100000"],
+    [{ kind: "node.alert", node: "A", text: "x", data: { rule: "temperature", subject: "CPU", value: 91 } }, "A: 溫度 CPU | 91 °C"],
+    [{ kind: "node.alert", node: "A", text: "A: link P4", data: { rule: "odd" } }, "A: link P4 | "],
+    [{ kind: "node.alert", node: "A", data: { rule: "certificate", not_before: 1, not_after: 86400 * 400 } }, "A: 憑證 | 已於 1971-02-05 到期,平台仍信任這一張"],
+    [{ kind: "host", text: "/ is 97% full" }, "/ is 97% full | "],
+    [{ kind: "netflow.scan.ports", subject: "10.0.0.5", data: { dports: 1400, hosts: 2 } }, "10.0.0.5: 埠掃描 | 2 台主機、1,400 個埠"],
+    [{ kind: "netflow.server.outbound", subject: "10.0.0.5", data: { flows: 12, dsts: 3, top_dsts: ["1.1.1.1", "8.8.8.8"] } }, "10.0.0.5: 伺服器主動對外 | 12 條連線到 3 個公網位址:1.1.1.1, 8.8.8.8"],
+    [{ kind: "netflow.server.newstack", subject: "10.0.0.5", data: { app: "curl", names: [] } }, "10.0.0.5: 伺服器出現新 TLS 堆疊 | curl"],
+    [{ kind: "netflow.new.kind", subject: "10.0.0.5", text: "something new" }, "something new | "],
+    [{ kind: "threat.out", subject: "10.0.0.5", data: { what: "bad.example", kind: "c2", level: "high", mal: ["emotet"], count: 3, met: true } }, "10.0.0.5 連往威脅名單上的 bad.example | C2 中繼站 · 等級高 · emotet · 另有 2 項"],
+    [{ kind: "threat.out", subject: "10.0.0.5", data: { what: "b.example", kind: "odd", level: "low", mal: [], count: 1 } }, "10.0.0.5 查詢威脅名單上的 b.example | odd · 等級低"],
+    [{ kind: "syslog.matched", subject: "10.0.0.5", data: { filter: 10001, name: "黑名單", top: ["1.1.1.1"], entries: 4, blocked: true } }, "10.0.0.5 命中篩選器 F10001 黑名單 | 1.1.1.1 … · 已阻擋"],
+    [{ kind: "syslog.matched.many", data: { filter: 10002, hosts: 31, top: ["10.0.0.5"] } }, "篩選器 F10002 今天已有 31 台本地主機命中 | 10.0.0.5"],
+    [{ kind: "syslog.line", data: { host: "fw1", app: "kernel", line: "link down" } }, "fw1 · kernel | link down"],
+    [{ kind: "syslog.grism", data: { host: "HL1", what: "drops", port: "P3", packets: 40, why: "linkdown" } }, "HL1: P3 輸出丟了 40 個封包(沒有連線) | "],
+    [{ kind: "syslog.grism", data: { host: "HL1", what: "flows", v6: true, pct: 95 } }, "HL1: IPv6 流量表已使用 95% | "],
+  ];
+  for (const [n, want] of cases) check(`says: ${want}`, w(n) === want, w(n));
+  check("and in English without a hole", cases.every(([n]) => !/[{}]|undefined|NaN|nt\./.test(w(n, "en"))), cases.map(([n]) => w(n, "en")).find((x) => /[{}]|undefined|NaN|nt\./.test(x)));
+  const all = () => true, none = () => false, go = (n, r = all) => { const g = MG.noticeGo(n, r); return g.tab + (g.node ? ":" + g.node : "") + (g.hash ? "#" + g.hash + "?" + new URLSearchParams(Object.entries(g.q).filter(([, v]) => v)) : ""); };
+  check("a node's leads to the node, this host's to its page", go({ source: "node", node_id: 4 }) === "nodes:4" && go({ source: "host" }) === "host");
+  check("a behaviour and a threat lead to the host in NetFlow", go({ source: "behaviour", subject: "10.0.0.5" }) === "px:netflow#behaviour?range=24h&host=10.0.0.5" && go({ source: "threat", subject: "10.0.0.5" }) === "px:netflow#threats?range=24h&host=10.0.0.5");
+  check("a threat the syslog found leads there", go({ source: "threat", data: { met: false } }, (x) => x === "syslog") === "px:syslog#dns?range=24h");
+  check("a filter's hits lead to its records", go({ source: "matched", kind: "syslog.matched", node_id: 2, subject: "10.0.0.5", data: { filter: 7 } }) === "px:syslog#matched?range=24h&filter=2%3A7&source=10.0.0.5"
+    && go({ source: "matched", kind: "syslog.matched.many", node_id: 2, subject: "F7", data: { filter: 7 } }) === "px:syslog#matched?range=24h&filter=2%3A7");
+  check("a line leads to the lines", go({ source: "syslog", data: { what: "bypass" } }) === "px:syslog#lines?range=24h&q=bypass_active%3D");
+  check("with the plugin gone, the event log", ["behaviour", "threat", "matched", "syslog"].every((source) => go({ source, data: {} }, none) === "events"));
+  check("a plugin's page opens at the place", MG.pluginSrc("netflow", "zh-TW", "dark", { hash: "behaviour", q: { host: "10.0.0.5", x: "" } }) === "/px/netflow/ui/index.html?lang=zh&theme=dark&host=10.0.0.5#behaviour"
+    && MG.pluginSrc("syslog", "en", "light") === "/px/syslog/ui/index.html?lang=en&theme=light");
+  check("the bell's colour and number", JSON.stringify([{ unread: 2, worst: "critical", active_n: 5 }, { unread: 120, worst: "warning" }, { unread: 0, active_n: 3 }, {}, null].map(MG.bellState))
+    === JSON.stringify([{ tone: " hot", count: "2" }, { tone: " warm", count: "99+" }, { tone: "", count: "3" }, { tone: "", count: "" }, { tone: "", count: "" }]));
+  check("how long ago", [5, 125, 7300, 180000].map((x) => MG.agoText(1e6 - x, zh, 1e6)).join(" ") === "剛剛 2 分鐘前 2 小時前 2 天前");
+}
+
 group("manager: every word in both languages");
 {
-  const src = readFileSync(new URL("./manager/Manager.jsx", import.meta.url), "utf8");
+  const src = ["Manager", "Notices"].map((f) => readFileSync(new URL(`./manager/${f}.jsx`, import.meta.url), "utf8")).join("\n");
   const keys = new Set([...src.matchAll(/\bt\("([a-zA-Z0-9_.]+)"\)/g)].map((m) => m[1]));
   // keys made up at run time: a prefix and the values it is completed with
   const dyn = { "tab.": ["nodes", "events", "accounts", "audit", "settings"], "role.": ["view", "operator", "config", "admin"],
@@ -6374,7 +6414,12 @@ group("manager: every word in both languages");
     "add.err.": ["unreachable", "cert", "login", "not_admin", "old_firmware", "http", "bad_answer", "auth"],
     "acc.levelHint.": ["view", "operator", "config", "admin"], "st.maint.": ["firmware"], "job.": ["firmware", "backup"],
     "jst.": ["running", "done", "failed", "cancelled", "interrupted", "pending", "skipped"],
-    "stage.": ["check", "upload", "apply", "restart", "backup", "download"] };
+    "stage.": ["check", "upload", "apply", "restart", "backup", "download"],
+    "nt.src.": ["node", "host", "behaviour", "threat", "matched", "syslog"], "nt.set.": ["node", "host", "behaviour", "threat", "matched", "syslog"], "nt.sev.": ["critical", "warning", "info"],
+    "nt.set.threat.": ["off", "high", "medium", "low"], "nt.set.syslog.": ["off", "error", "warning"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
+    "nt.r.": ["cpu", "memory", "disk", "temperature", "fan", "grism_zombie", "service_down", "in_drops", "list_load", "rx_queue", "mec_table", "psu", "link_down", "out_drops", "port_errors", "optics", "flow_table", "icmp", "certificate"],
+    "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct"].flatMap((k) => [k, k + ".d"]),
+    "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
   for (const [p, vals] of Object.entries(dyn)) vals.forEach((v) => keys.add(p + v));
   const missEn = [...keys].filter((k) => !(k in MI18N.en)), missZh = [...keys].filter((k) => !(k in MI18N["zh-TW"]));
   if (missEn.length || missZh.length) console.log("  missing en:", missEn.join(" "), "| zh-TW:", missZh.join(" "));
