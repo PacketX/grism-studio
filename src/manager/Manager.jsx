@@ -2133,13 +2133,13 @@ function SeriesTable({ t, series: given, span, fmt = M.fmtBps }) {
 }
 
 /* A chart card with its table view a click away. */
-function ChartCard({ t, title, sub, series, from, to, res, area, fmt, height }) {
+function ChartCard({ t, title, sub, series, from, to, res, area, fmt, height, bare }) {
   const [asTable, setAsTable] = useState(false);
   const [withPeak, setWithPeak] = useState(true);     // off: the means alone, on an axis of their own
   const hasPeak = series.some((s) => s.peak);
   const shown = useMemo(() => (withPeak ? series : series.map(({ peak, ...s }) => s)), [series, withPeak]);
   return (
-    <div className="sys-card">
+    <div className={bare ? "mgr-inchart" : "sys-card"}>
       <div className="mgr-toolbar">
         <h3 className="sys-card-title">{title}</h3>
         {sub && <span className="mgr-dim">{sub}</span>}
@@ -2156,11 +2156,13 @@ function ChartCard({ t, title, sub, series, from, to, res, area, fmt, height }) 
   );
 }
 
-function Spark({ values }) {
-  if (!values || values.length < 2) return <span className="mgr-dim">–</span>;
-  const w = 110, h = 26, mx = Math.max(1, ...values);
-  const d = values.map((v, i) => `${i ? "L" : "M"}${((i / (values.length - 1)) * (w - 4) + 2).toFixed(1)},${(h - 3 - (v / mx) * (h - 6)).toFixed(1)}`).join("");
-  return <svg width={w} height={h} className="mgr-spark" aria-hidden="true"><path d={d} /></svg>;
+/* In and out over the range, small: one scale for both, a gap where nothing was recorded. */
+function Spark({ values, w = 130, h = 28 }) {
+  const top = Math.max(1, ...(values || []).filter(Boolean).flat());
+  if (!values || values.filter(Boolean).length < 2) return <span className="mgr-dim">–</span>;
+  const x = (i) => 2 + (i / Math.max(1, values.length - 1)) * (w - 4), y = (v) => h - 3 - (v / top) * (h - 6);
+  const path = (k) => values.map((v, i) => (v ? `${values[i - 1] ? "L" : "M"}${x(i).toFixed(1)},${y(v[k]).toFixed(1)}` : "")).join("");
+  return <svg width={w} height={h} className="mgr-spark" aria-hidden="true"><path d={path(0)} /><path d={path(1)} className="out" /></svg>;
 }
 
 function Meter({ pct }) {
@@ -2173,6 +2175,39 @@ function Meter({ pct }) {
   );
 }
 
+/* One port's own chart, under the row it was picked in: in and out, each slot's mean and its highest reading. */
+function PortChart({ t, call, sel, range, tick }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let gone = false;
+    call(`/api/v1/traffic/port?node=${sel.node_id}&port=${encodeURIComponent(sel.port)}&range=${range}`, { background: true })
+      .then((r) => { if (!gone) { setD(r); setErr(""); } }).catch((e) => { if (!gone) setErr(e.message); });
+    return () => { gone = true; };
+  }, [call, sel.node_id, sel.port, range, tick]);       // with the table's own refresh, or its peak runs ahead of the chart's
+  const series = useMemo(() => (d ? M.portSeries(d.points, { in: t("tr.in"), out: t("tr.out") }) : []), [d, t]);
+  if (!d) return <p className="mgr-dim">{err || t("app.loading")}</p>;
+  return (
+    <ChartCard t={t} bare title={`${d.node} ${d.port}`} series={series} from={d.from} to={d.to} res={d.res} area
+      sub={[d.speed && t("tr.speed").replace("{s}", fmtSpeed(d.speed)), t(d.res === 60 ? "tr.perMin" : d.res === 600 ? "tr.perTen" : "tr.perHour")].filter(Boolean).join(" · ")} />
+  );
+}
+
+/* A row that opens the port's chart under itself. */
+function PortRow({ open, onToggle, span, chart, children, className = "" }) {
+  return (
+    <>
+      <tr className={className + (open ? " on" : "")} tabIndex={0} aria-expanded={open} onClick={onToggle}
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onToggle(); } }}>{children}</tr>
+      {open && <tr className="mgr-chartrow"><td colSpan={span}>{chart}</td></tr>}
+    </>
+  );
+}
+
+const WATCH_SHOWN = 8;
+
+/* Traffic: what wants looking at, then every node's own traffic. No sum over the nodes: a broker's frames go in at
+   one port and out of several, and often through more than one node, so a sum counts the same traffic over and over. */
 function TrafficView({ t, call, me }) {
   const [range, setRange] = useState("24h");
   const [menu, setMenu] = useState(false);
@@ -2182,8 +2217,9 @@ function TrafficView({ t, call, me }) {
   const [d, setD] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
-  const [sel, setSel] = useState(null);               // {node_id, node, port}
-  const [portData, setPortData] = useState(null);
+  const [sel, setSel] = useState(null);               // the port whose chart is open: {in: "watch" | "node", node_id, port}
+  const [opened, setOpened] = useState(() => new Set());
+  const [allWatch, setAllWatch] = useState(false);
   const query = useMemo(() => {
     const q = new URLSearchParams({ range });
     if (scope.startsWith("node:")) q.set("node", scope.slice(5));
@@ -2192,7 +2228,7 @@ function TrafficView({ t, call, me }) {
   }, [range, scope]);
   const load = useCallback(async (background) => {
     setLoading(true);
-    try { setD(await call(`/api/v1/traffic/summary?${query}`, { background })); setErr(""); }
+    try { setD(await call(`/api/v1/traffic/overview?${query}`, { background })); setErr(""); }
     catch (e) { if (e.status !== 401) setErr(e.message); }
     finally { setLoading(false); }
   }, [call, query]);
@@ -2202,13 +2238,6 @@ function TrafficView({ t, call, me }) {
     return () => clearInterval(id);
   }, [load]);
   useEffect(() => { call("/api/v1/nodes", { background: true }).then((r) => setNodes(r.nodes)).catch(() => {}); }, [call]);
-  useEffect(() => {
-    if (!sel) { setPortData(null); return undefined; }
-    let gone = false;
-    call(`/api/v1/traffic/port?node=${sel.node_id}&port=${encodeURIComponent(sel.port)}&range=${range}`, { background: true })
-      .then((r) => { if (!gone) setPortData(r); }).catch((e) => { if (!gone) setErr(e.message); });
-    return () => { gone = true; };
-  }, [call, sel, range, d]);       // with the table's own refresh, or its peak runs ahead of the chart's
   const tags = [...new Set(nodes.flatMap((n) => n.tags || []))].sort();
   const scopeName = scope.startsWith("node:") ? (nodes.find((n) => String(n.id) === scope.slice(5)) || {}).name
     : scope.startsWith("tag:") ? t("tr.tagScope").replace("{tag}", scope.slice(4)) : t("tr.allNodes");
@@ -2225,13 +2254,15 @@ function TrafficView({ t, call, me }) {
       await load(false);
     } catch (e) { setErr(e.message); setClearing(null); }
   };
-  const from = d ? d.from : 0, to = d ? d.to : 0, span = to - from;
-  const perPoint = (res) => t(res === 60 ? "tr.perMin" : res === 600 ? "tr.perTen" : "tr.perHour");
-  const portLines = useMemo(() => (portData ? M.portSeries(portData.points, { in: t("tr.in"), out: t("tr.out") }) : []), [portData, t]);
-  const inOut = (pts, ii, oi) => [
-    { key: "in", label: t("tr.in"), slot: 1, points: pts.map((p) => [p[0], p[ii]]) },
-    { key: "out", label: t("tr.out"), slot: 2, points: pts.map((p) => [p[0], p[oi]]) },
-  ];
+  const isSel = (where, nid, port) => !!sel && sel.in === where && sel.node_id === nid && sel.port === port;
+  const pick = (where, nid, port) => setSel(isSel(where, nid, port) ? null : { in: where, node_id: nid, port });
+  const chart = () => <PortChart t={t} call={call} sel={sel} range={range} tick={d} />;
+  const toggle = (nid) => setOpened((o) => { const n = new Set(o); if (!n.delete(nid)) n.add(nid); return n; });
+  const watch = d ? d.watch : [];
+  const shown = allWatch ? watch : watch.slice(0, WATCH_SHOWN);
+  const only = d && d.nodes.length === 1;
+  const span = d ? d.to - d.from : 0;
+  const Change = ({ cur, prev }) => { const c = M.changeText(cur, prev, t); return <span className={c.big ? "" : "mgr-dim"}>{c.text}</span>; };
   return (
     <section className="mgr-pane mgr-stack">
       <div className="mgr-filters">
@@ -2243,23 +2274,23 @@ function TrafficView({ t, call, me }) {
           {tags.length > 0 && <optgroup label={t("tr.byTag")}>{tags.map((g) => <option key={g} value={"tag:" + g}>{g}</option>)}</optgroup>}
           <optgroup label={t("tr.byNode")}>{nodes.map((n) => <option key={n.id} value={"node:" + n.id}>{n.name}</option>)}</optgroup>
         </select>
-        {d && d.since && <span className="mgr-dim">{t("tr.since").replace("{t}", M.fmtTime(d.since))}</span>}
+        {d && d.since && <span className="mgr-dim">{t("tr.since").replace("{t}", M.fmtTime(d.since).slice(0, 10))}</span>}
         <span className="mgr-spacer" />
         <span className="mgr-menu-wrap">
-          <button className="copy-btn" onClick={() => setMenu((v) => !v)} aria-expanded={menu}>{t("tr.export")} ▾</button>
+          <button className="copy-btn mgr-tr-more" onClick={() => setMenu((v) => !v)} aria-expanded={menu}>{t("tr.more")} ▾</button>
           {menu && (
             <>
               <div className="acct-scrim" onClick={() => setMenu(false)} />
               <div className="mgr-menu mgr-menu-down">
+                <div className="mgr-menu-note">{t("tr.exportNote")}</div>
                 {["ports", "filters", "total"].map((k) => (
                   <a key={k} className="mgr-menu-item" href={exportHref(k)} onClick={() => setMenu(false)}>{t("tr.export." + k)}</a>
                 ))}
-                <div className="mgr-menu-note">{t("tr.exportNote")}</div>
+                {me.priv >= 10 && <button type="button" className="mgr-menu-item mgr-menu-danger" onClick={() => { setMenu(false); setClearing({ counters: false }); }}>{t("tr.clear")}</button>}
               </div>
             </>
           )}
         </span>
-        {me.priv >= 10 && <button className="del" onClick={() => setClearing({ counters: false })}>{t("tr.clear")}</button>}
       </div>
       {clearing && (
         <Modal title={t("tr.clearTitle").replace("{scope}", scopeName || "?")} onClose={clearing.busy ? undefined : () => setClearing(null)} warn>
@@ -2275,57 +2306,73 @@ function TrafficView({ t, call, me }) {
       {err && <p className="set-hint err">{err}</p>}
       {!d ? <p className="mgr-dim">{t("app.loading")}</p> : (
         <div className={"mgr-stack" + (loading ? " mgr-refetch" : "")}>
-          <div className="mgr-tiles">
-            <div className="mgr-tile"><span>{t("tr.nowIn")}</span><b>{M.fmtBps(d.now.in)}</b></div>
-            <div className="mgr-tile"><span>{t("tr.nowOut")}</span><b>{M.fmtBps(d.now.out)}</b></div>
-            <div className="mgr-tile"><span>{t("tr.peak")}</span><b>{M.fmtBps(Math.max(d.peak.in, d.peak.out))}</b>
-              <em>{d.peak.in >= d.peak.out ? t("tr.in") : t("tr.out")}{(d.peak.in_t || d.peak.out_t) ? " · " + M.fmtWhen(d.peak.in >= d.peak.out ? d.peak.in_t : d.peak.out_t, span) : ""}{" · "}{perPoint(d.res)}</em></div>
-            <div className="mgr-tile"><span>{t("tr.dropsErrors")}</span><b>{M.fmtCount(d.drops)} / {M.fmtCount(d.errors)}</b>
-              <em>{t("tr.inRange")}</em></div>
-            <div className="mgr-tile"><span>{t("tr.ports")}</span><b>{d.now.ports_busy} / {d.now.ports_up}</b></div>
-          </div>
-          <ChartCard t={t} title={t("tr.total")} sub={`${t("tr.totalSub")} · ${perPoint(d.res)}`} series={inOut(d.total, 1, 2)} from={from} to={to} res={d.res} area />
-          <div className="sys-card">
-            <h3 className="sys-card-title">{t("tr.topPorts")}</h3>
-            {d.top_ports.length === 0 ? <p className="mgr-dim">{t("tr.noData")}</p> : (
-              <table className="acct-table mgr-table mgr-click">
-                <thead><tr><th>{t("ev.node")}</th><th>{t("tr.port")}</th><th>{t("tr.avgIn")}</th><th>{t("tr.avgOut")}</th>
-                  <th>{t("tr.peakCol")}</th><th>{t("tr.util")}</th><th>{t("tr.trend")}</th></tr></thead>
-                <tbody>{d.top_ports.map((p) => (
-                  <tr key={p.node_id + p.port} className={sel && sel.node_id === p.node_id && sel.port === p.port ? "on" : ""}
-                    tabIndex={0} onClick={() => setSel(p)} onKeyDown={(e) => e.key === "Enter" && setSel(p)}>
-                    <td>{p.node}</td><td className="mono"><b>{p.port}</b></td>
-                    <td className="mono">{M.fmtBps(p.in)}</td><td className="mono">{M.fmtBps(p.out)}</td>
-                    <td className="mono">{M.fmtBps(Math.max(p.in_max, p.out_max))}</td>
-                    <td><Meter pct={p.util_max} /></td><td><Spark values={p.spark} /></td>
-                  </tr>
-                ))}</tbody>
-              </table>
+          <div className="sys-card" id="tr-watch">
+            <h3 className="sys-card-title">{t("tr.watch")}{watch.length > 0 && <em className="mgr-count">{watch.length}</em>}</h3>
+            {watch.length === 0 ? <p className="mgr-dim mgr-tr-fine">✓ {t("tr.watchNone")}</p> : (
+              <div className="mgr-table-wrap">
+                <table className="acct-table mgr-table mgr-click mgr-watch">
+                  <thead><tr><th>{t("ev.node")}</th><th>{t("tr.port")}</th><th>{t("tr.why")}</th></tr></thead>
+                  <tbody>{shown.map((w) => (
+                    <PortRow key={w.node_id + " " + w.port} open={isSel("watch", w.node_id, w.port)} onToggle={() => pick("watch", w.node_id, w.port)} span={3} chart={chart()}>
+                      <td className="mgr-nowrap">{w.node}</td>
+                      <td className="mgr-nowrap"><b className="mono">{w.port}</b>{(w.role !== "data" || w.desc) && <span className="mgr-dim"> {w.role === "uplink" ? t("tr.uplink") : w.role === "loop" ? "LOOP" : w.desc}</span>}</td>
+                      <td>{w.why.map((y) => <div key={y.kind} className="mgr-why"><span className={"mgr-whytag " + (M.WATCH_NOTE.has(y.kind) ? "note" : "bad")}>{t("tr.why." + y.kind)}</span>{M.watchText(y, w, t, span)}</div>)}</td>
+                    </PortRow>
+                  ))}</tbody>
+                </table>
+              </div>
             )}
-            <p className="set-hint dim">{t("tr.topPortsHint")}</p>
+            {watch.length > WATCH_SHOWN && <button className="mgr-link" onClick={() => setAllWatch((v) => !v)}>{allWatch ? t("tr.fewer") : t("tr.allN").replace("{n}", watch.length)}</button>}
           </div>
-          {sel && portData && (
-            <ChartCard t={t} title={`${portData.node} ${portData.port}`}
-              sub={[portData.speed && t("tr.speed").replace("{s}", fmtSpeed(portData.speed)), perPoint(portData.res)].filter(Boolean).join(" · ")}
-              series={portLines} from={portData.from} to={portData.to} res={portData.res} area />
-          )}
-          {d.tags.length > 0 ? (
-            <ChartCard t={t} title={t("tr.byTagTitle")} sub={d.tags_more ? t("tr.tagsMore").replace("{n}", d.tags_more) : t("tr.byTagSub")}
-              series={d.tags.map((g, i) => ({ key: g.tag, label: `${g.tag} (${g.nodes})`, slot: i + 1, points: g.points }))}
-              from={from} to={to} res={d.res} />
-          ) : !scope && <p className="set-hint dim">{t("tr.noTags")}</p>}
-          {d.top_drops.length > 0 && (
-            <div className="sys-card">
-              <h3 className="sys-card-title">{t("tr.drops")}</h3>
-              <table className="acct-table mgr-table">
-                <thead><tr><th>{t("ev.node")}</th><th>{t("tr.port")}</th><th>{t("tr.dropCount")}</th><th>{t("tr.errCount")}</th></tr></thead>
-                <tbody>{d.top_drops.map((p) => (
-                  <tr key={p.node_id + p.port}><td>{p.node}</td><td className="mono"><b>{p.port}</b></td>
-                    <td className="mono">{M.fmtCount(p.drops)}</td><td className="mono">{M.fmtCount(p.errors)}</td></tr>
-                ))}</tbody>
-              </table>
+          <div className="sys-card" id="tr-nodes">
+            <div className="mgr-toolbar">
+              <h3 className="sys-card-title">{t("tr.nodes")}</h3>
+              <span className="mgr-legend mgr-legend-in"><span><i style={{ background: "var(--viz-1)" }} />{t("tr.in")}</span><span><i style={{ background: "var(--viz-2)" }} />{t("tr.out")}</span></span>
             </div>
-          )}
+            {d.nodes.length === 0 ? <p className="mgr-dim">{t("tr.noNodes")}</p> : (
+              <div className="mgr-table-wrap">
+                <table className="acct-table mgr-table mgr-click mgr-trnodes">
+                  <thead>
+                    <tr><th rowSpan={2}>{t("ev.node")}</th><th colSpan={2}>{t("tr.now")}</th><th colSpan={2}>{t("tr.mean." + d.range)}</th><th colSpan={2}>{t("tr.vs." + d.compare)}</th><th rowSpan={2}>{t("tr.trend")}</th><th rowSpan={2}>{t("tr.ports")}</th></tr>
+                    <tr>{[0, 1, 2].flatMap((k) => [<th key={k + "i"} className="mgr-sub">{t("tr.in")}</th>, <th key={k + "o"} className="mgr-sub">{t("tr.out")}</th>])}</tr>
+                  </thead>
+                  <tbody>{d.nodes.map((n) => {
+                    const open = only || opened.has(n.node_id);
+                    return [
+                      <tr key={n.node_id} tabIndex={0} aria-expanded={open} className={"mgr-trnode" + (open ? " on" : "")} onClick={() => toggle(n.node_id)}
+                        onKeyDown={(e) => e.key === "Enter" && toggle(n.node_id)}>
+                        <td className="mgr-nowrap"><span className="mgr-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>{n.node}{n.status !== "online" && <span className="mgr-dim"> {t("st." + n.status)}</span>}</td>
+                        <td className="mono">{M.fmtBps(n.now_in)}</td><td className="mono">{M.fmtBps(n.now_out)}</td>
+                        <td className="mono">{M.fmtBps(n.in)}</td><td className="mono">{M.fmtBps(n.out)}</td>
+                        <td><Change cur={n.in} prev={n.prev_in} /></td><td><Change cur={n.out} prev={n.prev_out} /></td>
+                        <td><Spark values={n.spark} w={170} /></td><td className="mono mgr-nowrap">{n.status === "online" ? `${n.busy} / ${n.up}` : "–"}</td>
+                      </tr>,
+                      open && (
+                        <tr key={n.node_id + "p"} className="mgr-chartrow"><td colSpan={9}>
+                          {n.ports.length === 0 ? <p className="mgr-dim">{t("tr.noData")}</p> : (
+                            <table className="acct-table mgr-table mgr-click mgr-trports">
+                              <thead><tr><th>{t("tr.port")}</th><th>{t("tr.nowIn")}</th><th>{t("tr.nowOut")}</th><th>{t("tr.avgIn")}</th><th>{t("tr.avgOut")}</th><th>{t("tr.peakCol")}</th><th>{t("tr.util")}</th><th>{t("tr.trend")}</th></tr></thead>
+                              <tbody>{n.ports.map((p) => (
+                                <PortRow key={p.port} open={isSel("node", n.node_id, p.port)} onToggle={() => pick("node", n.node_id, p.port)} span={8} chart={chart()}>
+                                  <td className="mgr-nowrap"><b className="mono">{p.port}</b><span className="mgr-dim"> {[p.desc, p.link === 0 && t("tr.noLink")].filter(Boolean).join(" · ")}</span></td>
+                                  <td className="mono">{M.fmtBps(p.now_in)}</td><td className="mono">{M.fmtBps(p.now_out)}</td>
+                                  <td className="mono">{M.fmtBps(p.in)}</td><td className="mono">{M.fmtBps(p.out)}</td>
+                                  <td className="mono">{M.fmtBps(Math.max(p.in_max, p.out_max))}</td>
+                                  <td><Meter pct={p.util_max} /></td><td><Spark values={p.spark} /></td>
+                                </PortRow>
+                              ))}</tbody>
+                            </table>
+                          )}
+                          {n.idle.length > 0 && <p className="set-hint dim">{t("tr.idle").replace("{ports}", n.idle.join(" "))}</p>}
+                        </td></tr>
+                      ),
+                    ];
+                  })}</tbody>
+                </table>
+              </div>
+            )}
+            <p className="set-hint dim">{t("tr.nodesHint")}</p>
+          </div>
         </div>
       )}
     </section>

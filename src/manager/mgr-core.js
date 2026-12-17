@@ -594,6 +594,33 @@ export function topPeak(series) {
   return out;
 }
 
+/* What wants looking at on the Traffic page (history.py WATCH). These two say how a port is used, not that it fails. */
+export const WATCH_NOTE = new Set(["nolink", "unused"]);
+
+const pctText = (p) => (p >= 10 ? Math.round(p) : p >= 1 ? +p.toFixed(1) : +p.toFixed(2)) + "%";
+
+/* One reason in words. `w` is the port's row, `span` the range, for the time's form. */
+export function watchText(y, w, t, span) {
+  const fill = (key, o) => Object.entries(o).reduce((x, [k, v]) => x.replace(`{${k}}`, v), t(key));
+  if (y.kind === "drops") return fill("tr.txt.drops", { n: fmtCount(y.n), pct: pctText(y.share) });
+  if (y.kind === "full") return fill("tr.txt.full", { pct: pctText(y.pct), dir: t("tr." + y.dir), bps: fmtBps(y.bps), when: fmtWhen(y.t, span) });
+  if (y.kind === "silent") return fill(y.dirs.length > 1 ? "tr.txt.silentBoth" : y.dirs[0] === "in" ? "tr.txt.silentIn" : "tr.txt.silentOut",
+    { when: fmtWhen(y.since, 7 * 86400), bps: fmtBps(y.was) }) + (w.link === 0 ? t("tr.txt.linkGone") : "");
+  return fill("tr.txt." + y.kind, { n: fmtCount(y.n) });
+}
+
+/* A node's traffic against the period before: {text, big} -- a change worth a glance stands out, of either sign. */
+export function changeText(cur, prev, t) {
+  if (cur == null || prev == null) return { text: "–", big: false };
+  if (cur < 10e3 && prev < 10e3) return { text: "–", big: false };            // next to nothing both times
+  if (prev < 1e3) return { text: t("tr.chg.new"), big: true };
+  const x = cur / prev;
+  if (x >= 2) return { text: t("tr.chg.times").replace("{x}", x >= 10 ? Math.round(x) : x.toFixed(1)), big: true };
+  const p = Math.round((x - 1) * 100);
+  if (Math.abs(p) < 5) return { text: t("tr.chg.same"), big: false };
+  return { text: (p > 0 ? "+" : "−") + Math.abs(p) + "%", big: Math.abs(p) >= 50 };
+}
+
 /* The nearest of sorted `times` to `t`. */
 export function nearestIndex(times, t) {
   if (!times.length) return -1;

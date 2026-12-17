@@ -235,6 +235,21 @@
 .mgr-scroll{max-height:320px; overflow:auto;}
 .mgr-click tbody tr{cursor:pointer;}
 .mgr-click tbody tr:hover, .mgr-click tbody tr.on{background:color-mix(in srgb, var(--accent) 8%, transparent);}
+.mgr-spark path.out{stroke:var(--viz-2);}
+.mgr-count{font-style:normal; font-size:12px; font-weight:600; margin-left:8px; padding:1px 8px; border-radius:9px; background:color-mix(in srgb, var(--notmatch) 16%, transparent); color:var(--notmatch);}
+.mgr-tr-fine{margin:4px 0 0;}
+.mgr-watch td{vertical-align:top;}
+.mgr-why{display:flex; align-items:baseline; gap:10px; margin:2px 0;}
+.mgr-whytag{flex:none; box-sizing:border-box; min-width:68px; text-align:center; font-size:12px; border-radius:5px; padding:1px 7px; border:1px solid var(--line-2); color:var(--txt-dim);}
+.mgr-whytag.bad{border-color:color-mix(in srgb, var(--notmatch) 55%, transparent); color:var(--notmatch);}
+.mgr-trnodes thead th{white-space:nowrap;} .mgr-trnodes th.mgr-sub{font-weight:400; color:var(--txt-faint); text-transform:none;}
+.mgr-caret{display:inline-block; width:16px; color:var(--txt-faint);}
+.mgr-click tbody tr.mgr-chartrow, .mgr-click tbody tr.mgr-chartrow:hover{cursor:default; background:none;}
+.mgr-chartrow > td{padding:8px 8px 16px 24px;}
+.mgr-inchart{padding-top:4px;}
+.mgr-legend.mgr-legend-in{margin:0 0 0 12px; padding:0; align-self:center;}
+.mgr-menu .mgr-menu-note:first-child{border-top:0;}
+.mgr-menu-danger{color:var(--notmatch); border-top:1px solid var(--line); width:100%; text-align:left;}
 .mgr-spark path{fill:none; stroke:var(--viz-1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round;}
 .mgr-meter{display:inline-flex; align-items:center; gap:8px;}
 .mgr-meter-track{display:inline-block; width:70px; height:6px; border-radius:3px; background:color-mix(in srgb, var(--viz-1) 22%, transparent); overflow:hidden;}

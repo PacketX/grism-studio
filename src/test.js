@@ -6338,6 +6338,24 @@ group("manager: traffic charts");
     && JSON.stringify(ps[0].peak) === "[[0,90],[600,400],[1200,7]]" && JSON.stringify(ps[1].peak) === "[[0,30],[600,2],[1200,8]]");
   check("the highest is the one the table names", JSON.stringify(MG.topPeak(ps)) === '{"i":0,"t":600,"v":400}'
     && MG.topPeak([{ points: [[0, 5]] }]) === null && MG.topPeak([{ peak: [[0, 0]] }]) === null);
+  // the Traffic page's words
+  const T = (lang) => (k) => MI18N[lang][k] || "?" + k;
+  const say = (y, w = {}, lang = "zh-TW") => MG.watchText(y, w, T(lang), 86400);
+  check("drops with their share", say({ kind: "drops", n: 8638, share: 2.52 }) === `丟了 ${MG.fmtCount(8638)} 個封包(佔這個埠的 2.5%)`, say({ kind: "drops", n: 8638, share: 2.52 }));
+  check("a share keeps its size", /0\.12%/.test(say({ kind: "drops", n: 1, share: 0.12 })) && /54%/.test(say({ kind: "drops", n: 1, share: 53.93 })));
+  check("a full port names the way", say({ kind: "full", pct: 90, dir: "in", bps: 9e9, t: 1797391800 }).startsWith("收的尖峰用到埠速率的 90%"));
+  check("a silent port by its ways", /沒有收到流量/.test(say({ kind: "silent", dirs: ["in"], since: 1797391800, was: 2e6 }))
+    && /沒有送出流量.*埠目前沒有連線/.test(say({ kind: "silent", dirs: ["out"], since: 1797391800, was: 2e6 }, { link: 0 }))
+    && /沒有收送流量/.test(say({ kind: "silent", dirs: ["in", "out"], since: 1797391800, was: 2e6 }, { link: 1 })));
+  for (const lang of ["zh-TW", "en"])
+    check(`every reason has words (${lang})`, ["drops", "full", "errors", "silent", "nolink", "unused"].every((kind) => {
+      const x = say({ kind, n: 5, share: 1, pct: 90, dir: "out", bps: 1e9, t: 1797391800, dirs: ["in"], since: 1797391800, was: 1e6 }, {}, lang);
+      return !/[{}?]|undefined|NaN/.test(x) && MI18N[lang]["tr.why." + kind]; }));
+  const chg = (a, b) => MG.changeText(a, b, T("zh-TW"));
+  check("a change in words", [chg(135e6, 100e6).text, chg(20e6, 100e6).text, chg(102e6, 100e6).text, chg(240e6, 100e6).text, chg(5e6, 0).text].join(" ") === "+35% −80% 持平 2.4 倍 新增流量",
+    [chg(135e6, 100e6).text, chg(20e6, 100e6).text, chg(102e6, 100e6).text, chg(240e6, 100e6).text, chg(5e6, 0).text].join(" "));
+  check("nothing to go by is a dash", chg(null, 5).text === "–" && chg(5e6, null).text === "–" && chg(200, 3000).text === "–" && chg(0, 5e6).text === "−100%");
+  check("only a big one stands out", chg(240e6, 100e6).big && chg(20e6, 100e6).big && !chg(135e6, 100e6).big && !chg(102e6, 100e6).big);
   check("nearest index", MG.nearestIndex([0, 60, 120], 80) === 1 && MG.nearestIndex([0, 60, 120], 100) === 2
     && MG.nearestIndex([], 5) === -1);
   check("counts", MG.fmtCount(1234) === "1234" && MG.fmtCount(25600) === "25.6K" && MG.fmtCount(3.2e6) === "3.2M");
