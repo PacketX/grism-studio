@@ -1963,6 +1963,8 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 /* a bonded cage: one port where the box has four, drawn wider and marked so it
    does not read as an ordinary cage that happens to be large */
 .fp-cage.bond { stroke-dasharray: none; filter: brightness(1.12); }
+.tf-bypass.unsent { border-color: var(--warn-deep); color: var(--warn); }
+.tf-unsent-note { margin: 8px 0 10px; padding: 7px 10px; font-size: 12.5px; border-left: 3px solid var(--warn); background: rgba(224, 178, 74, .1); color: var(--txt); }
 .tf-bypass.bond { background: #1f4f63; color: #cfeaf6; }
 /* the switch service line: state, then what systemd says about it */
 .cpss-state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; }

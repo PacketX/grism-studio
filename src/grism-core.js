@@ -9230,6 +9230,23 @@ export function panelPortState(stat) {
   return { present: true, link, rx, tx, speed: stat.speed == null ? null : Number(stat.speed) };
 }
 
+/* V ports the packet engine is sending to while the switch's own port has no link.
+
+   On a box with a switch in front of the engine (<args><cpss>) a V port's output is what the
+   engine handed to the switch, so the table goes on counting whether or not the cage sends
+   anything. A frame for a port with no link is thrown away by the switch, and nothing on the
+   page said so. `prev` is the last answer: a port stays in it while its link is down, because
+   light traffic is nothing in one poll and a few packets in the next. */
+export function unsentVports(prev, rows, hasSwitch) {
+  if (!hasSwitch) return [];
+  const was = new Map((prev ?? []).map((p) => [p.name, p.pps]));
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  return (rows ?? []).filter((r) => /^V\d/i.test(r?.name ?? "") && r.linkStatus != null && Number(r.linkStatus) !== 1)
+    .map((r) => ({ name: r.name, pps: num(r.outPps) || was.get(r.name) || 0 }))
+    .filter((p) => p.pps > 0)
+    .sort((x, y) => comparePortNames(x.name, y.name));
+}
+
 export const panelLayout = (model) => {
   const m = panelModel(model);
   if (m === "G8S") return g8sPanelLayout();

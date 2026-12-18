@@ -4085,6 +4085,19 @@ group("front panel");
     return d.link === false && d.rx === 0 && d.tx === 0;
   })());
 
+  /* a V port the engine sends to while the switch's port is down */
+  const vrows = [{ name: "V2", linkStatus: 0, outPps: 62 }, { name: "V4", linkStatus: 1, outPps: 62 },
+    { name: "V0", linkStatus: 0, outPps: 0 }, { name: "P3", linkStatus: 0, outPps: 5 }, { name: "V10", linkStatus: "0", outPps: "7" }];
+  const uns = C.unsentVports([], vrows, true);
+  check("a V port sent to with its link down is named, and only that",
+    JSON.stringify(uns) === JSON.stringify([{ name: "V2", pps: 62 }, { name: "V10", pps: 7 }]));
+  check("a box without a switch has none", C.unsentVports([], vrows, false).length === 0);
+  check("it stays while the link is down, through a poll with no packet",
+    C.unsentVports(uns, [{ name: "V2", linkStatus: 0, outPps: 0 }], true)[0]?.pps === 62);
+  check("it goes with the link back", C.unsentVports(uns, [{ name: "V2", linkStatus: 1, outPps: 62 }], true).length === 0);
+  check("a link nobody reported is not a link that is down", C.unsentVports([], [{ name: "V2", outPps: 9 }], true).length === 0
+    && C.unsentVports(null, null, true).length === 0);
+
   check("the panel is drawn for the models that have one",
     C.hasFrontPanel("T12S") && C.hasFrontPanel("GRISM-T12S") && C.hasFrontPanel("G8S") &&
     !C.hasFrontPanel("HL1") && !C.hasFrontPanel(""));

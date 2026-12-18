@@ -74,7 +74,7 @@ import {
   parseVports, vportProblems, buildVportConfigSet,
   nextVport,
   t12sPanelLayout, panelStates,
-  hasFrontPanel, panelPortState, panelDensity, portMacMap, shortVersion,
+  hasFrontPanel, panelPortState, unsentVports, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
 
@@ -7533,6 +7533,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   React.useEffect(() => { writePref("tfShowV", showV); }, [showV]);
   React.useEffect(() => { writePref("tfShowP", showP); }, [showP]);
   // only the ports with a link (the user: 介面流量好像也可以放一個 只看連線中 的過濾條件); remembered too
+  const [hasSwitch, setHasSwitch] = React.useState(false);   // <args><cpss>: V ports are a switch's
+  const [unsent, setUnsent] = React.useState([]);            // V ports sent to while their link is down
   const [onlyUp, setOnlyUp] = React.useState(() => readPrefs().tfOnlyUp ?? false);
   React.useEffect(() => { writePref("tfOnlyUp", onlyUp); }, [onlyUp]);
   // ports switched off in the configuration (interfaces > ports > enable)
@@ -7605,6 +7607,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       setDescs(map);
       setDisabled(off);
       setDevModel(String((json.args ?? {}).model ?? ""));
+      setHasSwitch((json.args ?? {}).cpss === true);
       setHb(parseHeartbeat(json));
     } catch (e) { warnFetch("port descriptions", e); }
   }, []);
@@ -7645,6 +7648,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
     setMoved(m);
     setBeat((n) => n + 1);
   }, [rows]);
+  React.useEffect(() => { setUnsent((was) => unsentVports(was, rows, hasSwitch)); }, [rows, hasSwitch]);
   const flow = (name, dir) => moved[name]?.[dir] ? " moved " + (beat % 2 ? "a" : "b") : "";
 
   /* Four cages bonded into one port, as the counters themselves report it: the
@@ -7717,6 +7721,11 @@ function TrafficTab({ loggedIn, t, model = "" }) {
           <label className="tf-portfilter-toggle"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {tr("tf.onlyUp")} ({upCount})</label>
         </div>
       )}
+      {/* above the table: with "only ports with a link" on, the rows it is about are not in it */}
+      {unsent.length > 0 && (
+        <p className="tf-unsent-note" role="status">{tr("tf.unsentNote")
+          .replace("{ports}", unsent.map((p) => `${p.name} (${fmtNum(p.pps)} ${tr("tf.pps")})`).join(tr("tf.unsentSep")))}</p>
+      )}
       {(both || onlyUp) && shownRows.length === 0 && <p className="sys-note dim">{onlyUp && upCount === 0 ? tr("tf.noneUp") : tr("tf.noneShown")}</p>}
 
       {shownRows.length > 0 && (
@@ -7749,6 +7758,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
                             aria-label={tr("tf.movingTip")} />}
                         {off &&
                           <span className="tf-bypass off" title={tr("tf.disabledTip")}>{tr("tf.disabled")}</span>}
+                        {unsent.some((p) => p.name === r.name) &&
+                          <span className="tf-bypass unsent" title={tr("tf.unsentTip")}>{tr("tf.unsent")}</span>}
                         {bypassed.has(r.name) &&
                           <span className="tf-bypass" title={tr("tf.bypassTip")}>{tr("tf.bypass")}</span>}
                         {/* bonded away: the counters below are real but will
