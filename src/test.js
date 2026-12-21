@@ -2575,6 +2575,20 @@ group("run.xsd validation");
       /filter > or > find/.test(C.xsdProblemLine(
         v('<run><filter id="1"><or><find name="nosuch.field" content="x"/></or></filter></run>')[0])));
     check("rejects a document that is not a run", v("<foo/>").length === 1);
+    // finds straight inside <filter> (pywww's blank-module placeholder before 1.50.64): the
+    // engine ORs them, run.xsd wants a group -- read as one <or>, written back valid
+    check("a bare find inside <filter> is what run.xsd refuses", v('<run><filter id="8001"><find name="ip.src" relation="==" content="0.0.0.0/32"/></filter></run>').length === 1);
+    const bare = C.parseRun('<run>\n  <!-- grism-module mec#1 {"slot":0} -->\n  <filter id="8001" name="mec module: not configured yet" sessionBase="no">\n' +
+      '      <find name="ip.src" relation="==" content="0.0.0.0/32" />\n  </filter>\n</run>').doc;
+    const bareXml = C.serializeRun(bare);
+    check("…read as one <or> group", bare.filters[0].root.t === "or" && bare.filters[0].root.children.length === 1 && bare.filters[0].root.children[0].val === "0.0.0.0/32");
+    check("…written back inside <or>, which run.xsd takes", /<filter id="8001"[^>]*>\s*<or>\s*<find name="ip.src"/.test(bareXml) && v(bareXml).length === 0, bareXml);
+    check("…the module marker above it kept", /<!-- grism-module mec#1 \{"slot":0\} -->\s*<filter id="8001"/.test(bareXml));
+    const two = C.parseRun('<run><filter id="5"><!-- a --><find name="ip.src" content="1.1.1.1"/><!-- b --><f n="ip.dst" c="2.2.2.2"/><!-- c --></filter></run>').doc.filters[0];
+    check("…several bare finds all kept, ORed, with their comments", two.root.t === "or" && two.root.children.map((c) => c.field + "=" + c.val).join(",") === "ip.src=1.1.1.1,ip.dst=2.2.2.2"
+      && JSON.stringify(two._head) === '[" a "]' && JSON.stringify(two.root.children[1]._comments) === '[" b "]' && JSON.stringify(two._foot) === '[" c "]', JSON.stringify(two));
+    const grouped = C.parseRun('<run><filter id="6"><and><find name="ip.src" content="1.1.1.1"/><find name="tcp.port" content="80"/></and></filter></run>').doc.filters[0];
+    check("…a filter with its own group is read as before", grouped.root.t === "and" && grouped.root.children.length === 2);
     // no schema to check against must not mean everything is wrong
     check("passes everything when there is no schema", C.validateAgainstXsd("<run><anything/></run>", null).length === 0);
     check("a schema it cannot read comes back null", C.parseXsd("<notaschema/>") === null && C.parseXsd("") === null);

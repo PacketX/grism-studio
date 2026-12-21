@@ -2602,19 +2602,40 @@ export function parseRun(xmlText) {
     ["masking","maxPackets","tuple5_live_hashtable_size","start","position","within","mpslog"].forEach((a) => {
       const v = el.getAttribute(a); if (v != null) fattrs[a] = v;
     });
-    const first = elemChildren(el)[0];
-    const root = first ? parseCriterion(first) : { id: nid(), t: "or", children: [] };
+    const kids = elemChildren(el);
+    const first = kids[0];
+    // comments inside <filter> above and below its condition tree
+    const head = [], foot = [];
+    let root;
+    if (kids.length && kids.every((k) => k.tagName === "find" || k.tagName === "f")) {
+      // finds straight inside <filter>, with no group: the engine ORs them (a filter's
+      // conjunction starts as OR, fc.c), while run.xsd wants one group -- so they become
+      // one <or>, written back as such. pywww's blank-module placeholder was written so
+      // before 1.50.64 / 1.48.72, and kept as it was it made the Export tab's XML editing
+      // refuse every edit of the file; a second bare find used to be dropped altogether.
+      const children = [];
+      let pend = [];
+      [...el.childNodes].forEach((n) => {
+        if (n.nodeType === 8) { pend.push(n.nodeValue); return; }
+        if (n.nodeType !== 1) return;
+        const c = parseCriterion(n);
+        if (pend.length) { if (children.length) c._comments = pend; else head.push(...pend); pend = []; }
+        children.push(c);
+      });
+      foot.push(...pend);
+      root = { id: nid(), t: "or", children };
+    } else {
+      root = first ? parseCriterion(first) : { id: nid(), t: "or", children: [] };
+      let seen = false;
+      [...el.childNodes].forEach((n) => {
+        if (n.nodeType === 1) { if (n === first) seen = true; return; }
+        if (n.nodeType === 8) (seen ? foot : head).push(n.nodeValue);
+      });
+    }
     // name and alt are both free-text labels; we surface one "name" field but
     // remember which attribute the label came from so we write it back the same way.
     const labelAttr = name ? "name" : alt ? "alt" : "name";
     const f = { id, name, alt, labelAttr, sessionBase, matchedlog, blockifempty, fattrs, root };
-    // comments inside <filter> above and below its condition tree
-    const head = [], foot = [];
-    let seen = false;
-    [...el.childNodes].forEach((n) => {
-      if (n.nodeType === 1) { if (n === first) seen = true; return; }
-      if (n.nodeType === 8) (seen ? foot : head).push(n.nodeValue);
-    });
     if (head.length) f._head = head;
     if (foot.length) f._foot = foot;
     return f;
