@@ -1506,7 +1506,7 @@ export default function GrismStudio() {
           const m = /^file:([^:]+):F(\d+)$/.exec(scope);
           if (m) openInFile(m[1], Number(m[2])); else gotoScope(scope);
         }} />}
-      <RunFileOps op={fileOp} setOp={setFileOp} files={runFiles} docFile={docFile} t={t}
+      <RunFileOps op={fileOp} setOp={setFileOp} files={runFiles} docFile={docFile} t={t} lang={lang}
         onChanged={fetchRunFiles}
         onDeletedOpen={() => doLoadRunning(MAIN_RUN_FILE)}
         onUploadedOpen={(name) => loadRunning(name)} />
@@ -1613,7 +1613,7 @@ export default function GrismStudio() {
             other tabs, so an edit in progress survives a trip to the Filters
             tab and back (the user, 2026-12-03: 過去之後 就回不到ACL). */}
         {tab === "capture" && (
-          <CaptureTab loggedIn={!!login.who} t={t} doc={doc} loopPorts={loopPorts}
+          <CaptureTab loggedIn={!!login.who} t={t} lang={lang} doc={doc} loopPorts={loopPorts}
             ports={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs}
             onApplyXml={applyXmlToDoc} onGoExport={() => goTab("export")}
             filterIds={doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f) }))} />
@@ -9138,7 +9138,7 @@ function PacketLive({ storage, dir, filename, names = [], q, onQ, tr, onClose })
   );
 }
 
-function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPorts = [], onApplyXml, onGoExport }) {
+function CaptureTab({ loggedIn, t, lang, ports, portDescs = {}, filterIds, doc, loopPorts = [], onApplyXml, onGoExport }) {
   const tr = t || ((k) => k);
   /* The last capture's settings come back (2.371.0; the user: 封包側錄幫我記住上次
      選擇的參數): interfaces, filter, seconds, volume, and the folder last used on
@@ -9250,7 +9250,10 @@ function CaptureTab({ loggedIn, t, ports, portDescs = {}, filterIds, doc, loopPo
       const body = new URLSearchParams(); body.set("data", buildInstantCapture(opts));
       const res = await fetch("/grism/task/submit_instant", { method: "POST", credentials: "include",
         headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      if (!res.ok) {
+        const why = res.status === 400 ? (await res.text().catch(() => "")).trim() : "";
+        throw new Error(why ? deviceMsg(why.slice(0, 1200), lang) : "HTTP " + res.status);
+      }
       setLoaded(true);
       // The device needs a moment to apply the configuration. Counting down from
       // the submit would start the clock before the capture does, so wait until
@@ -12009,7 +12012,7 @@ function SearchPanel({ doc, query, setQuery, t, file, others = [], onClose, onGo
    the upload's staging (the name it goes in under, a replace said so), its
    progress and the wait for the device, and the delete's confirm.
    ============================================================ */
-function RunFileOps({ op, setOp, files, docFile, t, onChanged, onDeletedOpen, onUploadedOpen }) {
+function RunFileOps({ op, setOp, files, docFile, t, lang, onChanged, onDeletedOpen, onUploadedOpen }) {
   const tr = t || ((k) => k);
   const [state, setState] = useState({ kind: "idle", msg: "" });
   const [apply, setApply] = useState({ active: false, msg: "" });
@@ -12090,7 +12093,7 @@ function RunFileOps({ op, setOp, files, docFile, t, onChanged, onDeletedOpen, on
       const why = (res.responseText || "").trim();
       if (res.status < 200 || res.status >= 300) {
         // 413 from nginx is an HTML page (over 1 GB); from the device a line saying how much room there is
-        throw new Error(res.status === 413 && (!why || why.startsWith("<")) ? tr("xf.upTooBig") : (why.slice(0, 200) || "HTTP " + res.status));
+        throw new Error(res.status === 413 && (!why || why.startsWith("<")) ? tr("xf.upTooBig") : (deviceMsg(why.slice(0, 1200), lang) || "HTTP " + res.status));
       }
       if (way.way === "stream") {
         let ans = null;
@@ -14093,7 +14096,14 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
         body: body.toString(),
         credentials: "include",
       });
-      if (!res.ok) throw new Error((await res.text()).trim().slice(0, 200) || `device responded ${res.status}`);
+      if (!res.ok) {
+        const why = (await res.text()).trim();
+        // 400: the device read the file and refused it (a chain naming a filter it would not find, a confirm already
+        // pending) -- its reason is the message, and the sign-in has nothing to do with it
+        const err = new Error(why ? deviceMsg(why.slice(0, 1200), lang) : `device responded ${res.status}`);
+        err.refused = res.status === 400 && !!why;
+        throw err;
+      }
       if (hold) {
         try { const p = await res.json(); if (p?.pending) setPending(p); } catch { refreshPending(); }
       }
@@ -14101,7 +14111,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
       // the device now applies the config; lock the screen and poll for completion
       pollApplyStatus();
     } catch (e) {
-      setSubmit({ state: "error", msg: e.message || "submit failed" });
+      setSubmit({ state: "error", msg: e.message || "submit failed", refused: !!e.refused });
     }
   };
 
@@ -14223,7 +14233,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
         </div>}
         {!editing && applyWarn.length > 0 && <p className="submit-note warn">{tr("ex.appliedWith")} {applyWarn.length} {applyWarn.length>1?tr("ex.warningsWord"):tr("ex.warningWord")}: {applyWarn.slice(0,3).join("; ")}{applyWarn.length>3?"…":""}</p>}
         {!editing && apply.warn && <p className="submit-note warn">{apply.warn}</p>}
-        {!editing && submit.state === "error" && <p className="submit-note err">{tr("ex.submitFailed")}: {submit.msg}. {tr("ex.checkSignedIn")}</p>}
+        {!editing && submit.state === "error" && <p className="submit-note err">{tr("ex.submitFailed")}: {submit.msg}{submit.refused ? "" : ". " + tr("ex.checkSignedIn")}</p>}
         {!editing && submit.state === "ok" && <p className="submit-note ok">{tr("ex.appliedLive")} <code>{docFile}</code>.</p>}
         {!editing && problems.length > 0 && <ul className="problem-list">
           {problems.map((p, i) => <li key={i} onClick={() => onGoto(p.scope)}><code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}</li>)}

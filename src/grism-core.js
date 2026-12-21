@@ -1145,6 +1145,17 @@ const DEV_MSG_ZH = [
   [/^(\S+) closed the connection \((.*)\): check the port and the encryption setting$/, "$1 中斷了連線($2):請檢查埠號與加密方式"],
   [/^the server answered (.+)$/, "伺服器回應 $1"],
   [/^refers to a filter that is not defined: (.+)$/, "引用了不存在的篩選器:$1"],
+  // the engine's load order (runrefs.py, pywww 1.50.63 / 1.48.71): a submit naming a filter the engine would not
+  // find is refused, since the engine would stop reading the configuration at that chain
+  [/^names (F\d+), which this file defines further down: the engine reads a file top down, so the filter has to come before the chain$/,
+    "引用的 $1 定義在這個檔案的下方:引擎由上往下讀,篩選器必須寫在鏈結之前"],
+  [/^names (F\d+) of run\.xml, which the engine reads after (run\d*\.xml)$/, "引用了 run.xml 的 $1,但引擎在 $2 之後才讀 run.xml"],
+  [/^names (F\d+) of (run\d+\.xml), which the engine reads after (run\d*\.xml|instant) and parses whole \((.+)\)$/,
+    "引用了 $2 的 $1,但引擎在 $3 之後才讀 $2,而且它不是以 GDP 清單載入($4)"],
+  [/^names (F\d+) of (run\d+\.xml), which the engine reads after (run\d*\.xml|instant): it finds the filter if (run\d+\.xml) goes in as a GDP list, which was not checked \((\d+) MB\)$/,
+    "引用了 $2 的 $1,引擎在 $3 之後才讀 $2:$2 以 GDP 清單載入時才找得到,檔案太大($5 MB)沒有檢查"],
+  [/^(\d+) more$/, "另有 $1 項"],
+  [/^the filters the chains name were not checked: (.+)$/, "沒有檢查鏈結引用的篩選器:$1"],
   // a module in one of the configuration files (2.368.0 / pywww 1.50.41, 1.48.46)
   [/^filter (\d+) is also defined in (run\d*\.xml)$/, "篩選器 $1 也定義在 $2"],
   [/^output (\d+) is also defined in (run\d*\.xml)$/, "輸出 $1 也定義在 $2"],

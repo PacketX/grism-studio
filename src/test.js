@@ -6776,6 +6776,23 @@ group("ACL module tables");
   check("a refusal with a row is translated", C.deviceMsg("table 1 row 2: not a filter reference: G1", "zh-TW") === "表 1 第 2 列:不是篩選器編號:G1", C.deviceMsg("table 1 row 2: not a filter reference: G1", "zh-TW"));
   check("several messages joined by '; ' are translated one by one", C.deviceMsg("filter 7105: no condition: this filter matches every packet (blockifempty=\"yes\" would match none); output 3: no such port on this device: P9", "zh-TW") === "篩選器 7105:沒有任何條件:這個篩選器會命中所有封包(blockifempty=\"yes\" 則一個都不命中);輸出 3:裝置上沒有這個埠:P9");
   check("an unknown message and English pass through", C.deviceMsg("something new", "zh-TW") === "something new" && C.deviceMsg("duplicate filter id", "en") === "duplicate filter id");
+  // a submit refused by the engine's load order (pywww runrefs.py, 1.50.63 / 1.48.71)
+  {
+    const refusal = "chain 1 (V9): names F7802, which this file defines further down: the engine reads a file top down, so the filter has to come before the chain"
+      + "; chain 2 (P1,P2): names F1 of run.xml, which the engine reads after run2.xml"
+      + "; chain 3 (P4): names F3001 of run3.xml, which the engine reads after run2.xml and parses whole (tcp.dstport type not support)"
+      + "; chain 4 (P5): refers to a filter that is not defined: F9; 2 more";
+    const zh = C.deviceMsg(refusal, "zh-TW");
+    check("a load-order refusal is translated piece by piece", zh ===
+      "鏈結 1 (V9):引用的 F7802 定義在這個檔案的下方:引擎由上往下讀,篩選器必須寫在鏈結之前"
+      + ";鏈結 2 (P1,P2):引用了 run.xml 的 F1,但引擎在 run2.xml 之後才讀 run.xml"
+      + ";鏈結 3 (P4):引用了 run3.xml 的 F3001,但引擎在 run2.xml 之後才讀 run3.xml,而且它不是以 GDP 清單載入(tcp.dstport type not support)"
+      + ";鏈結 4 (P5):引用了不存在的篩選器:F9;另有 2 項", zh);
+    check("the same refusal stays English on the English page", C.deviceMsg(refusal, "en") === refusal);
+    const note = "chain 1 (P12): names F10003 of run3.xml, which the engine reads after run2.xml: it finds the filter if run3.xml goes in as a GDP list, which was not checked (202 MB)";
+    check("the unchecked-list warning is translated", C.deviceMsg(note, "zh-TW") ===
+      "鏈結 1 (P12):引用了 run3.xml 的 F10003,引擎在 run2.xml 之後才讀 run3.xml:run3.xml 以 GDP 清單載入時才找得到,檔案太大(202 MB)沒有檢查", C.deviceMsg(note, "zh-TW"));
+  }
   check("the new ACL editor strings exist in both languages", ["acl.editFilterTip", "acl.newFilter", "acl.newFilterTitle", "acl.editFilterTitle", "acl.filterModalNote", "acl.filterDone", "acl.filterCancelNew", "acl.filterGone", "mod.docDirty", "mod.applyAskDoc", "acl.negOffTip", "acl.docGroup", "acl.devGroup", "acl.devOpt", "acl.devOptNo", "acl.groupDel", "acl.addDest", "acl.newOutput", "acl.portGroup", "acl.outGroup", "acl.editOutputTip", "acl.newOutputTitle", "acl.outputModalNote", "acl.outputCancelNew", "acl.outputGone"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
 }
