@@ -59,7 +59,7 @@ import {
   parseSwitchInterfaces, switchInterfacePayload, switchIfaceChanged, switchModeFile, switchModeOfFile, switchModeIssue,
   bondVictims, statsBonds, bondPanelLayout, cpssService, dbmText, bondTag, portMovement,
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
-  parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, firmwareRestartsOnly,
+  parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, uploadDoneKey, firmwareRestartsOnly,
   XMLRPC_PORT, SNMP_EXAMPLES, fetchMib, snmpCommand, parseFirmwareVersion,
   firmwareKeptView, firmwareOlder, fwKeptTime,
   parseSnmpV3, mkSnmpV3User, snmpV3Problems, buildSnmpV3Body, snmpV3Changed, snmpV3OnDefaults,
@@ -3558,8 +3558,11 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       body.append("target", upload.target);
       body.append("file", upload.file);
       const res = await fetch("/grism/task/upload_component", { method: "POST", credentials: "include", body });
-      if (!res.ok) throw new Error((await res.text()).trim() || "HTTP " + res.status);
-      setUpload((o) => ({ ...o, state: "done", file: null, msg: "" }));
+      const text = await res.text();
+      if (!res.ok) throw new Error(text.trim() || "HTTP " + res.status);
+      let answer = null;
+      try { answer = JSON.parse(text); } catch { /* an older pywww answers nothing */ }
+      setUpload((o) => ({ ...o, state: "done", file: null, msg: "", answer }));
       loadSvcStatus();
       setSvcVersions({});
       fetch("/grism/task/get_service_versions", { credentials: "include" })
@@ -6539,7 +6542,8 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                   it is stale from this moment on -- say so instead of pretending
                   the new build is what is on screen. */}
               {upload.state === "done" && (
-                <p className="set-hint ok">{tr(upload.target === "grism-studio" ? "set.upDoneStudio" : "set.upDone")}
+                <p className={"set-hint " + (upload.answer?.reload === "failed" ? "err" : "ok")}>
+                  {tr(uploadDoneKey(upload.target, upload.answer))}
                   {upload.target === "grism-studio" &&
                     <button className="copy-btn" onClick={() => window.location.reload()}>{tr("set.upReload")}</button>}
                 </p>

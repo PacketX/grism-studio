@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.448.0";
+export const STUDIO_VERSION = "2.449.0";
 
 export const I18N = {
   en: {
@@ -716,7 +716,12 @@ export const I18N = {
     "set.upSshd": "SSH server (sshd)",
     "set.upSshdNote": "an OpenSSH build for this machine.",
     "set.upMmdb": "Country database (dbip-country)",
-    "set.upMmdbNote": "the GeoIP database the country filters and counters read. The one it replaces is removed and grism restarts, since it opens the file once at startup.",
+    "set.upMmdbNote": "the GeoIP database the country filters and counters read. The one it replaces is removed, and the engine reloads its configuration to open the new one: no restart, a second or two without forwarding, and an instant config is cleared.",
+    "set.upDoneMmdbReload": "Updated. The engine is reloading its configuration to open it: forwarding pauses for a second or two, and connections already open keep the country they were given.",
+    "set.upDoneMmdbUnused": "Updated. Neither the country statistics nor a country filter is in use, so the engine was not reloaded; it opens the new database when one is.",
+    "set.upDoneMmdbStopped": "Updated. The engine is not running; it opens the new database when it starts.",
+    "set.upDoneMmdbFailed": "Updated, but the engine could not be asked to reload: it reads the previous database until its next reload.",
+    "set.upDoneMmdbRestart": "Updated. This device's web API is an older one, which restarted grism to open it.",
     "set.upGo": "Upload and update", "set.upSending": "uploading…",
     "set.upFailed": "Update failed",
     "set.upDone": "Updated.",
@@ -2136,7 +2141,12 @@ export const I18N = {
     "set.upSshd": "SSH 伺服器 (sshd)",
     "set.upSshdNote": "對應這台機器架構的 OpenSSH 封存檔。",
     "set.upMmdb": "國家資料庫 (dbip-country)",
-    "set.upMmdbNote": "國家篩選器與統計讀取的 GeoIP 資料庫。更新後會刪除被取代的舊檔並重新啟動 grism,因為它只在啟動時開啟這個檔案。",
+    "set.upMmdbNote": "國家篩選器與統計讀取的 GeoIP 資料庫。更新後會刪除被取代的舊檔,引擎重新載入設定時改用新檔:不必重新啟動,轉送暫停一兩秒,instant 設定會清除。",
+    "set.upDoneMmdbReload": "已更新。引擎正在重新載入設定以開啟新資料庫:轉送暫停一兩秒,已建立的連線沿用原本查到的國別。",
+    "set.upDoneMmdbUnused": "已更新。目前沒有使用國家統計或國家篩選器,所以沒有重新載入;用到時會開啟新資料庫。",
+    "set.upDoneMmdbStopped": "已更新。引擎目前沒有執行,啟動時會開啟新資料庫。",
+    "set.upDoneMmdbFailed": "已更新,但無法要求引擎重新載入:在下次重新載入前仍使用舊資料庫。",
+    "set.upDoneMmdbRestart": "已更新。這台裝置的 pywww 版本較舊,已重新啟動 grism 來開啟它。",
     "set.upGo": "上傳並更新", "set.upSending": "上傳中…",
     "set.upFailed": "更新失敗",
     "set.upDone": "已更新。",

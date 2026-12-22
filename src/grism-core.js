@@ -4606,6 +4606,19 @@ export const COMPONENT_TARGETS = [
     file: "dbip-country-<YYYY-MM>.mmdb", accept: ".mmdb" },
 ];
 
+/* What to say once a component is in. The country database is opened by the
+   engine at every full load, and since pywww 1.50.65 / 1.48.73 its upload asks
+   for one instead of restarting the engine -- the answer says which way it
+   went. An older pywww answers nothing, having restarted grism. */
+export function uploadDoneKey(target, answer) {
+  if (target === "grism-studio") return "set.upDoneStudio";
+  if (target !== "mmdb") return "set.upDone";
+  const r = answer && typeof answer === "object" ? answer.reload : undefined;
+  if (r === undefined) return "set.upDoneMmdbRestart";
+  return { asked: "set.upDoneMmdbReload", unused: "set.upDoneMmdbUnused",
+    stopped: "set.upDoneMmdbStopped", failed: "set.upDoneMmdbFailed" }[r] ?? "set.upDone";
+}
+
 /* How old the installed country database is. The file's own timestamp is when
    it was copied onto the device, which says nothing -- the month it was cut is
    in its name (dbip-country-2025-10.mmdb), so that is what gets read. A name

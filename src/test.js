@@ -4842,6 +4842,21 @@ group("service state, beside what the configuration asks for");
     C.countryDbDate("dbip-country-lite-2025-10-01.mmdb") === "2025-10-01");
   check("a name with no date is left to speak for itself",
     C.countryDbDate("dbip-country.mmdb") === "" && C.countryDbDate() === "");
+  /* A new country database is opened by a reload, and the answer says whether
+     one was asked for; an older pywww answered nothing and restarted grism. */
+  check("the database upload says what the engine did with it",
+    C.uploadDoneKey("mmdb", { file: "x.mmdb", reload: "asked" }) === "set.upDoneMmdbReload" &&
+    C.uploadDoneKey("mmdb", { reload: "unused" }) === "set.upDoneMmdbUnused" &&
+    C.uploadDoneKey("mmdb", { reload: "stopped" }) === "set.upDoneMmdbStopped" &&
+    C.uploadDoneKey("mmdb", { reload: "failed" }) === "set.upDoneMmdbFailed" &&
+    C.uploadDoneKey("mmdb", null) === "set.upDoneMmdbRestart" &&
+    C.uploadDoneKey("grism-studio", null) === "set.upDoneStudio" &&
+    C.uploadDoneKey("pywww", null) === "set.upDone");
+  check("every database upload message is in both languages", (() => {
+    const keys = ["set.upDoneMmdbReload", "set.upDoneMmdbUnused", "set.upDoneMmdbStopped",
+      "set.upDoneMmdbFailed", "set.upDoneMmdbRestart"];
+    return keys.every((k) => !!I18N.en[k] && !!I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]);
+  })());
   /* The ports come from the sockets the process holds, so a service that
      listens on nothing simply has none -- not a guess from its name. */
   const withPorts = C.parseServiceStatus({ service_status: {
