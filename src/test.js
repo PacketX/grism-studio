@@ -2220,6 +2220,10 @@ group("traffic statistics");
   const nets = C.parseCountryLocalNetworks("10.0.0.0/8, 203.0.113.0/24;198.51.100.7 300.1.1.1 10.0.0.0/33 abc");
   check("local networks parsed", nets.ok.join(" ") === "10.0.0.0/8 203.0.113.0/24 198.51.100.7"
     && nets.bad.join(" ") === "300.1.1.1 10.0.0.0/33 abc");
+  const nets6 = C.parseCountryLocalNetworks("2001:db8::/32 ::1 fe80::1/129 2001:db8::1::2 1:2:3:4:5:6:7:8/64 1:2:3 ::ffff:1.2.3.4 2001:db8::/ 12345::1 10.0.0.0/8");
+  check("IPv6 local networks parsed", nets6.v6.join(" ") === "2001:db8::/32 ::1 1:2:3:4:5:6:7:8/64 ::ffff:1.2.3.4"
+    && nets6.bad.join(" ") === "fe80::1/129 2001:db8::1::2 1:2:3 2001:db8::/ 12345::1" && nets6.ok.length === 5, nets6.bad.join(" "));
+  check("an engine says whether it counts IPv6", C.countryIpv6Known({ ipv6: true }) && !C.countryIpv6Known({ ports: [] }));
   check("no local network is no problem", C.parseCountryLocalNetworks("").bad.length === 0
     && C.flowProblems({ flow: true, flowCacheBaseSize: 1, countryLocalNetworks: "" }).length === 0);
   check("a bad local network is a flow problem",

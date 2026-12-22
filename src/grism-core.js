@@ -4040,18 +4040,42 @@ export function summarizeCountryExtras(data) {
    setting without a word. */
 export const countryPortsKnown = (data) => Array.isArray(data?.ports);
 
-/* args.countryLocalNetworks as the device takes it: IPv4 addresses or networks, any of
+/* Whether it counts IPv6 flows, and takes IPv6 networks among the local ones: an older engine
+   skips such an entry without a word. */
+export const countryIpv6Known = (data) => data?.ipv6 === true;
+
+/* An IPv6 address as inet_pton() reads it, no zone. */
+function isIpv6Address(s) {
+  const v4 = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4) {
+    if (v4[2].split(".").some((o) => Number(o) > 255)) return false;
+    s = `${v4[1]}0:0`;
+  }
+  const halves = s.split("::");
+  if (halves.length > 2) return false;
+  const groups = halves.map((h) => (h === "" ? [] : h.split(":")));
+  const n = groups.flat().length;
+  return groups.flat().every((g) => /^[0-9a-f]{1,4}$/i.test(g)) && (halves.length === 2 ? n <= 7 : n === 8);
+}
+
+/* args.countryLocalNetworks as the device takes it: IPv4 or IPv6 addresses or networks, any of
    space, comma or semicolon between them. What does not parse is reported, not dropped
    in silence, since the device skips such an entry without a word. */
 export function parseCountryLocalNetworks(text) {
-  const ok = [], bad = [];
+  const ok = [], bad = [], v6 = [];
   String(text ?? "").split(/[\s,;]+/).filter(Boolean).forEach((e) => {
+    if (e.includes(":")) {
+      const [addr, len, ...more] = e.split("/");
+      if (!more.length && isIpv6Address(addr) && (len === undefined || (/^\d{1,3}$/.test(len) && Number(len) <= 128))) { ok.push(e); v6.push(e); }
+      else bad.push(e);
+      return;
+    }
     const m = e.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/);
     const octets = m ? m.slice(1, 5).map(Number) : [];
     const prefix = m && m[5] !== undefined ? Number(m[5]) : 32;
     if (m && octets.every((o) => o <= 255) && prefix <= 32) ok.push(e); else bad.push(e);
   });
-  return { ok, bad };
+  return { ok, bad, v6 };
 }
 
 /* Packet-type counters → rows, non-zero first so oddities stand out. */
@@ -5446,7 +5470,7 @@ export function flowProblems(flow, problems = []) {
     problems.push({ scope: "flow", msg: "IPv6 flow table size must be greater than zero" });
   const { bad } = parseCountryLocalNetworks(flow.countryLocalNetworks);
   if (bad.length)
-    problems.push({ scope: "flow", msg: `countryLocalNetworks: not an IPv4 address or network: ${bad.join(", ")}` });
+    problems.push({ scope: "flow", msg: `countryLocalNetworks: not an IPv4 or IPv6 address or network: ${bad.join(", ")}` });
   return problems;
 }
 

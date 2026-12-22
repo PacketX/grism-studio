@@ -34,7 +34,7 @@ import {
   buildInstantCapture, captureProblems, captureRewriteRisk, captureFolderChoices, capturePrefKey, restoredCapture, captureDirFor, buildLoopFix, filterLabel, waitForDeviceApply, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
   createPcapReader, decodePacket, packetRowText, hexDump, fmtPacketTime, captureFileHref, finishedCaptureName, parseFilterExpr,
   branchConditions, outDestinations, destPitch, compactPorts, fitNodeText, vlanOpText, plainPortRuns, portChoices, advancedInUse, selectAfterRemoval, dirCrumbs, joinDir, parentDir, trafficGenDefaults, parseStorageDirs, parseStorageFiles, parseStorages, storagePath, namesOnly, nid, portLabel, protocolName, signedInUser, sortPortNames,
-  summarizeCountries, summarizeCountryExtras, countryPortsKnown, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
+  summarizeCountries, summarizeCountryExtras, countryIpv6Known, parseCountryLocalNetworks, countryPortsKnown, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
   summarizePacketTypes, summarizeSessions, normalizeDoc, outputProblems, parseMgmtIfaces, parseRun, parseRunOrEmpty, parseUserList, sha256Hex,
   newUserProblem, changePasswordProblem, internalAccountsNoteKey, accountsErrorKey,
   PRIV, PRIV_ROLES, isLastAdmin, minPrivForRequest, privAtLeast, privLevel, privRole, userLevelFixed,
@@ -5307,10 +5307,10 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               <div className="set-grid">
                 <label className="ml" style={{ flex: "1 1 420px" }}><span>{tr("set.ctryLocalNets")}</span>
                   <input type="text" value={sys.countryLocalNetworks ?? ""}
-                    placeholder="203.0.113.0/24, 198.51.100.7"
+                    placeholder="203.0.113.0/24, 198.51.100.7, 2001:db8::/32"
                     onChange={(e) => setSysField("countryLocalNetworks", e.target.value)} /></label>
               </div>
-              <CountryPorts cfg={rawCfg} descs={portDescs} value={sys.countryPorts} onChange={(v) => setSysField("countryPorts", v)} tr={tr} />
+              <CountryPorts cfg={rawCfg} descs={portDescs} nets={sys.countryLocalNetworks} value={sys.countryPorts} onChange={(v) => setSysField("countryPorts", v)} tr={tr} />
               {flowProblems(sys).length > 0 && (
                 <ul className="problem-list">
                   {flowProblems(sys).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
@@ -8173,12 +8173,13 @@ function TrafficServicesTab({ loggedIn, t }) {
    setting is read off the answer of get_country_counter: an older one would take it without a word, so the
    choice is not offered there. LOOP ports are offered too -- a chain can send traffic through one, and that
    is where the same packets come in a second time. */
-function CountryPorts({ cfg, descs, value, onChange, tr }) {
+function CountryPorts({ cfg, descs, nets, value, onChange, tr }) {
   const [known, setKnown] = React.useState(null);
+  const [v6, setV6] = React.useState(null);      // does the engine take IPv6 networks among the local ones
   React.useEffect(() => {
     let gone = false;
     fetch("/grism/task/get_country_counter", { credentials: "include" }).then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!gone) setKnown(d ? countryPortsKnown(d) : null); }).catch(() => {});
+      .then((d) => { if (!gone) { setKnown(d ? countryPortsKnown(d) : null); setV6(d ? countryIpv6Known(d) : null); } }).catch(() => {});
     return () => { gone = true; };
   }, []);
   const chosen = parsePortList(value);
@@ -8187,6 +8188,7 @@ function CountryPorts({ cfg, descs, value, onChange, tr }) {
   const set = (list) => onChange(formatPortList(sortPortNames(list)));
   return (
     <div id="set-ctry-ports">
+      {v6 === false && parseCountryLocalNetworks(nets).v6.length > 0 && <p className="set-hint warn">{tr("set.ctryV6Old")}</p>}
       <div className="oattr-subhead">{tr("set.ctryPorts")}</div>
       {known === false ? <p className="set-hint">{tr("set.ctryPortsOld")}</p> : (<>
         <div className="sdw-ports">
