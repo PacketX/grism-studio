@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.450.0";
+export const STUDIO_VERSION = "2.451.0";
 
 export const I18N = {
   en: {
@@ -1046,6 +1046,8 @@ export const I18N = {
     "ex.submitFailed": "Submit failed", "ex.checkSignedIn": "Check that you're signed in to the device and try again.",
     "ex.appliedLive": "Configuration applied — the device is now running",
     "flt.pickCountry": "— pick a country —", "flt.pickPort": "— pick a port —",
+    "flt.findIdPh": "id (opt)",
+    "flt.findIdTip": "The condition's own number, optional. A matched-packet syslog target with find_id on (and the DNS log) names the condition that matched by it; left empty, the line carries none.",
     "flt.notOnDevice": "(not on this device)",
     /* Extra running-config files (run1.xml…run15.xml). Deliberately quiet: the
        intended workflow is run.xml, and these are the exception. */
@@ -2471,6 +2473,8 @@ export const I18N = {
     "ex.submitFailed": "提交失敗", "ex.checkSignedIn": "確認已登入裝置後再試。",
     "ex.appliedLive": "設定已套用 — 裝置現在執行的是",
     "flt.pickCountry": "— 選擇國家 —", "flt.pickPort": "— 選擇連接埠 —",
+    "flt.findIdPh": "id(選填)",
+    "flt.findIdTip": "這個條件自己的編號，可不填。命中紀錄的 syslog 有勾 find_id 時(DNS 紀錄也是)，會用它指出命中的是哪一個條件；留空就不帶。",
     "flt.notOnDevice": "(此裝置沒有)",
     "ex.diffTitle": "變更內容",
     "ex.diffVs": "與裝置執行中的設定比較",

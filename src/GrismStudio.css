@@ -244,11 +244,22 @@
    row is flex-wrap, so it drops to its own line instead. flex:3 outweighs the
    trailing .spacer (flex:1) so the value takes most of the free space rather
    than splitting it evenly with the gap before the field-name caption.
-   40ch rather than 37 leaves ~4 chars of slack at 1280px wide, where the field
-   otherwise sits exactly on its min-width, without costing any extra wrapping. */
-.find-row .val{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:6px 9px; font-size:13px; font-family:var(--mono); min-width:min(100%, calc(40ch + 20px)); flex:3;}
+   37ch: the JA4 and a caret. It was 40ch (4 chars of slack) until 2.451.0, whose
+   optional find-id field took ~80px of the row: the ~23px go to the field code after
+   it, which is cut with … before the row wraps (grism.port.linkdown whole at 1280px). */
+.find-row .val{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:6px 9px; font-size:13px; font-family:var(--mono); min-width:min(100%, calc(37ch + 20px)); flex:3;}
 .find-row .val.invalid{border-color:var(--notmatch); background:rgba(251,113,133,.06);}
-.find-row .fld:focus,.find-row .rel:focus,.find-row .val:focus{outline:none; border-color:var(--accent-2);}
+/* <find id>: optional, so it stays small and quiet until it holds a value */
+/* The faint field code after it gives way first (2.451.0): its basis is 0, so it never
+   pushes the row onto a second line, and it grows ahead of the value (1000 against 3)
+   up to its own width -- whole wherever there is room, cut with … where there is not,
+   the whole name in its title. Before the find id came, the longest names fitted at
+   1280 px; with it, six of them sent the caption and ✕ down a line. */
+.find-row .fld-code{flex:1000 1 0; min-width:0; max-width:max-content; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.find-row .find-id{margin-left:auto; background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:6px 6px; font-size:12px; font-family:var(--mono); width:calc(8ch + 14px);}
+.find-row .find-id:placeholder-shown{border-style:dashed; color:var(--txt-faint);}
+.find-row .find-id.invalid{border-color:var(--notmatch); background:rgba(251,113,133,.06);}
+.find-row .fld:focus,.find-row .rel:focus,.find-row .val:focus,.find-row .find-id:focus{outline:none; border-color:var(--accent-2);}
 .exists-note{color:var(--txt-faint); font-size:12.5px; font-style:italic; padding:0 6px;}
 .fld-code{font-family:var(--mono); font-size:11.5px; color:var(--txt-faint);}
 .row-err{flex-basis:100%; color:var(--notmatch); font-size:12px; font-family:var(--mono); padding:2px 2px 0 4px;}

@@ -26,7 +26,7 @@ import {
   MAX_MAIL_RECIPIENTS, MAIL_KEEP, MAIL_SECURITY, parseAlertEmail, alertEmailProblems, alertEmailPayload, alertEmailSecurity,
   parseHeartbeatStatus, parseServiceExtras,
   parseServices, parseTimezones, tokenizeXml,
-  mergePortStats, parseInterfacePorts, cloneForDup, collectRefs, describeDoc, docRules, filterProblems,
+  mergePortStats, parseInterfacePorts, cloneForDup, collectRefs, describeDoc, docRules, filterProblems, findIdProblem,
   FACTORY_MGMT_IP, fmtBytes, fmtKB, fmtNum, fmtSpeed, formatXml, inferIntent,
   inputFieldsFor, inputProblems, isDrop, isEmptyFilter, isUnset, layoutChain,
   mkAction, mkActionMod, mkChain, firstTwoPorts, mkDrop, mkFind, lastFindField, mkGroup,
@@ -10026,6 +10026,7 @@ function FindRow({ node, onChange, onRemove, canRemove, hbTargets, portOptions, 
     : isPort ? ports.includes(node.val) : true;
   // when the current value isn't among fetched targets, still show it so it's not lost
   const hbHasVal = !node.val || targets.some((t) => String(t.id) === String(node.val));
+  const idErr = findIdProblem(node.findId);
   return (
     <div className="find-row">
       <select className="fld" value={node.field} onChange={(e) => {
@@ -10063,10 +10064,16 @@ function FindRow({ node, onChange, onRemove, canRemove, hbTargets, portOptions, 
               </select>
           : <input className={"val" + (err ? " invalid" : "")} value={node.val} placeholder={ph(kind)}
               onChange={(e) => onChange(node.id, { val: e.target.value })} />}
-      <div className="spacer" />
-      <span className="fld-code">{node.field}</span>
+      {/* <find id>: optional, the number the matched-packet syslog names (find_id=).
+          It pushes itself, the caption and ✕ to the right (margin-left:auto), where a
+          .spacer used to: one flex gap less, which the row needs at 1280 px. */}
+      <input className={"find-id" + (idErr ? " invalid" : "")} value={node.findId ?? ""} inputMode="numeric"
+        placeholder={tr("flt.findIdPh")} title={tr("flt.findIdTip")} aria-label={tr("flt.findIdPh")}
+        onChange={(e) => onChange(node.id, { findId: e.target.value })} />
+      <span className="fld-code" title={node.field}>{node.field}</span>
       {canRemove && <button className="icon-btn" onClick={() => onRemove(node.id)} aria-label={tr("common.delete")}>✕</button>}
       {err && !isEx && <div className="row-err">{err}</div>}
+      {idErr && <div className="row-err">{idErr}</div>}
     </div>
   );
 }

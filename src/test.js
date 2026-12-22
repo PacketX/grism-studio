@@ -2589,6 +2589,35 @@ group("run.xsd validation");
       && JSON.stringify(two._head) === '[" a "]' && JSON.stringify(two.root.children[1]._comments) === '[" b "]' && JSON.stringify(two._foot) === '[" c "]', JSON.stringify(two));
     const grouped = C.parseRun('<run><filter id="6"><and><find name="ip.src" content="1.1.1.1"/><find name="tcp.port" content="80"/></and></filter></run>').doc.filters[0];
     check("…a filter with its own group is read as before", grouped.root.t === "and" && grouped.root.children.length === 2);
+    // <find id="N">: optional, the number the matched-packet syslog names (find_id=); the
+    // Studio dropped it on read and write until 2.451.0
+    const withIds = C.parseRun('<run><filter id="10003"><or>\n<find id="4083440" name="http.request.url" relation="==" content="a.com/x"/>\n' +
+      '<find name="http.request.url" relation="==" content="b.com/y"/>\n<f id="7" n="http.request.url" c="c.com/z"/>\n</or></filter></run>').doc;
+    const idKids = withIds.filters[0].root.children;
+    check("find id: read off <find> and <f>, absent where the file has none",
+      idKids[0].findId === "4083440" && idKids[1].findId === undefined && idKids[2].findId === "7", JSON.stringify(idKids));
+    const idXml = C.serializeRun(withIds);
+    check("find id: written first, as hand-written lists have it, and only where there is one",
+      /<find id="4083440" name="http.request.url" relation="==" content="a\.com\/x" \/>/.test(idXml)
+      && /<find name="http.request.url" relation="==" content="b\.com\/y" \/>/.test(idXml)
+      && /<find id="7" name="http.request.url"/.test(idXml), idXml);
+    check("find id: what is written passes run.xsd", v(idXml).length === 0, JSON.stringify(v(idXml)));
+    check("find id: the round trip is stable", C.serializeRun(C.parseRun(idXml).doc) === idXml);
+    check("find id: optional, a number 0..2147483647",
+      C.findIdProblem("") === null && C.findIdProblem(undefined) === null && C.findIdProblem("0") === null
+      && C.findIdProblem(" 12 ") === null && C.findIdProblem("2147483647") === null
+      && C.findIdProblem("2147483648") !== null && C.findIdProblem("12a") !== null && C.findIdProblem("1 2") !== null && C.findIdProblem("-1") !== null);
+    const badId = structuredClone(withIds.filters[0]); badId.root.children[1].findId = "x9";
+    check("find id: a bad one is a problem of the filter", C.filterProblems(badId.root, []).some((p) => /find id/.test(p.msg))
+      && C.filterProblems(withIds.filters[0].root, []).length === 0);
+    const idEdited = structuredClone(withIds); idEdited.filters[0].root.children[0].findId = "4083441";
+    check("find id: a changed id is a change to submit", C.diffDoc(withIds, idEdited).filters.changed.includes(10003));
+    const idDropped = structuredClone(withIds); idDropped.filters[0].root.children[0].findId = "";
+    check("find id: an emptied one is written without the attribute", !/4083440/.test(C.serializeRun(idDropped)) && /<find name="http.request.url" relation="==" content="a\.com\/x"/.test(C.serializeRun(idDropped)));
+    {
+      const en = makeT("en"), zh = makeT("zh-TW");
+      check("find id: the field's words in both languages", ["flt.findIdPh", "flt.findIdTip"].every((k) => en(k) !== k && zh(k) !== k && en(k) !== zh(k)));
+    }
     // no schema to check against must not mean everything is wrong
     check("passes everything when there is no schema", C.validateAgainstXsd("<run><anything/></run>", null).length === 0);
     check("a schema it cannot read comes back null", C.parseXsd("<notaschema/>") === null && C.parseXsd("") === null);

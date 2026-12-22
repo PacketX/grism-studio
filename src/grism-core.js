@@ -310,7 +310,10 @@ export function serializeCriterion(node, depth) {
     const kind = FIELD_INDEX[node.field]?.kind ?? "str";
     const rel = node.rel || "==";
     const val = kind === "exists" ? "" : node.val;
-    return [...pre, `${pad}<find name="${node.field}" relation="${rel}" content="${esc(val)}" />`].join("\n");
+    // the id first, as hand-written lists put it (<find id="1" name=...>)
+    const fid = String(node.findId ?? "").trim();
+    const idAttr = fid ? ` id="${esc(fid)}"` : "";
+    return [...pre, `${pad}<find${idAttr} name="${node.field}" relation="${rel}" content="${esc(val)}" />`].join("\n");
   }
   // comments after a group's last condition (or in an empty one) stay inside it
   const inner = [...(node.children ?? []).map((c) => serializeCriterion(c, depth + 1)),
@@ -1576,11 +1579,23 @@ export function hasAnyFind(node) {
   return (node.children ?? []).some(hasAnyFind);
 }
 export const isEmptyFilter = (f) => !hasAnyFind(f.root);
+/* A find's id is optional; when given, the engine reads it with atoi() into an
+   int (fc.c fcdata_filter_find_parse_line) out of an fcdata line where a space
+   ends it, so only a plain number 0..2147483647 means what it says. */
+export const FIND_ID_MAX = 2147483647;
+export function findIdProblem(v) {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  if (!/^\d+$/.test(s) || Number(s) > FIND_ID_MAX) return `find id 0–${FIND_ID_MAX}`;
+  return null;
+}
 export function filterProblems(node, out) {
   if (node.t === "find") {
     const f = FIELD_INDEX[node.field]; const kind = f?.kind ?? "str";
     const msg = validate(kind, node.val);
     if (msg) out.push({ id: node.id, msg, label: f?.label ?? node.field });
+    const idMsg = findIdProblem(node.findId);
+    if (idMsg) out.push({ id: node.id, msg: idMsg, label: f?.label ?? node.field });
   } else {
     (node.children ?? []).forEach((c) => filterProblems(c, out));
   }
@@ -2571,7 +2586,15 @@ export function parseRun(xmlText) {
       const val = el.getAttribute("content") ?? el.getAttribute("c") ?? "";
       if (!FIELD_INDEX[field]) warnings.push(`unknown find field "${field}"`);
       const kind = FIELD_INDEX[field]?.kind ?? "str";
-      return { id: nid(), t: "find", field, rel: rel || "==", val: kind === "exists" ? "" : val };
+      const node = { id: nid(), t: "find", field, rel: rel || "==", val: kind === "exists" ? "" : val };
+      /* <find id="N"> is the condition's own number, optional (run.xsd): the engine
+         hands it to the matched-packet syslog (`find_id=`, when the target has that
+         subtype on) and the DNS log as the entry that matched. The Studio dropped it
+         until 2.451.0, so every submit from the page took a list's ids away. Kept
+         verbatim: a value the engine cannot take is flagged, not rewritten. */
+      const fidAttr = el.getAttribute("id");
+      if (fidAttr != null && fidAttr.trim() !== "") node.findId = fidAttr.trim();
+      return node;
     }
     if (tag === "or" || tag === "and" || tag === "not") {
       // a comment rides on the condition below it; the ones after the last stay as the group's `_tail`
