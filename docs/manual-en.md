@@ -4,7 +4,7 @@ GRISM Studio is the web interface of the GRISM packet broker. Open it in a brows
 
 Enter the device's management IP in the browser; the factory default is `192.168.1.150`. The device redirects to `https://192.168.1.150/grism-studio/` by itself (HTTP is redirected to HTTPS too).
 
-This manual covers GRISM Studio 2.388 (firmware 6.6.261210.1 / 7.6.261210.1). The screens are Studio 2.303 to 2.388 on a T12S-MEC and a Q8, in English; other models differ in their port count and settings sections.
+This manual covers GRISM Studio 2.451 (firmware 6.6.261220.1 / 7.6.261220.1; what is marked as needing a newer engine comes with the next firmware). Most screens are Studio 2.388 to 2.451 (the MEC mapping table is an earlier one), mostly on a T12S-MEC and a Q8; other models differ in their port count and settings sections.
 
 ---
 
@@ -166,6 +166,8 @@ Pick a filter on the left, edit its conditions on the right.
 
 Conditions form a tree: `and` (all), `or` (any), `not`. Each condition is a field, a relation and a value, such as "`vlan.id` == `921`".
 
+Each condition has an optional **id** field on its right: the condition's own number (`<find id="…">`), digits only. A matched-packet syslog target with `find_id` on (and the DNS log) names the condition that matched by it; left empty, nothing is named. The ids a list file already carries stay through editing and submitting in the Studio.
+
 The fields cover L2 to L7 (MAC, VLAN, IP, ports, TCP flags, TLS/JA4, DNS, GTP, HTTP, the MEC cell, …). **The field list is the firmware's** — a name the firmware does not know is silently ignored, so pick from the list rather than typing an unlisted name.
 
 Deleting a filter selects the **next** one (not the first). Inputs, outputs, actions and chains behave the same.
@@ -191,7 +193,7 @@ Replay pacing is one of three, the first that is set winning: a fixed interval (
 - cap the rate, cap the packet length
 - write to storage (pcap files)
 
-**Actions** — ingress-side processing such as ARP / ICMP replies, ingress VLAN operations, heartbeat probing, and link pairs (one side down forces the other down).
+**Actions** — ingress-side processing such as ARP / ICMP replies, ingress VLAN operations, heartbeat probing, and link pairs (one side down forces the other down). On arm64 models (engine 2.9.69 and later) an action can also tick "**UDP check-alive reply (3090)**": the action's IP address answers check-alive questions sent to UDP 3090, the way an ICMP reply does.
 
 ### 3.4 Simulate
 
@@ -220,6 +222,8 @@ This page shows the complete configuration XML, and is where it is submitted.
 **Changes (diff)** — whenever the configuration differs from what was loaded, the whole file's diff is shown, added and removed lines in colour. Click the change count to **jump block by block** ("+" to the next addition, "−" to the next removal).
 
 **Submit to device** — replaces the running configuration and applies it at once. Not possible while there are problems. The screen is held until the device has loaded it.
+
+**A submit the device refuses says why** — before it takes a file, the device checks that the engine will find every filter the chains name (pywww 1.50.63 / 1.48.71 and later). When one is missing nothing is written and nothing reloads; the running configuration stays, and the page names the chain, the filter and what is wrong: it is not defined, it is defined further down the file, or it is in a file the engine reads later (see 3.8).
 
 **Roll back unless confirmed** — the confirmation can tick "Roll back by itself unless I confirm within" a number of seconds (10–3600): the device keeps the configuration it had, and unless "**Confirm — keep it**" is pressed in time it goes back to it — for a change that might lock you out. While it waits, a banner at the top offers "Confirm — keep it" and "Roll back now"; a submit made from another browser shows it too.
 
@@ -289,6 +293,8 @@ An apply goes the way an Export submit does: the confirmation can tick the roll-
 ### 3.8 Other configuration files (run1.xml–run15.xml)
 
 Besides run.xml a device can hold **run1.xml to run15.xml**, usually big lists (IP, domain or URL block or allow lists), which GRISM Manager's filter-list plugin can also deliver. The engine loads them with run.xml, so run.xml's chains can use their filters directly.
+
+**Which filters a chain can use** follows from the reading order: the engine reads run1.xml to run15.xml in turn and run.xml last. So run.xml's chains can use any list's filters; a chain written in runN.xml can only use filters above it in the same file, filters of a lower-numbered file, or a later file's list when that one loads live (see "Live filter updates" in 6.3). A submit naming a filter that cannot be reached is refused, with the reason.
 
 ![The ▾ beside Load device config: the configuration file menu](img/manual/en/runfile-menu.png)
 
@@ -440,10 +446,10 @@ Needs a session. Every tab has an auto-refresh interval (10 s by default).
 
 | Tab | Content |
 |---|---|
-| **Interfaces** | each port's link, rate, packets, bytes, errors, drops; disabled ports are greyed, virtual and physical ports listed together |
+| **Interfaces** | each port's link, rate, packets, bytes, errors, drops; disabled ports are greyed, virtual and physical ports listed together. On models with a switch (Q16, Q8) a V port the engine sends to while the switch's port has no link is tagged "not sent": the output columns count what the engine sent, and none of it left the device |
 | **Sessions** | the IPv4 / IPv6 session tables: totals, live count, NetFlow records, protocol and port distribution |
 | **Services** | services recognised by port. Click a row for the hosts behind it (top 100 by traffic), public and private apart |
-| **Countries** | packets, bytes, flows and share per country. By default each flow counts under the country of both its ends; give the ports a side (Settings › Interfaces) or list the local networks (Settings › Packet handling › Flow tracking) and it counts the remote end alone, inbound and outbound apart, with "local to local" listed beside. The rules are in [Traffic by country](/en/tech-country.md) |
+| **Countries** | packets, bytes, flows and share per country. By default each flow counts under the country of both its ends; give the ports a side (Settings › Interfaces) or list the local networks (Settings › Packet handling › Flow tracking) and it counts the remote end alone, inbound and outbound apart, with "local to local" listed beside. The same card takes the ports to count (none selected is every port). The rules are in [Traffic by country](/en/tech-country.md) |
 | **L2GRE mapping** | only with L2GRE mapping enabled |
 | **MEC mapping table** | only with S1AP/NGAP correlation enabled: each UE's address, base station, cell, uplink and downlink tunnels and traffic; sortable by column, filterable by address or idle time |
 | **Blocked** | only with the firewall syslog block (grism_syslogd, see 6.3) enabled: the connections a firewall reported blocked and held for now, with the seconds each has left, soonest first; 20 a page, searchable by address, `ip:port`, port, protocol or filter. When the table is nearly full or has begun replacing entries, it advises raising the filter's `tuple5_live_hashtable_size` or shortening the hold time |
@@ -500,10 +506,16 @@ The settings page has several sections (switched at the top); models differ a li
 | **Alerts** | alert rules and thresholds, SNMP trap targets, e-mail |
 | **Backup and restore** | download a backup, restore from file, factory reset |
 | **Modules** | putting the MEC module on and taking it off (see 3.7 and chapter 4) |
-| **Firmware** | current version, upload firmware, online update |
+| **Firmware** | current version, upload firmware, online update, **going back to the earlier version**: the device keeps the firmware of its last two updates and switches back to the earlier one, settings and accounts kept; it reboots (6.x) or restarts its services (7.x) |
 | **Raw configuration** | edit the device's XML configuration directly |
 
 Each section is written to the device only after "apply" and a confirmation.
+
+**Firmware**
+
+![Settings: firmware](img/manual/en/set-firmware.png)
+
+The "Go back to the earlier firmware" card shows the earlier firmware the device kept: its version, when it was kept, where it came from and its size. Going back installs it the way an update does, after a confirmation. Only firmware installed from this page, by the online update or by GRISM Manager is kept, so there is an earlier version to go back to only after two such updates; afterwards the same card switches forward again.
 
 **Storage** (System section)
 
@@ -530,6 +542,16 @@ The card's port mode (1x100G, 2x50G, 4x25G, 4x10G …) and the protocol, speed a
 
 The local accounts table lists every account with its level; add, delete or re-level them (except the last administrator). With RADIUS or TACACS+ on, sign-ins go to the server; the addresses or networks under "Allow Local Login Hosts" still sign in with local accounts and never ask the server — leave one for the management network, so a dead server does not lock you out.
 
+**Live filter updates** (packet processing)
+
+With this on, the big lists in run1.xml–run15.xml are updated without interrupting traffic and without reloading the whole configuration. The lists that qualify:
+
+- IPv4 addresses or networks (not both in one filter), IPv6 addresses and networks
+- DNS names, TLS server names, HTTP URLs
+- **countries** (engine 2.11.60 / 2.9.75 and later): two-letter codes, such as `TW`. Connections that were open before the first country list came in were never looked up, and match only once they are set up again
+
+The file may hold filters only (no chains, inputs, outputs or actions), and each filter one kind of field, every relation `==`, the conditions ORed. A file that does not qualify still works; its update reloads the whole configuration. For the limits see [big filter list limits](/en/perf-list-limits.md).
+
 **The MEC (S1AP/NGAP · GTP) card** (packet processing)
 
 Switches on the three features MEC breakout needs together (S1AP/NGAP correlation, GTP tunnel inspection, the GTP tunnel-header flow extension), and sets the table size, how many high bits of the NR Cell Identity make the 5G cell id (`nrCellIdentityBits`, 26 by default), and the periodic sweep of idle entries (a cron line and an idle limit, which the card translates into words). The card links to the "4G/5G mobile edge computing breakout" template, which builds the whole chain set in the editor; put in the real ports and addresses.
@@ -546,9 +568,11 @@ The "E-mail" card mails the same alerts: the SMTP server, the encryption (STARTT
 
 ![Settings: services](img/manual/en/set-services.png)
 
+**Update a component**: uploads one component on its own (the Studio, pywww or the country database, for example) without reflashing the whole firmware; the file is checked before anything is replaced. A new **country database** (dbip-country) is opened by a reload of the configuration, no longer by a restart of the engine (pywww 1.50.65 / 1.48.73 and later): forwarding pauses for a second or two, the session tables and counters stay, connections already open keep the country they were given, and a temporary configuration (a running capture, say) is cleared. With neither the country statistics nor a country filter in use, nothing is reloaded.
+
 **Firewall syslog block (grism_syslogd)**: takes a FortiGate's syslog and puts the connections the firewall denied (TCP / UDP / SCTP over IPv4) into a chosen filter's live 5-tuple table for a few seconds, so a chain can drop or divert them in both directions meanwhile. The card sets the enable, the UDP port, the filter id and the hold time; the filter must be in run.xml with a `tuple5_live_hashtable_size` attribute (the card flags a filter the engine does not run). With it on, Traffic gets a "Blocked" tab.
 
-**SNMP**: the v1/v2c read community and the **SNMPv3 users** (SHA / MD5 authentication, AES / DES privacy, and the least security each user requires). Every user is read-only: **SNMP write is off**. The factory users have the same passwords on every device, so set your own where an untrusted network can reach it; these settings survive a firmware update.
+**SNMP**: the v1/v2c read community and the **SNMPv3 users** (SHA / MD5 authentication, AES / DES privacy, and the least security each user requires). Every user is read-only: **SNMP write is off**. The factory users have the same passwords on every device, so set your own where an untrusted network can reach it; these settings survive a firmware update. The same card hands out GRISM's **MIB file** for a network management system.
 
 > ⚠️ **Switch interfaces**: every write restarts the switch service, during which **every port is down for about 20 seconds**. If the service stops on its own you see sixteen dark ports with the packet engine itself fine — the same card's restart brings it back.
 
@@ -657,6 +681,8 @@ Chapter 4 has the whole story. In short:
 | A change did not take effect | Check the sync indicator says "in sync" — edited but unsubmitted content lives only in the browser |
 | No capture file appears | Check the chosen interface carries traffic; a LOOP port needs something sent into it |
 | A filter condition seems to do nothing | Check the field was picked from the list; the firmware ignores unknown fields |
+| A submit is refused, saying a chain names a filter that is not found | Add the filter, move it above the chain, or into a file read earlier, as the message says (see 3.8); the running configuration has not changed |
+| A country filter does not match older connections | They were open before the first country list was loaded; they match once set up again |
 | Sixteen dark ports with the engine fine (Q16) | The switch service may have stopped; restart it under Switch interfaces |
 | The bell always shows an alert | System status says which rule; thresholds are under Settings → Alerts, and an acknowledged alert is quiet for a while |
 | The online update says there is no image for this model | The newest release folder has none for it; upload the firmware instead |
