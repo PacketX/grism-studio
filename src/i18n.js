@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.457.0";
+export const STUDIO_VERSION = "2.457.1";
 
 export const I18N = {
   en: {
@@ -751,7 +751,7 @@ export const I18N = {
     "snmp.group.if": "Interfaces and sessions",
     "snmp.groupNote.if": "PACKETX-MIB. An interface's OID ends in its row, <index>: see below the table.",
     "snmp.group.sys": "The device itself",
-    "snmp.groupNote.sys": "PACKETX-MIB. The same figures as the System status page and the alerts: CPU every 10 seconds, the rest every 30. What a model cannot read has no answer -- power supplies on many models, for one.",
+    "snmp.groupNote.sys": "PACKETX-MIB. The same figures as the System status page and the alerts: CPU every 10 seconds, the rest every 30 (a T12S's power supplies every 2 minutes). What a model cannot read has no answer -- power supplies on many models, for one.",
     "snmp.group.std": "Standard MIB",
     "snmp.groupNote.std": "HOST-RESOURCES-MIB (RFC 2790): on every model, and most management systems know it without a MIB file. Memory here counts the cache as used, and on ARM64 what the packet engine reserves at start, so it reads higher than the page. Fans and power supplies are not in it.",
     "snmp.exWhat": "Reads", "snmp.exCopy": "copy command",
@@ -2216,7 +2216,7 @@ export const I18N = {
     "snmp.group.if": "介面與連線",
     "snmp.groupNote.if": "PACKETX-MIB。單一介面的 OID 後面要接列號 <index>,見表格下方的說明。",
     "snmp.group.sys": "設備狀態",
-    "snmp.groupNote.sys": "PACKETX-MIB。與「系統狀態」頁和告警是同一份數字:CPU 每 10 秒更新,其他每 30 秒。機型讀不到的項目不會有回應,例如許多機型無法偵測電源。",
+    "snmp.groupNote.sys": "PACKETX-MIB。與「系統狀態」頁和告警是同一份數字:CPU 每 10 秒更新,其他每 30 秒(T12S 的電源每 2 分鐘)。機型讀不到的項目不會有回應,例如許多機型無法偵測電源。",
     "snmp.group.std": "標準 MIB",
     "snmp.groupNote.std": "HOST-RESOURCES-MIB(RFC 2790):所有機型都有,多數網管軟體不用匯入 MIB 檔就能使用。這裡的記憶體把快取算成已使用,ARM64 機型還包含封包引擎開機時保留的部分,所以會比網頁上高。風扇與電源不在標準 MIB 裡。",
     "snmp.exWhat": "用途", "snmp.exCopy": "複製指令",
