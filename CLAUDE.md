@@ -342,6 +342,31 @@ which are dead for real. `test.js` holds it against every outcome of 400 random 
 a group is one chain now (`key` = ingress#nth, which the open tables go by across a reload) and `shared` has the page say
 that once where a port has several.
 
+**What the Overview says a configuration does is read from those tables since 2.456.0** (the user, the same day:
+針對首頁這份設定在做什麼 的推測 有可能在更精準嗎? -> 照這個方向做). `src/purpose.js`, `readPurpose(doc, {t, hbTargets,
+deviceFilters, loopPorts, portDescs})` -> `[{text, refs, sub, more}]`; the words are `rd.*` in i18n.js. It replaces
+`inferIntent()`, which said a sentence for every word it met ("443" anywhere was web traffic, a heartbeat filter no
+chain used a failover, a box that stops when its link is down "link failover"). How it works, and what to keep:
+- `policy(table, down)` decides the filters that are not about the packet -- link down and heartbeat misses by an
+  assumed set of failures, an empty filter by its blockifempty and the entries the device holds -- and leaves the
+  packet's own conditions down to the row everything else takes. A failure sentence is written by asking it, never
+  because the filter is there: "any of them is passed over, all missed is straight through" only after every
+  combination was tried (up to 8 failures).
+- `layout()` finds the ports' parts: heartbeat targets first; without them a device is what a failure leaves out, or a
+  pair of ports both ends reach by the same condition and get their packets back from. Lines are pairs whose rest goes
+  to each other, linkpairs that do, or two ends that meet through devices.
+- Every sentence carries the rows it stands on (`refs`: ports, rows, `at` = the chains' places); the page opens and marks
+  them. **What the rows cannot say is left out**; add a sentence only with its rows.
+- `/data/release-tools/purposecheck.mjs` holds it against the chains themselves on every run.xml at hand (70
+  configurations: 125,600 made-up packets walked through the trees, 900 walks along the lines under failures, and each
+  sentence's filters and ports against the rows it names): run it after any change here. `ovrules.mjs` clicks the
+  references on a box (`SHOW=1` prints the sentences).
+
+**A page keeps the scrollbar's room since 2.456.0** (the user: 系統 設定 點選上面那一排 如果出現卷軸也會跳動):
+`scrollbar-gutter: stable` on the containers a page scrolls in (`.sys-wrap`, `.ov-wrap`, `.chain-rules`,
+`.export-layout`, the manager's `.mgr-main`); a new one belongs in that list. `/data/release-tools/studiogutter.mjs BOX`
+measures every page with real scrollbars (1200 / 1185 px before, 1185 everywhere since).
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

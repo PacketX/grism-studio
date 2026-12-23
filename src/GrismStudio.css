@@ -586,6 +586,9 @@
 .ov-explain-tag{font-family:var(--mono); font-size:9.5px; color:var(--accent-2); border:1px solid var(--line-2); border-radius:99px; padding:1px 8px; font-weight:400;}
 .ov-explain ul{margin:0; padding-left:18px; color:var(--txt-dim);}
 .ov-explain li{margin:4px 0; line-height:1.55;}
+.ov-explain ul ul{margin:2px 0 4px;}
+.ov-ref{background:none; border:0; padding:0 2px; margin-left:4px; font:inherit; font-size:11px; color:var(--txt-faint); cursor:pointer; white-space:nowrap; text-decoration:underline dotted; text-underline-offset:3px;}
+.ov-ref:hover{color:var(--accent);}
 .ov-explain-note{margin:10px 0 0 !important; font-size:11.5px; color:var(--txt-faint); font-style:italic;}
 .ov-section{margin-bottom:26px; background:var(--panel-2); border:1px solid var(--line); border-radius:12px; padding:18px 20px;}
 .ov-h3{font-size:13px; font-weight:650; margin:0 0 14px; display:flex; align-items:center; gap:9px; letter-spacing:.02em;}
@@ -628,6 +631,7 @@
 .ov-rules-table .n{width:28px; font-family:var(--mono); color:var(--txt-faint); text-align:right;}
 .ov-rules-table .act{width:34%;}
 .ov-rules-table .note{width:20%; color:var(--txt-dim);}
+.ov-rules-table tr.marked td{background:color-mix(in srgb, var(--accent) 14%, transparent);}
 .ov-rules-table tr.dead td{opacity:.55;}
 .ov-rules-table tr.dead .cond{text-decoration:line-through; text-decoration-color:var(--line-2);}
 .ov-rules-table tr.dead .ov-tag{text-decoration:none;}
@@ -924,6 +928,9 @@
 }
 
 /* ---- system status page ---- */
+/* The room a scrollbar takes is kept whether or not the page is long enough for one: going from a short page to a long one
+   used to move everything 15 pixels (2.456.0; the user: 如果出現卷軸也會跳動). */
+.ov-wrap,.sys-wrap,.chain-rules,.export-layout,.mgr-main{scrollbar-gutter:stable;}
 .sys-wrap{flex:1; overflow:auto; padding:24px 28px; max-width:1200px; margin:0 auto; width:100%;}
 .sys-need-login{margin:40px auto; max-width:420px; text-align:center; color:var(--txt-dim); font-size:14px; padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--panel-2);}
 .sys-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; flex-wrap:wrap; gap:12px;}

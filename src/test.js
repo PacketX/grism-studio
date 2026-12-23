@@ -13,6 +13,7 @@ import * as C from "./grism-core.js";
 import { DOMParser as XmlDomParser } from "linkedom";
 C.setDomParser(XmlDomParser);   // browsers have DOMParser; Node needs one injected
 import { I18N, makeT } from "./i18n.js";
+import { readPurpose } from "./purpose.js";
 import * as MG from "./manager/mgr-core.js";
 import { MI18N } from "./manager/manager-i18n.js";
 import * as GA from "./grisma/grisma-core.js";
@@ -569,94 +570,100 @@ group("summarizeChain tree");
 }
 
 /* ---------- inferred intent ---------- */
-group("inferIntent");
+group("readPurpose: what the configuration does, read from its rules (2.456.0)");
 {
-  const bidir = { filters: [{ id: 1, root: { t: "or", children: [{ t: "find", field: "heartbeat.target.miss.id", rel: "==", val: "1" }] } }],
-    chains: [{ ports: "P0", tree: { t: "branch", fids: "F1", match: { t: "out", ports: "P1" }, notmatch: { t: "out", ports: "P2" } } },
-             { ports: "P1", tree: { t: "branch", fids: "F1", match: { t: "out", ports: "P0" }, notmatch: { t: "out", ports: "P3" } } }] };
-  // without a translator, inferIntent returns i18n KEYS; with one it returns prose
-  const keys = C.inferIntent(bidir);
-  check("bidirectional detected", keys.includes("intent.bidir"));
-  check("heartbeat detected", keys.includes("intent.heartbeat"));
-  const en = C.inferIntent(bidir, makeT("en"));
-  check("bidirectional pair rendered", en.some((s) => s.includes("P0↔P1")));
-  const lb = C.inferIntent({ filters: [], chains: [{ ports: "P0", tree: { t: "out", ports: "P1,P2", mode: "loadBalance" } }] });
-  check("load balancing detected", lb.includes("intent.lb"));
-  check("no chains and nothing else yields nothing", C.inferIntent({ filters: [], chains: [] }).length === 0);
+  const zh = makeT("zh-TW"), en = makeT("en"), P = (xml, ctx = {}) => readPurpose(C.normalizeDoc(C.parseRun(xml).doc), { t: zh, ...ctx });
+  const all = (r) => r.flatMap((s) => [s.text, ...s.sub.map((x) => x.text)]), has = (r, ...w) => all(r).some((s) => w.every((x) => s.includes(x)));
+  const f = (id, body, attrs = "") => `<filter id="${id}"${attrs}><or>${body}</or></filter>`, find = (n, v) => `<find name="${n}" relation="==" content="${v}"/>`;
 
-  /* The role a box plays is read from what its outputs do to packets, and it
-     comes first: a MEC box (.154) strips GTP towards the edge and puts it back
-     on the way home; an SD-WAN hub (.189) wraps and unwraps a tunnel -- on one
-     port, when it is single-armed -- and fails over on link state. */
+  // a line with one device in it, the heartbeat going around it
+  const hb = f(1, find("heartbeat.target.miss.id", 1), ' name="IPS down"') + f(2, find("ip.addr", "8.8.8.8"));
+  const io = (a, dev, b) => `<chain><in>${a}</in><fid>F1</fid><out>${b}</out><next type="notmatch"><out>${dev}</out></next></chain>`;
+  const line = `<run>${hb}${io("P0", "P2", "P1")}${io("P1", "P3", "P0")}<chain><in>P2</in><out>P0</out></chain><chain><in>P3</in><out>P1</out></chain></run>`;
+  const l1 = P(line), l2 = P(line, { hbTargets: [{ id: 1, sendPort: "P2", receivePort: "P3", enable: true, description: "IPS" }] });
+  check("a line, its device found from what the failure changes", l1[0].text === "P0↔P1 線路:流量經過串接在 P2-P3 的設備", l1[0].text);
+  check("with the target known, by the target and its name", l2[0].text === "P0↔P1 線路:流量經過串接在 P2-P3「IPS」 的設備", l2[0].text);
+  check("and what the failure does, with the rows it is read from", l1[0].sub[0].text === "P2-P3 的 heartbeat 中斷時直通" && JSON.stringify(l1[0].sub[0].refs.map((r) => [r.ports, r.rows, r.at])) === '[[["P0","P1"],[1],[0,1]]]', JSON.stringify(l1[0].sub));
+  check("a filter no chain names says nothing", !all(l1).some((s) => s.includes("8.8.8.8")));
+
+  // two devices, one after the other: said once, because every combination was tried
+  const two = `<run>${f(1, find("heartbeat.target.miss.id", 1))}${f(2, find("heartbeat.target.miss.id", 2))}` + [["P0", "P2", "P4", "P1"], ["P1", "P3", "P5", "P0"]].map(([a, d1, d2, b]) =>
+    `<chain><in>${a}</in><fid type="and">F1,F2</fid><out>${b}</out><next type="notmatch"><fid>F1</fid><out>${d2}</out><next type="notmatch"><out>${d1}</out></next></next></chain>`).join("")
+    + `<chain><in>P3</in><fid>F2</fid><out>P1</out><next type="notmatch"><out>P4</out></next></chain><chain><in>P2</in><fid>F2</fid><out>P0</out><next type="notmatch"><out>P5</out></next></chain><chain><in>P5</in><out>P1</out></chain><chain><in>P4</in><out>P0</out></chain></run>`;
+  const hb2 = [{ id: 1, sendPort: "P2", receivePort: "P3" }, { id: 2, sendPort: "P4", receivePort: "P5" }], t2 = P(two, { hbTargets: hb2 });
+  check("two devices in line", t2.length === 1 && t2[0].text === "P0↔P1 線路:流量依序經過串接的 2 台設備(P2-P3、P4-P5)" && t2[0].sub.map((x) => x.text).join() === "其中任何一台 heartbeat 中斷就跳過那一台,全部中斷時直通", JSON.stringify(t2.map((x) => [x.text, x.sub.map((y) => y.text)])));
+  const broken = P(two.replace("<out>P0</out><next type=\"notmatch\"><fid>F1</fid><out>P5</out>", "<out>0</out><next type=\"notmatch\"><fid>F1</fid><out>P5</out>"), { hbTargets: hb2 });
+  check("one direction that does not get through with both down: the sentence is not said", !has(broken, "全部中斷時直通"), JSON.stringify(all(broken)));
+
+  // exceptions: both ends alike once, one end's by its port
+  const exc = `<run>${f(1, find("ip.src", "10.1.1.0/24"), ' name="blocked"')}${f(2, find("vlan.id", "1443"))}
+    <chain><in>P0</in><fid>F1</fid><out>0</out><next type="notmatch"><fid>F2</fid><out>P9</out><next type="notmatch"><out>P1</out></next></next></chain><chain><in>P1</in><fid>F1</fid><out>0</out><next type="notmatch"><out>P0</out></next></chain></run>`;
+  const x = P(exc);
+  check("a plain line and its exceptions", x[0].text === "P0↔P1 線路:雙向直通" && x[0].sub.map((s) => s.text).join("|") === "丟棄:blocked(F1)|從 P0 進來的:送往 P9:VLAN ID == 1443(F2)", JSON.stringify(x[0].sub.map((s) => s.text)));
+  check("VLAN 1443 is not web traffic", !has(x, "HTTP") && !has(x, "網頁"));
+  check("in English", P(exc, { t: en })[0].text === "Line P0↔P1: straight through both ways");
+
+  const span = P(`<run>${f(7, "", ' blockifempty="yes" name="block list"')}<chain><in>V3</in><fid>F7</fid><out>0</out><next type="notmatch"><out>V4,V2</out></next></chain></run>`);
+  check("a mirror port copied on, and the empty list named as such", span[0].text === "V3 進來的流量:複製到 V2、V4" && span[1].text === "目前是空的、不會命中任何封包:block list(F7)", JSON.stringify(all(span)));
+  check("the same list once the device holds entries: it drops", has(P(`<run><chain><in>V3</in><fid>F7</fid><out>0</out><next type="notmatch"><out>V4</out></next></chain></run>`, { deviceFilters: [{ id: 7, refs: 12, f: { id: 7, name: "block list", blockifempty: "yes", root: { t: "or", children: [] } } }] }), "V3 進來的流量:送往 V4;符合 block list(F7) 的丟棄"));
+  check("load balancing", has(P("<run><chain><in>P0</in><out type=\"loadBalance\">P1,P2</out></chain></run>"), "分散到 P1、P2(負載平衡)"), JSON.stringify(all(P("<run><chain><in>P0</in><out type=\"loadBalance\">P1,P2</out></chain></run>"))));
+  check("no chains and nothing else yields nothing", readPurpose({ filters: [], chains: [] }, { t: zh }).length === 0);
+
+  /* The role a box plays is read from what the outputs its chains use do to packets, and it comes first: a MEC box
+     (.154) strips GTP towards the edge and puts it back on the way home; an SD-WAN hub (.189) wraps and unwraps a
+     tunnel -- on one port, when it is single-armed. */
   const mecXml = `<run>
     <filter id="1"><or><find name="ip.src" relation="==" content="10.45.0.0/16"/></or></filter>
     <filter id="4"><or><find name="gtp.data.by.s1ap.CellIdentity" relation="==" content="16384"/></or></filter>
     <output id="1" arp_dstip_mac="yes"><port>P3</port><stripping>gtp</stripping><gateway>10.45.255.254</gateway></output>
     <output id="2"><port>P4</port><tagging>gtp2</tagging></output>
+    <output id="3"><port>P4</port><stripping>gtp</stripping><tagging>gtp2</tagging></output>
     <chain><in>P5</in><out>P4</out></chain>
-    <chain><in>P4</in><fid type="and">F1,F4</fid><out>O1</out><next type="notmatch"><out>P5</out></next></chain>
+    <chain><in>P4</in><fid type="and">F1,F4</fid><out>O1</out><next type="notmatch"><fid>F1</fid><out>O3</out><next type="notmatch"><out>P5</out></next></next></chain>
     <chain><in>P3</in><out>O2</out></chain></run>`;
-  const mec = C.inferIntent(C.parseRun(mecXml).doc);
-  check("MEC breakout named first", mec[0] === "intent.mec");
-  check("MEC cell condition named", mec.includes("intent.mecCell"));
-  check("MEC does not read as SD-WAN", !mec.some((k) => k.startsWith("intent.sdwan")));
-  const mecEn = C.inferIntent(C.parseRun(mecXml).doc, makeT("en"))[0];
-  check("MEC sentence names the edge port and gateway", mecEn.includes("P3") && mecEn.includes("10.45.255.254") && mecEn.includes("P4"));
+  const mec = P(mecXml);
+  check("MEC breakout: which side is which", mec[0].text === "MEC 分流:基地台側 P4、核心網側 P5;沒有命中規則的 UE 流量照走核心網", mec[0].text);
+  check("the edge port and its gateway, with the cell condition", has(mec, "去掉 GTP、直接交給邊緣:", "16384", "→ P3(閘道 10.45.255.254)"));
+  check("UE to UE is not an edge port", has(mec, "UE 對 UE 直接送回、不經過核心網") && !has(mec, "→ P4"));
+  check("and what comes back from the edge", has(mec, "從 P3 回來的流量重新包上 GTP,從 P4 送回 UE"));
+  check("MEC does not read as SD-WAN", !has(mec, "SD-WAN") && mec.length === 1);
   const sdwanXml = `<run>
     <filter id="1"><or><find name="gre" relation="==" content=""/></or></filter>
     <filter id="3"><or><find name="dstmac.in.l2gre.mapping.table" relation="==" content=""/></or></filter>
+    <filter id="6" name="arp for us"><or><find name="arp.dst.proto_ipv4" relation="==" content="10.0.0.6"/></or></filter>
     <filter id="10"><or><find name="grism.port.linkdown" relation="==" content="P1"/></or></filter>
     <output id="11"><port>P1</port><stripping>gre</stripping><tagging>l2gre</tagging><Q type="replace">921</Q></output>
     <output id="12"><port>P1</port><stripping>gre</stripping></output>
     <output id="13"><port>P1</port><tagging>l2gre</tagging><Q type="replace">921</Q></output>
     <output id="14"><port>P1</port><arp_reply_target_mac>02:01:00:00:00:00</arp_reply_target_mac></output>
     <chain><in>P1</in><fid>!F10</fid><next><fid>F1</fid><next><fid>F3</fid><out>O11</out><next type="notmatch"><out>O12</out></next></next>
-      <next type="notmatch"><out>O13</out></next></next><next type="notmatch"><out>P2</out></next></chain></run>`;
-  const sd = C.inferIntent(C.parseRun(sdwanXml).doc);
-  check("single-armed SD-WAN named first", sd[0] === "intent.sdwanOneArm");
-  check("SD-WAN failover named", sd.includes("intent.sdwanFailover"));
-  check("SD-WAN endpoint replies named", sd.includes("intent.sdwanReply"));
-  check("SD-WAN does not read as MEC", !sd.some((k) => k.startsWith("intent.mec")));
-  const sdZh = C.inferIntent(C.parseRun(sdwanXml).doc, makeT("zh-TW"))[0];
-  check("SD-WAN sentence names L2GRE, the port and the tunnel VLAN", sdZh.includes("L2GRE") && sdZh.includes("P1") && sdZh.includes("VLAN 921"));
-  const twoSided = C.purposeIntent({ outputs: [{ id: 1, port: "P7", mods: [{ k: "tagging", val: "vxlan" }] }, { id: 2, port: "P2", mods: [{ k: "stripping", val: "vxlan" }] }], filters: [] });
-  check("two-sided tunnel is the two-sided sentence", twoSided[0] === "intent.sdwan");
-  check("a plain forwarding box has no role line", C.purposeIntent({ outputs: [{ id: 1, port: "P1", mods: [{ k: "stripping", val: "vlan" }] }], filters: [] }).length === 0);
+      <next type="notmatch"><fid>F6</fid><out>O14</out><next type="notmatch"><out>O13</out></next></next></next><next type="notmatch">ELSE</next></chain></run>`;
+  const sd = P(sdwanXml.replace("ELSE", "<out>P2</out>"));
+  check("single-armed SD-WAN", sd[0].text === "SD-WAN L2GRE 隧道,單臂接在 P1:", sd[0].text);
+  check("wrapped, unwrapped, relayed and answered, each with its own conditions", has(sd, "在隧道之間轉送") && has(sd, "解封裝,從 P1 送出") && has(sd, "其餘:封裝進隧道,從 P1 送出(VLAN 921)") && has(sd, "代答 ARP:arp for us(F6)"), JSON.stringify(all(sd)));
+  check("the link's failure is what the rows say it is: over to P2", has(sd, "P1 斷線時,從 P1 進來的流量其餘的改為送往 P2"), JSON.stringify(all(sd)));
+  const stops = P(sdwanXml.replace("ELSE", "<out>0</out>"));
+  check("and where nothing is forwarded then, that -- no failover", has(stops, "P1 斷線時,從 P1 進來的流量全部停止轉送") && !has(stops, "P2"), JSON.stringify(all(stops)));
 
-  /* Inputs and actions are the parts of a configuration where the device does
-     something of its own rather than forwarding what arrives, so the front
-     page has to name them -- including on a document with no chains at all. */
-  const replayDoc = { filters: [], chains: [], inputs: [
+  /* Inputs and actions are the parts of a configuration where the device does something of its own rather than
+     forwarding what arrives -- including on a document with no chains at all. */
+  const E = (d) => readPurpose({ filters: [], chains: [], ...d }, { t: en }).map((s) => s.text);
+  const rp = E({ inputs: [
     { id: 1, type: "replayPcap", port: "L1", pcapMode: "files", filepaths: ["H1/in/sample.pcap", "H1/in/b.pcap"] },
-    { id: 2, type: "replayPcap", port: "L2", pcapMode: "scandir", fields: { scandir: "H1/in" } },
-  ] };
-  const rp = C.inferIntent(replayDoc, makeT("en"));
+    { id: 2, type: "replayPcap", port: "L2", pcapMode: "scandir", fields: { scandir: "H1/in" } }] });
   check("a replay-only document still describes itself", rp.length === 2);
-  check("it names the ports, the count and the files",
-    rp[0].includes("L1, L2") && rp[0].includes("2 replay") &&
-    rp[0].includes("sample.pcap") && rp[0].includes("H1/in/"), rp[0]);
-  check("and warns that a replay transmits rather than injects",
-    /loops back/.test(rp[1]), rp[1]);
-  check("a replay with no file yet says so",
-    C.inferIntent({ chains: [], inputs: [{ id: 1, type: "replayPcap", port: "L1", filepaths: [""] }] },
-      makeT("en"))[0].includes("no source set yet"));
-  const gen = C.inferIntent({ chains: [], inputs: [
-    { id: 1, type: "traffic-gen", port: "P3", fields: { protocol: "UDP" } }] }, makeT("en"));
-  check("a generator is described with its protocol",
-    gen.length === 1 && gen[0].includes("P3") && gen[0].includes("UDP"), gen[0]);
-
-  const acts = C.inferIntent({ chains: [], actions: [
+  check("it names the ports, the count and the files", rp[0].includes("L1, L2") && rp[0].includes("2 replay") && rp[0].includes("sample.pcap") && rp[0].includes("H1/in/"), rp[0]);
+  check("and warns that a replay transmits rather than injects", /loops back/.test(rp[1]), rp[1]);
+  check("a replay with no file yet says so", E({ inputs: [{ id: 1, type: "replayPcap", port: "L1", filepaths: [""] }] })[0].includes("no source set yet"));
+  const gen = E({ inputs: [{ id: 1, type: "traffic-gen", port: "P3", fields: { protocol: "UDP" } }] });
+  check("a generator is described with its protocol", gen.length === 1 && gen[0].includes("P3") && gen[0].includes("UDP"), gen[0]);
+  const acts = E({ actions: [
     { id: 1, type: "input-packet-process", port: "P0", mods: [{ k: "stripping", val: "vlan" }, { k: "maxlen", val: "64" }] },
-    { id: 2, type: "linkpairs", portA: "P1", portB: "P2" },
-  ] }, makeT("en"));
-  check("an ingress action names what it does, not how many things it does",
-    acts[0].includes("P0") && acts[0].includes("stripping vlan") && acts[0].includes("maxlen 64"), acts[0]);
-  check("and says it happens before the chains", /before any chain/.test(acts[0]));
-  check("a link pair is described as the pair it is",
-    acts[1].includes("P1-P2"), acts[1]);
-  check("an empty action does not pretend to do something",
-    C.inferIntent({ chains: [], actions: [{ id: 1, type: "input-packet-process", port: "P0", mods: [] }] },
-      makeT("en"))[0].includes("nothing set yet"));
+    { id: 3, type: "input-packet-process", port: "P4", mods: [{ k: "stripping", val: "vlan" }, { k: "maxlen", val: "64" }] },
+    { id: 2, type: "linkpairs", portA: "P1", portB: "P2" }] });
+  check("an ingress action names what it does, ports alike together, before any chain", acts[0] === "Done as packets come in, before any chain: P0, P4 vlan taken off, cut to 64 bytes", acts[0]);
+  check("a link pair is described as the pair it is", acts[1].includes("P1-P2"), acts[1]);
+  check("an empty action does not pretend to do something", E({ actions: [{ id: 1, type: "input-packet-process", port: "P0", mods: [] }] }).length === 0);
 }
 
 /* ---------- XML formatting ---------- */

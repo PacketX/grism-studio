@@ -93,11 +93,11 @@ The toolbar names the source of the current configuration:
 
 ## 2. Overview
 
-Once a configuration is loaded, this page says in plain words what it does: how many filters and chains, which ports, and **what it looks like**; the **rules** below it lay every chain out as a table, row by row, as it really decides.
+Once a configuration is loaded, this page says in plain words what it does: how many filters and chains, which ports, and **what it does with the traffic**; the **rules** below it lay every chain out as a table, row by row, as it really decides.
 
 ![Overview: the template's description and the rules](img/manual/en/overview.png)
 
-The inferred purpose is read from the configuration's structure, and its first line names the device's role — MEC breakout (which port strips GTP, which edge host it goes to, which port wraps it again, whether a cell decides), or an SD-WAN tunnel (L2GRE / VXLAN, which ports, the tunnel's VLAN, single-armed or not, linkdown failover) — followed by structural observations such as bidirectional forwarding, load balancing or drops. It is an inference; the rules below are exact. With a template loaded, this is the template's own description.
+What the configuration does is read from the rules below. First where the traffic goes: the **lines** whose two ends reach each other and the devices in between (known from the heartbeat targets, or from the rules themselves), the base-station, core and edge sides of a MEC breakout, an SD-WAN tunnel, the ports traffic is copied to or spread over. Then the exceptions: what is dropped, passed or sent elsewhere, and what changes when a link or a heartbeat fails. Each sentence names the rows it stands on ("P4 row 2"); click them and the table opens with those rows marked. Filters no chain uses and rows nothing reaches do not count, a list that is empty right now is named as such, and what cannot be told from the rules is left out. With a template loaded, this is the template's own description.
 
 **Rules** — one table per chain, under its ingress port, unfolded the way the engine walks a chain: **read top to bottom, the first row that matches decides**. Each row gives the conditions it needs, the action (which port or output, drop, or not forwarded) and a note; the last row, "anything else", is where what matched nothing above goes.
 

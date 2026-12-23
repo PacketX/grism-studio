@@ -27,7 +27,7 @@ import {
   parseHeartbeatStatus, parseServiceExtras,
   parseServices, parseTimezones, tokenizeXml,
   mergePortStats, parseInterfacePorts, cloneForDup, collectRefs, describeDoc, docRules, filterProblems, findIdProblem,
-  FACTORY_MGMT_IP, fmtBytes, fmtKB, fmtNum, fmtSpeed, formatXml, inferIntent,
+  FACTORY_MGMT_IP, fmtBytes, fmtKB, fmtNum, fmtSpeed, formatXml,
   inputFieldsFor, inputProblems, isDrop, isEmptyFilter, isUnset, layoutChain,
   mkAction, mkActionMod, mkChain, firstTwoPorts, mkDrop, mkFind, lastFindField, mkGroup,
   mkInput, mkNot, mkOut, mkOutput, mkOutputMod, mkUnset,
@@ -77,6 +77,7 @@ import {
   hasFrontPanel, panelPortState, unsentVports, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
+import { readPurpose } from "./purpose.js";
 
 /* Persisted UI preferences (language, theme, traffic refresh interval). Stored in
    localStorage under one key; every read is guarded so a blocked/absent storage
@@ -1497,7 +1498,7 @@ export default function GrismStudio() {
           <div className="load-banner file-note">{t("file.ovNote").replace("{file}", docFile)}</div>
         )}
         {tab === "overview" && (
-          <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFiltersX} portDescs={portDescs}
+          <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFiltersX} portDescs={portDescs} loopPorts={loopPorts}
             onOpenTemplates={() => setShowTemplates(true)}
             onGoto={setTab} />
         )}
@@ -1731,7 +1732,16 @@ function RunFilePicker({ file, choices, open, split, state = "idle", busy, t, on
    filters in parentheses with its and/or), what fires, and the step's own alt
    text as the note. A row no state can reach is dimmed and says so. Tables
    past the fourth start folded, a header line each. */
-function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
+/* the rows a sentence of the Overview's reading stands on, one button a set of tables */
+function PurposeRefs({ refs, tr, onShow }) {
+  return refs.map((r, i) => {
+    const sep = tr("rd.refSep"), many = r.rows.length > 1, ports = r.ports.join(sep), each = r.at.length > 4;
+    const word = each ? (many ? "rd.refsEach" : "rd.refEach") : (many ? "rd.refs" : "rd.ref");
+    return <React.Fragment key={i}> <button className="ov-ref" title={`${tr("rd.refTip")}${each ? ` (${ports})` : ""}`} onClick={() => onShow(r)}>{
+      tr(word).replace("{ports}", ports).replace("{rows}", r.rows.join(sep))}</button></React.Fragment>;
+  });
+}
+function RulesTable({ group: g, tr, portDescs = {}, open, onToggle, marked }) {
   /* No links into the editor: 2.334.0 had the ingress, the filter chips and the
      outputs open their chain, filter or output; the ingress and the chips went
      in 2.343.0 (the user: 首頁規則表 入口以及條件的連結拿掉) and the outputs in
@@ -1800,7 +1810,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
           <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th>{tr("ov.col.act")}</th><th className="has-tip" title={tr("ov.noteSrcTip")}>{tr("ov.col.note")}</th></tr></thead>
           <tbody>
             {g.rows.map((r) => (
-              <tr key={r.key} className={r.unreachable ? "dead" : ""}>
+              <tr key={r.key} className={(r.unreachable ? "dead" : "") + (marked?.includes(r.n) ? " marked" : "")}>
                 <td className="n">{r.n}</td>
                 <td className="cond">
                   {r.conds.length === 0 ? <span className="ov-rest">{tr("ov.rest")}</span>
@@ -1817,7 +1827,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
     </div>);
 }
 
-function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {} }) {
+function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, onOpenTemplates, hbTargets, deviceFilters, portDescs = {}, loopPorts }) {
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
   const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
@@ -1844,10 +1854,19 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
   // detailed explanation: an authored description for known templates, or a
   // best-effort inferred read for running configs / pasted XML.
   const authored = template ? (tmplText(template, "detail", lang) || tmplText(template, "blurb", lang)) : null;
-  const inferred = useMemo(() => (docSource === "template" ? [] : inferIntent(doc, tr)), [doc, docSource, lang]);
+  const inferred = useMemo(() => (docSource === "template" ? [] : readPurpose(doc, { t: tr, hbTargets, deviceFilters, loopPorts, portDescs })), [doc, docSource, lang, hbTargets, deviceFilters, loopPorts, portDescs]);
+  /* A sentence's rows, shown: their tables open, the rows marked, the first of them in view. */
+  const [mark, setMark] = React.useState(null);
+  const wrapRef = React.useRef(null);
+  const showRows = (ref) => {
+    const keys = ref.at.map((i) => rules.groups[i]?.key).filter(Boolean);
+    setOpenTables((o) => ({ ...o, ...Object.fromEntries(keys.map((k) => [k, true])) }));
+    setMark({ keys, rows: ref.rows });
+    setTimeout(() => wrapRef.current?.querySelector("tr.marked")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+  };
 
   return (
-    <div className="ov-wrap">
+    <div className="ov-wrap" ref={wrapRef}>
       {/* what the product does, before we get into the loaded document */}
       <section className="ov-intro">
         <h2 className="ov-intro-title">{tr("ov.welcomeTitle")}</h2>
@@ -1904,7 +1923,11 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
       {!authored && inferred.length > 0 && (
         <div className="ov-explain inferred">
           <div className="ov-explain-head">{tr("ov.looksLike")} <span className="ov-explain-tag">{tr("ov.inferred")}</span></div>
-          <ul>{inferred.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          <ul>{inferred.map((s, i) => (
+            <li key={i}>{s.text}<PurposeRefs refs={s.refs} tr={tr} onShow={showRows} />
+              {s.sub.length > 0 && <ul>{s.sub.map((x, j) => <li key={j}>{x.text}<PurposeRefs refs={x.refs} tr={tr} onShow={showRows} /></li>)}
+                {s.more > 0 && <li>{tr("rd.more").replace("{n}", s.more)}</li>}</ul>}
+            </li>))}</ul>
           <p className="ov-explain-note">{tr("ov.inferNote")}</p>
         </div>
       )}
@@ -1929,6 +1952,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
               all open) */}
           {rules.groups.map((g) => (
             <RulesTable key={g.key} group={g} tr={tr} portDescs={portDescs}
+              marked={mark?.keys.includes(g.key) ? mark.rows : null}
               open={openTables[g.key] ?? false} onToggle={() => setOpenTables((o) => ({ ...o, [g.key]: !(o[g.key] ?? false) }))} />
           ))}
           {rules.unusedFilters.length > 0 && (

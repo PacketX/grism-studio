@@ -1567,8 +1567,7 @@ export function namesOnly(fids, names) {
   const nm = toks.map((tok) => { const neg = tok.startsWith("!"); const id = tok.replace(/^!/, ""); const n = names[id]; return n ? (neg ? "not " : "") + n : ""; }).filter(Boolean);
   return nm.join(", ");
 }
-/* What the inputs of a document do, in one line each. Kept apart from
-   inferIntent so the overview and anything else can ask for just this. */
+/* What the inputs of a document do, in one line each: purpose.js puts them under what the chains do. */
 export function inputIntent(doc, t) {
   const tr = t || ((k) => k);
   const out = [];
@@ -1608,121 +1607,13 @@ export function inputIntent(doc, t) {
 /* What the actions do. They act at ingress, before any chain sees the packet,
    or tie two links together -- either way they are easy to forget about when
    reading a chain, so the front page names them. */
-export function actionIntent(doc, t) {
+export function linkpairIntent(doc, t) {
   const tr = t || ((k) => k);
-  const out = [];
-  const actions = doc?.actions ?? [];
-  const pairs = actions.filter((a) => a.type === "linkpairs");
-  const proc = actions.filter((a) => a.type !== "linkpairs");
-  if (proc.length) {
-    const ports = [...new Set(proc.map((a) => a.port).filter(Boolean))].join(", ");
-    /* what is actually being done, named rather than counted: "strip vlan,
-       tagging timestamp" tells the reader something "3 modifiers" does not */
-    const what = [...new Set(proc.flatMap((a) => (a.mods ?? []).filter((m) => m && m.k).map((m) => {
-      const val = String(m.val ?? "").trim();
-      return m.k === "stripping" || m.k === "tagging" ? `${m.k} ${val}`.trim()
-        : val ? `${m.k} ${val}` : m.k;
-    })))];
-    const shown = what.slice(0, 3).join(", ") + (what.length > 3 ? ` +${what.length - 3}` : "");
-    out.push(tr("intent.action").replace("{n}", String(proc.length))
-      .replace("{ports}", ports || "—")
-      .replace("{what}", shown || tr("intent.actionNoMods")));
-  }
-  if (pairs.length) {
-    out.push(tr("intent.linkpairs").replace("{n}", String(pairs.length))
-      .replace("{pairs}", pairs.map((a) => `${a.portA}-${a.portB}`).join(", ")));
-  }
-  return out;
+  const pairs = (doc?.actions ?? []).filter((a) => a.type === "linkpairs");
+  if (!pairs.length) return [];
+  return [tr("intent.linkpairs").replace("{n}", String(pairs.length)).replace("{pairs}", pairs.map((a) => `${a.portA}-${a.portB}`).join(", "))];
 }
 
-/* The job a configuration does, read from what its outputs do to packets.
-   Two of the roles a box is deployed for leave an unmistakable mark here --
-   GTP taken off towards an edge host (MEC breakout), a tunnel built on one side
-   and taken apart on the other (SD-WAN) -- and a reader wants the role named
-   before the structure is described. Kept apart from inferIntent so the
-   overview can put it first. */
-export function purposeIntent(doc, t) {
-  const tr = t || ((k) => k);
-  const out = [];
-  const outputs = doc?.outputs ?? [];
-  const modsOf = (o) => (o.mods ?? []).filter((m) => m && m.k);
-  const has = (o, k, val) => modsOf(o).some((m) => m.k === k && (val === undefined || String(m.val ?? "").trim() === val));
-  const ports = (list) => [...new Set(list.map((o) => o.port).filter(Boolean))].join(", ") || "—";
-  const fields = new Set();
-  (doc?.filters ?? []).forEach((f) => (function w(n) { if (!n) return; if (n.t === "find" && n.field) fields.add(n.field); (n.children ?? []).forEach(w); })(f.root));
-  // MEC: GTP stripped on the way to the edge, put back on the way home
-  const toEdge = outputs.filter((o) => has(o, "stripping", "gtp"));
-  const toRan = outputs.filter((o) => has(o, "tagging", "gtp2"));
-  if (toEdge.length || toRan.length) {
-    const gw = [...new Set(toEdge.flatMap((o) => modsOf(o).filter((m) => m.k === "gateway").map((m) => String(m.val ?? "").trim())).filter(Boolean))].join(", ");
-    out.push(tr("intent.mec").replace("{edge}", ports(toEdge)).replace("{gw}", gw || "—").replace("{ran}", ports(toRan)));
-    if ([...fields].some((f) => f.startsWith("gtp.data.by.s1ap."))) out.push(tr("intent.mecCell"));
-  }
-  // SD-WAN: a tunnel wrapped on one side and unwrapped on the other
-  const kindOf = (m) => m.k === "tagging" && m.val === "l2gre" ? "L2GRE" : m.k === "tagging" && m.val === "vxlan" ? "VXLAN"
-    : m.k === "stripping" && m.val === "gre" ? "L2GRE" : m.k === "stripping" && m.val === "vxlan" ? "VXLAN"
-    : m.k.startsWith("vxlan_") ? "VXLAN" : m.k.startsWith("nvgre_") ? "NVGRE" : null;
-  const wrap = outputs.filter((o) => modsOf(o).some((m) => (m.k === "tagging" && kindOf(m)) || m.k.startsWith("vxlan_") || m.k.startsWith("nvgre_")));
-  const unwrap = outputs.filter((o) => modsOf(o).some((m) => m.k === "stripping" && kindOf(m)));
-  if (wrap.length || unwrap.length) {
-    const kinds = [...new Set([...wrap, ...unwrap].flatMap((o) => modsOf(o).map(kindOf)).filter(Boolean))].join("/");
-    /* the tunnel's VLAN, when the wrapping output puts one on */
-    const vlan = [...new Set(wrap.flatMap((o) => modsOf(o).filter((m) => m.k === "Q" || m.k === "QinQ").map((m) => String(m.val ?? "").trim())).filter(Boolean))].join(", ");
-    /* one port doing both is a single-arm hub: the LAN and the tunnel share the
-       wire (on VLANs), and tunnel traffic can be relayed tunnel-to-tunnel */
-    const oneArm = wrap.length && unwrap.length && ports(wrap) === ports(unwrap);
-    out.push(tr(oneArm ? "intent.sdwanOneArm" : "intent.sdwan").replace("{kind}", kinds).replace("{port}", ports(wrap))
-      .replace("{tun}", ports(wrap)).replace("{lan}", ports(unwrap))
-      .replace("{vlan}", vlan ? tr("intent.sdwanVlan").replace("{vlan}", vlan) : ""));
-    if (fields.has("grism.port.linkdown")) out.push(tr("intent.sdwanFailover"));
-    if (outputs.some((o) => has(o, "arp_reply_target_mac") || has(o, "icmp_reply"))) out.push(tr("intent.sdwanReply"));
-  }
-  return out;
-}
-
-// Used for running configs and pasted XML where there's no authored description.
-// Returns an array of short observation strings.
-export function inferIntent(doc, t) {
-  const tr = t || ((k) => k);
-  const out = [];
-  const chains = doc.chains ?? [];
-  const filters = doc.filters ?? [];
-  out.push(...purposeIntent(doc, tr));
-  /* Inputs come first, and before the no-chains exit: they are the one part of
-     a configuration where the device sends packets of its own rather than
-     forwarding what arrives, which is worth saying plainly on the front page.
-     A replay-only document has no chains at all and used to describe itself as
-     nothing whatsoever. */
-  out.push(...inputIntent(doc, tr));
-  out.push(...actionIntent(doc, tr));
-  if (!chains.length) return out;
-  // map ingress -> set of destination ports (terminal + branch outs)
-  const dests = (tree) => { const s = new Set(); (function w(n){ if(!n||n.t==="__unset__")return; if(n.t==="out"){ if(n.ports&&n.ports!=="0") n.ports.split(",").forEach((p)=>s.add(p.trim())); return; } if(n.t==="branch"){ w(n.match); w(n.notmatch); } })(tree); return s; };
-  const ingressOf = (c) => (c.ports||"").split(",").map((s)=>s.trim()).filter(Boolean);
-  // detect bidirectional pairs: chain A: X->…->Y and chain B: Y->…->X
-  const pairs = [];
-  for (let i = 0; i < chains.length; i++) for (let j = i + 1; j < chains.length; j++) {
-    const ai = ingressOf(chains[i]), aj = ingressOf(chains[j]);
-    const di = dests(chains[i].tree), dj = dests(chains[j].tree);
-    if (ai.some((p) => dj.has(p)) && aj.some((p) => di.has(p))) pairs.push([ai[0], aj[0]]);
-  }
-  if (pairs.length) out.push(tr("intent.bidir").replace("{pairs}", pairs.map(([a, b]) => `${a}↔${b}`).join(", ")));
-  // detect load balancing
-  let lb = false;
-  chains.forEach((c) => (function w(n){ if(!n)return; if(n.t==="out"&&n.mode==="loadBalance")lb=true; ["match","notmatch"].forEach((k)=>n&&n[k]&&w(n[k])); })(c.tree));
-  if (lb) out.push(tr("intent.lb"));
-  // detect drops
-  let drops = false;
-  chains.forEach((c) => (function w(n){ if(!n)return; if(n.t==="out"&&n.ports==="0")drops=true; ["match","notmatch"].forEach((k)=>n&&n[k]&&w(n[k])); })(c.tree));
-  if (drops) out.push(tr("intent.drop"));
-  // filter themes
-  const allConds = filters.map((f) => serializeCriterion(f.root, 0)).join(" ").toLowerCase();
-  if (allConds.includes("heartbeat")) out.push(tr("intent.heartbeat"));
-  if (allConds.includes("443") || allConds.includes("ssl.server_name") || allConds.includes("http.host")) out.push(tr("intent.web"));
-  if (allConds.includes("country")) out.push(tr("intent.geo"));
-  if (allConds.includes("ip.addr") || allConds.includes("ip.src") || allConds.includes("ip.dst")) out.push(tr("intent.ip"));
-  return out;
-}
 
 // An empty <or>/<and> is legal: by default it matches unconditionally
 // (everything). blockifempty="yes" flips that to match nothing. So an
