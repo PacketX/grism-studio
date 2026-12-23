@@ -375,7 +375,6 @@ tr.ga-acked td{opacity:.6;} li.ga-acked{opacity:.65;}
 .ga-fw-godlg .set-hint{margin:0 0 8px;}
 .ga-fw-godlg .ga-check{margin:6px 0 10px;}
 
-/* 系統's three parts slide out beside it, as GRISM Studio's workspaces (Studio 2.427.0) */
 .ga .mgr-nav{align-items:center;}
 /* the bar's alert bell and its panel (GRISM Studio's, in the manager's menu frame) */
 .ga-bell{margin-right:6px;}

@@ -83,9 +83,6 @@
   border:1px solid var(--line); border-radius:9px; margin-right:8px; flex:0 1 auto; flex-wrap:nowrap;
   min-width:0; overflow-x:auto; scrollbar-width:none;}
 .ws-switch::-webkit-scrollbar{display:none;}
-.ws-item{display:flex; align-items:center; gap:4px; flex:0 0 auto; white-space:nowrap;}
-.ws-caret{font-size:9px; opacity:.5; margin-left:6px; line-height:1; transition:.14s;}
-.ws-btn.on .ws-caret{opacity:.8;}
 .ws-btn{display:flex; align-items:center; height:30px; box-sizing:border-box; background:transparent; border:none; color:var(--txt); font-family:inherit; font-size:13px; font-weight:600; padding:0 14px; border-radius:6px; cursor:pointer; transition:.12s; white-space:nowrap;}
 .ws-btn:hover{color:var(--txt);}
 .ws-btn.on{background:var(--accent); color:var(--accent-ink);}
@@ -1103,37 +1100,39 @@
 .ov-cap-body{font-size:11.5px; color:var(--txt-dim); line-height:1.5;}
 .ov-section-label{font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--txt-faint); margin:0 0 6px; font-weight:600;}
 
-/* Sub-tabs slide out to the right of their workspace button. Keeping them on the
-   same row means expanding a section never pushes the page content down. */
-/* Sub-tabs sit in their own rounded well beside the workspace button. They match
-   the button's metrics exactly so revealing them never changes the topbar height. */
-.ws-tabs{display:flex; align-items:center; gap:2px; flex-wrap:nowrap; white-space:nowrap;
-  height:30px; box-sizing:border-box; padding:0 4px; margin-left:2px; flex:0 0 auto;
-  border:1px solid var(--line-2); border-radius:8px; background:var(--panel);
-  animation:ws-slide .16s ease-out;}
-.ws-tabs .tab{display:flex; align-items:center; height:22px; box-sizing:border-box;
-  padding:0 11px; font-size:13px; border-radius:5px;}
-@keyframes ws-slide{from{opacity:0; transform:translateX(-6px);} to{opacity:1; transform:none;}}
+/* The bar's second row: the pages of the workspace picked above, always in view, and at its right end what belongs
+   to the open document. Neither row changes with what is open in the other, so no button moves (2.453.0). */
+.top-main{flex-wrap:nowrap; min-height:52px; padding-top:6px; padding-bottom:6px; border-bottom:0; background:var(--topbar-grad-a);}
+.top-main.alone{border-bottom:1px solid var(--line);}      /* GRISM-A: no second row on this page */
+.subbar{display:flex; align-items:center; flex-wrap:wrap; gap:0 16px; min-height:41px; padding:0 18px; box-sizing:border-box; flex:0 0 auto;
+  border-bottom:1px solid var(--line); background:linear-gradient(180deg,var(--topbar-grad-a),var(--topbar-grad-b));}
+.subbar-tools{display:flex; align-items:center; gap:10px; min-height:40px; margin-left:auto;}
+.subbar-tools:empty{display:none;}
+.subbar-tools .run-pick, .subbar-tools .load-btn, .subbar-tools .return-chip{margin-right:0;}
+.ws-tabs{display:flex; align-items:stretch; gap:2px; flex-wrap:wrap; white-space:nowrap; min-height:40px; margin-left:-11px;}
+.ws-tabs .tab{height:40px; box-sizing:border-box; padding:0 11px; font-size:13px; border-radius:0;}
+.ws-tabs .tab:hover{background:transparent; color:var(--accent);}
+.ws-tabs .tab.on{background:transparent; font-weight:600; box-shadow:inset 0 -2px 0 var(--accent);}
+.ws-tabs .tab-divider{margin:11px 6px;}
+.ws-tabs .tab.tab-search{margin-left:0;}
+.ws-tabs .tab-group-label{height:40px; padding:0 11px; font-size:13px; color:var(--txt-dim); opacity:1; gap:6px; border-radius:0;}
+@media (max-width:720px){ .top-main{flex-wrap:wrap;} .subbar-tools{flex-wrap:wrap;} }      /* a phone */
+@media (max-width:1240px){                          /* English, or MEC with the editor open, on one line at 1100 px */
+  .subbar{gap:0 8px;}
+  .subbar-tools{gap:4px;}
+  .subbar-tools .health{padding:5px 6px;}
+  .ws-tabs{gap:0; margin-left:-8px;}
+  .ws-tabs .tab, .ws-tabs .tab-group-label{padding:0 8px;}
+  .ws-tabs .tab-divider{margin:11px 3px;}
+}
 
-/* The advanced group reveals its empty sections on hover and folds back on leave. */
-.tab-group{display:flex; align-items:center; gap:2px; flex-wrap:nowrap; white-space:nowrap;
-  height:24px; box-sizing:border-box; margin:0 3px; padding:0 3px; flex:0 0 auto; align-self:center;
-  border:1px solid var(--line-2); border-radius:7px; background:var(--panel-2);
-  transition:border-color .14s, background .14s;}
-.tab-group.collapsed .tab-group-label.as-button{cursor:pointer;}
+/* with a module (MEC): the label the editor's tabs fold behind */
 .tab-group-label.as-button{background:transparent; border:none; font-family:inherit; padding:0 5px; border-radius:5px; transition:.14s;}
 .tab-group-label.as-button:hover{color:var(--accent);}
 .tab-group-label.as-button:hover .tab-group-caret{opacity:1;}
 .tab-group-label{display:flex; align-items:center; gap:3px; font-size:11.5px; color:var(--txt-faint); opacity:.75;
   line-height:1; padding:0 5px; flex:0 0 auto; cursor:default;}
 .tab-group-caret{font-size:8px; opacity:.6;}
-/* Tabs inside the group read exactly like the top-level tabs; only the "Advanced"
-   label is dimmed, so it's clear the label is a heading and the tabs are the
-   clickable items. */
-.tab-group .tab{display:flex; align-items:center; height:18px; box-sizing:border-box;
-  padding:0 9px; font-size:12.5px; border-radius:4px; flex:0 0 auto; color:var(--txt-dim);}
-.tab-group .tab:hover{color:var(--accent);}
-.tab-group .tab.on{color:var(--accent);}
 
 /* ---- account / preferences menu ---- */
 /* a Studio GRISM Manager serves: the node's name, and the way back to the list */
@@ -2000,7 +1999,7 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .to-export-go:hover{filter:brightness(1.08);}
 .to-export + .filters-layout, .to-export + .chain-layout3{padding-top:14px;}
 /* the tab that submits, while anything is waiting to be submitted */
-.tab.cta{box-shadow:inset 0 -2px 0 var(--warn);}
+.ws-tabs .tab.cta{box-shadow:inset 0 -2px 0 var(--warn);}
 .tab-badge.pending{background:var(--warn); color:var(--bg);}
 
 /* a management block that is a switch hub: eight sockets, one interface */

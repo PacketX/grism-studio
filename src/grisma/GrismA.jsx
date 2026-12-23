@@ -50,13 +50,14 @@ const SET_PAGES = ["network", "portcfg", "breakout", "snmp", "icmp"];
 const SYS_PAGES = [...SET_PAGES.map((id) => [id, 1]), ["accounts", 15], ["signin", 15], ["tokens", 15], ["backup", 15],
   ["firmware", 15], ["power", 15]];
 const SYS_IDS = SYS_PAGES.map(([id]) => id);
-// 系統 opens as GRISM Studio's workspaces do: its three parts slide out beside the button -- 狀態, 告警與事件 (with
-// the alert settings and the automations) and 設定 (the pages above) -- and a click on the open button folds them
-// (the user, 2026-12-14: 做出類似GRISM studio 上方那種效果 系統點開出現 狀態 告警及事件 設定), and the terminal after
-// them (終端機也放到系統裡面; Studio 2.428.0) -- still kept open behind the other pages, its session going on
+// 系統's parts -- 狀態, 告警與事件 (with the alert settings and the automations), 設定 (the pages above) and the
+// terminal, still kept open behind the other pages, its session going on -- are the bar's second row while one of
+// them is open, as GRISM Studio's pages (2.453.0; from 2.427.0 to then they slid out beside the button and folded)
 const SYS_PARTS = ["status", "events", "settings", "terminal"];
 const sysPartOf = (tab) => (tab === "status" || tab === "terminal" ? tab : tab === "events" || EVT_PAGES.includes(tab) ? "events"
   : SYS_IDS.includes(tab) ? "settings" : null);
+// which of the bar's entries a page belongs to; an entry opens on the page it was left on
+const groupOf = (tab) => (sysPartOf(tab) ? "system" : CFG_PAGES.includes(tab) ? "config" : PORT_PAGES.includes(tab) ? "ports" : tab);
 const sysPageFor = (priv) => {
   const last = readPrefs().sysTab;
   const p = SYS_PAGES.find(([id]) => id === last);
@@ -271,7 +272,10 @@ export default function GrismA() {
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
   const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["system", 1]];
   const sysPart = sysPartOf(tab);
-  const [sysOpen, setSysOpen] = useState(true);
+  const group = groupOf(tab);
+  const lastPage = useRef({});
+  useEffect(() => { lastPage.current[group] = tab; }, [group, tab]);
+  const goGroup = (id) => { if (id !== group) setTab(lastPage.current[id] || pageOf(id)); };
   const goSysPart = (k) => setTab(k === "settings" ? sysPageFor(priv) : k);
   const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 file, editFile, closeFile, leaveFile, savedNote, setSavedNote,
@@ -283,28 +287,12 @@ export default function GrismA() {
         : me === null ? <LoginView t={t} notice={notice} onDone={(u) => { setNotice(""); setMe(u); }} />
         : (
           <>
-            <header className="topbar mgr-top">
+            <header className={"topbar mgr-top top-main" + (sysPart ? "" : " alone")}>
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
-                {TABS.filter(([, p]) => priv >= p).map(([id]) => id === "system" ? (
-                  <span key={id} className={"ws-item" + (sysPart && sysOpen ? " open" : "")}>
-                    <button className={"ws-btn" + (sysPart ? " on" : "")} aria-expanded={!!(sysPart && sysOpen)}
-                      onClick={() => { if (sysPart) setSysOpen((v) => !v); else { setTab("status"); setSysOpen(true); } }}>
-                      {t("tab.system")}<span className="ws-caret" aria-hidden="true">{sysPart && sysOpen ? "▲" : "▼"}</span>
-                    </button>
-                    {sysPart && sysOpen && (
-                      <nav className="tabs ws-tabs ga-systabs">
-                        {SYS_PARTS.map((k) => (
-                          <button key={k} type="button" className={"tab" + (sysPart === k ? " on" : "")} onClick={() => goSysPart(k)}>
-                            {t("sys.part." + k)}</button>
-                        ))}
-                      </nav>
-                    )}
-                  </span>
-                ) : (
-                  <button key={id} className={"ws-btn" + ((id === "config" ? tab === "config" || CFG_PAGES.includes(tab)
-                    : id === "ports" ? tab === "ports" || PORT_PAGES.includes(tab) : tab === id) ? " on" : "")}
-                    onClick={() => setTab(pageOf(id))}>
+                {TABS.filter(([, p]) => priv >= p).map(([id]) => (
+                  <button key={id} className={"ws-btn" + (group === id ? " on" : "")} aria-current={group === id ? "true" : undefined}
+                    onClick={() => goGroup(id)}>
                     {t("tab." + id)}{id === "config" && dirty ? <span className="ga-dot" title={file ? t("fe.dirtyTip", { name: file.name }) : t("cfg.dirty")} /> : null}</button>
                 ))}
               </nav>
@@ -319,9 +307,19 @@ export default function GrismA() {
                 </a>
               )}
               <AlertBell t={t} alerts={alerts} canAck={priv >= A.PRIV.operator} onAck={ackAlert}
-                onOpenEvents={() => { setTab("events"); setSysOpen(true); }} />
+                onOpenEvents={() => setTab("events")} />
               <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} call={call} />
             </header>
+            {sysPart && (
+              <div className="subbar">
+                <nav className="tabs ws-tabs ga-systabs" aria-label={t("tab.system")}>
+                  {SYS_PARTS.map((k) => (
+                    <button key={k} type="button" className={"tab" + (sysPart === k ? " on" : "")} aria-current={sysPart === k ? "page" : undefined}
+                      onClick={() => goSysPart(k)}>{t("sys.part." + k)}</button>
+                  ))}
+                </nav>
+              </div>
+            )}
             <main className="mgr-main">
               {runErr && <p className="set-hint err">{runErr}</p>}
               {tab === "overview" && <Overview ctx={ctx} />}

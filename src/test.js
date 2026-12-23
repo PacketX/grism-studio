@@ -731,16 +731,16 @@ group("pickers offer only the ports that work");
   check("a config with no enable field keeps its ports",
     C.dataPortNames(old, { enabledOnly: true }).join() === "P0,P1");
 
-  // the advanced group unfolds when any of its sections has something in it
-  check("advanced: empty document stays folded",
-    C.advancedInUse({ inputs: [], outputs: [], actions: [], filters: [{}], chains: [{}] }) === false);
-  check("advanced: an input unfolds it", C.advancedInUse({ inputs: [{}], outputs: [], actions: [] }) === true);
-  check("advanced: an output unfolds it", C.advancedInUse({ inputs: [], outputs: [{}] }) === true);
-  check("advanced: an action unfolds it", C.advancedInUse({ actions: [{}] }) === true);
-  check("advanced: no document is not in use", C.advancedInUse(null) === false);
-  check("advanced: the pipeline button uses it",
-    /w\.id === "pipeline" && opening && advancedInUse\(doc\)\) setAdvOpen\(true\)/.test(
-      readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8")));
+  // the bar: a workspace's pages are always in view and nothing in the workspaces' row folds or moves
+  {
+    const bar = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8");
+    const top = bar.slice(bar.indexOf('<header className="topbar top-main">'), bar.indexOf("</header>"));
+    check("bar: the workspaces' row holds no page tabs, no document tools and no fold",
+      top.length > 500 && !/className=\{?"tab[" ]|ws-tabs|load-btn|health-wrap|topbar-undo|ws-caret/.test(top) && /AlertBell/.test(top) && /acct-wrap/.test(top));
+    check("bar: inputs, outputs and actions are plain pages of the pipeline",
+      /editorKeys = \["chain", "filters", "inputs", "outputs", "actions", "simulate", "export"\]/.test(bar) && !/advOpen|navOpen/.test(bar));
+    check("bar: a workspace opens on the page it was left on", /lastTab\.current\[wid\]/.test(bar));
+  }
 
   // a port turned off after a chain was written still has to be visible
   const enabled = ["P0", "P1", "P8"];

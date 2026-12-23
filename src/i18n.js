@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.452.0";
+export const STUDIO_VERSION = "2.453.0";
 
 export const I18N = {
   en: {
@@ -888,11 +888,9 @@ export const I18N = {
     "tf.d.inFcsAlignErrorPackets": "FCS/align errors", "tf.d.inRuntErrorPackets": "Runt errors",
     "tf.d.inRuntCrcErrorPackets": "Runt CRC errors", "tf.d.inOversizeErrorPackets": "Oversize errors",
     "tf.d.inOversizeCrcErrorPackets": "Oversize CRC errors",
-    "nav.advanced": "Advanced",
     "nav.editor": "Editor", "nav.editorTip": "Chains, filters, inputs / outputs / actions, simulate and export: the configuration the module made -- click to open at the chains",
     "nav.editorHide": "Fold the editor's tabs away",
-    "nav.advancedTip": "Inputs, outputs and actions — hover to reveal",
-    "nav.advancedHide": "Fold these away",
+    "nav.workspaces": "Sections", "nav.pages": "Pages of this section",
     "ov.tmplBannerTitle": "You're viewing a template",
     "ov.tmplBannerBody": "This is an example configuration, not the one running on a device. Sign in to load the running configuration.",
     "ov.tmplBannerBtn": "Browse templates", "btn.templates": "Templates", "btn.template_current": "Template",
@@ -2316,11 +2314,9 @@ export const I18N = {
     "tf.d.inFcsAlignErrorPackets": "FCS/對齊錯誤", "tf.d.inRuntErrorPackets": "Runt 錯誤",
     "tf.d.inRuntCrcErrorPackets": "Runt CRC 錯誤", "tf.d.inOversizeErrorPackets": "超長錯誤",
     "tf.d.inOversizeCrcErrorPackets": "超長 CRC 錯誤",
-    "nav.advanced": "進階",
     "nav.editor": "編輯器", "nav.editorTip": "鏈結、篩選器、輸入/輸出/動作、模擬、匯出:模組產生出來的設定,點一下展開並進到鏈結",
     "nav.editorHide": "收起編輯器的分頁",
-    "nav.advancedTip": "Inputs、outputs 與 actions — 滑鼠移過即展開",
-    "nav.advancedHide": "收回",
+    "nav.workspaces": "大項", "nav.pages": "這個大項的頁面",
     "ov.tmplBannerTitle": "目前顯示的是範本",
     "ov.tmplBannerBody": "這是示範用的設定,不是裝置上執行中的設定。登入後即可載入執行中的設定。",
     "ov.tmplBannerBtn": "瀏覽範本", "btn.templates": "範本", "btn.template_current": "範本",

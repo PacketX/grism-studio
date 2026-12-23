@@ -274,6 +274,34 @@ There is also a `TabErrorBoundary` around the tab area: a render failure shows
 the message and stack in place instead of blanking the app. That's how the
 `listFiles` bug was diagnosed.
 
+## The bar: two rows that stand still (2.453.0, 2026-12-23)
+
+The user asked what opening and folding a section in the bar was like to use, and
+had the proposal carried out (依你建議做). Until then a section's pages slid out
+beside its button and folded again on a second click: measured on a Q8, opening
+封包處理 moved 流量統計 650 px and 系統 as far, and the bar grew from 59 to 102 px
+(134 at 1100 px wide), taking the page with it.
+
+- **First row** (`.top-main`): the sections, the bell, the way back to GRISM
+  Manager, the account. Nothing in it depends on the page.
+- **Second row** (`.subbar`): the section's pages, always in view, and at its right
+  end what belongs to the open document (`.subbar-tools`: undo, validity, the
+  template and return chips, the load button last so that nothing pushes it).
+- A section opens on the page it was left on (`lastTab`), and a click on the one
+  you are in does nothing. A module made or released from the settings forgets the
+  pipeline's, so that it opens on the module's page.
+- 進階, the fold round 輸入 / 輸出 / 動作, is gone: there is room for them. With a
+  module (MEC) the editor's pages still fold behind 編輯器, as the user asked for
+  that (2026-11-19).
+- GRISM-A's 系統 has the same second row (狀態, 告警與事件, 設定, 終端機); its other
+  sections keep their pages' own switcher in the page. Its sections remember too.
+- One case still wraps: MEC with the editor open, in English, at 1100 px, where the
+  document's tools take a line of their own.
+
+`/data/release-tools/navbar.mjs BOX` checks it (`DIST=dist` serves a build in place
+of the box's own, putting nothing on the box), `navmgr.mjs` through a manager,
+`ganav.mjs` GRISM-A.
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

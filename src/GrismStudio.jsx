@@ -33,7 +33,7 @@ import {
   mkInput, mkNot, mkOut, mkOutput, mkOutputMod, mkUnset,
   buildInstantCapture, captureProblems, captureRewriteRisk, captureFolderChoices, capturePrefKey, restoredCapture, captureDirFor, buildLoopFix, filterLabel, waitForDeviceApply, isPartialCapture, outputLabel, countryName, extractUsername, extractPriv, isReadOnlyPriv, isWriteRequest, fmtPct,
   createPcapReader, decodePacket, packetRowText, hexDump, fmtPacketTime, captureFileHref, finishedCaptureName, parseFilterExpr,
-  branchConditions, outDestinations, destPitch, compactPorts, fitNodeText, vlanOpText, plainPortRuns, portChoices, advancedInUse, selectAfterRemoval, dirCrumbs, joinDir, parentDir, trafficGenDefaults, parseStorageDirs, parseStorageFiles, parseStorages, storagePath, namesOnly, nid, portLabel, protocolName, signedInUser, sortPortNames,
+  branchConditions, outDestinations, destPitch, compactPorts, fitNodeText, vlanOpText, plainPortRuns, portChoices, selectAfterRemoval, dirCrumbs, joinDir, parentDir, trafficGenDefaults, parseStorageDirs, parseStorageFiles, parseStorages, storagePath, namesOnly, nid, portLabel, protocolName, signedInUser, sortPortNames,
   summarizeCountries, summarizeCountryExtras, countryIpv6Known, parseCountryLocalNetworks, countryPortsKnown, summarizeFilterCounters, summarizeFlowServices, parseTuple5Live, filterTuple5Rows, pageSlice, tuple5TableIssue, xmlCommentText, xmlCommentFromText,
   summarizePacketTypes, summarizeSessions, normalizeDoc, outputProblems, parseMgmtIfaces, parseRun, parseRunOrEmpty, parseUserList, sha256Hex,
   newUserProblem, changePasswordProblem, internalAccountsNoteKey, accountsErrorKey,
@@ -231,17 +231,26 @@ export default function GrismStudio() {
   // The document controls -- load from device, and which template is open --
   // only mean anything where the document is: the overview and the pipeline.
   const docWorkspace = workspace === "overview" || workspace === "pipeline";
-  // leaving the pipeline closes its popovers and folds the advanced group back up
+  // leaving the pipeline closes its popovers and folds the editor's tabs back up
   useEffect(() => {
-    if (workspace !== "pipeline") { setHealthOpen(false); setAdvOpen(false); setEditorOpen(false); }
+    if (workspace !== "pipeline") { setHealthOpen(false); setEditorOpen(false); }
   }, [workspace]);
-  const gotoWorkspace = (wid) => { const w = WORKSPACES.find((x) => x.id === wid); if (w) setTab(w.tabs[0]); };
+  // a workspace opens on the page it was left on, its first one until then
+  const lastTab = useRef({});
+  useEffect(() => { lastTab.current[workspace] = tab; }, [workspace, tab]);
+  const gotoWorkspace = (wid) => {
+    if (wid === workspace) return;
+    const w = WORKSPACES.find((x) => x.id === wid);
+    if (w) setTab(w.tabs.includes(lastTab.current[wid]) ? lastTab.current[wid] : w.tabs[0]);
+  };
   // a module's tab goes with its instance: released while it is open, the
   // next module's page shows, else the editor
   const moduleTabsKey = moduleTabs.join(",");
   useEffect(() => {
     if (MODULE_TABS.includes(tab) && !moduleTabs.includes(tab)) setTab(moduleTabs[0] || "chain");
   }, [moduleTabsKey, tab]);
+  // a module made or released from the settings: the pipeline opens on its page next, or on the editor's first
+  useEffect(() => { if (workspace !== "pipeline") delete lastTab.current.pipeline; }, [moduleTabsKey]);
 
   // --- per-section undo/redo history (filters / inputs / outputs / actions / chains) ---
   // Each section keeps its own past/future stacks of JSON snapshots. We snapshot a
@@ -343,15 +352,9 @@ export default function GrismStudio() {
   const healthBtnRef = useRef(null), acctBtnRef = useRef(null);
   const healthPos = useAnchoredPos(healthOpen, healthBtnRef, 460);
   const acctPos = useAnchoredPos(acctOpen, acctBtnRef, 250);
-  const [navOpen, setNavOpen] = useState(true);          // sub-tabs expanded beside the workspace
-  const [advOpen, setAdvOpen] = useState(false);         // advanced group revealed by clicking its label
   const [editorOpen, setEditorOpen] = useState(false);   // module mode: the editor's tabs (chains .. export) revealed by clicking their label
   // jump to the tab (and item) a problem belongs to. Shared by the Export list and
   // the topbar health popover.
-  // Navigate to a sub-tab from outside the tab bar (Overview links, problem lists).
-  // Always reveal the sub-tabs, otherwise the user lands on a page with no visible
-  // indication of where they are — the bar stays collapsed from an earlier click.
-  const goTab = useCallback((k) => { setTab(k); setNavOpen(true); }, []);
   /* Replace the whole document with parsed XML. The Export tab loads a saved
      version this way; the capture page hands over a rewritten one. Throws on
      malformed XML, which each caller reports in its own words. */
@@ -376,13 +379,13 @@ export default function GrismStudio() {
   const gotoScope = useCallback((scope) => {
     if (scope === "chain" || scope.startsWith("chain:")) {
       if (scope.startsWith("chain:")) setActiveChain(scope.slice(6));
-      goTab("chain");
+      setTab("chain");
     }
-    else if (scope[0] === "I") { setActiveInput(+scope.slice(1)); goTab("inputs"); }
-    else if (scope[0] === "O") { setActiveOutput(+scope.slice(1)); goTab("outputs"); }
-    else if (scope[0] === "A") { setActiveAction(+scope.slice(1)); goTab("actions"); }
-    else { setActiveFilter(+scope.slice(1)); goTab("filters"); }
-  }, [goTab]);
+    else if (scope[0] === "I") { setActiveInput(+scope.slice(1)); setTab("inputs"); }
+    else if (scope[0] === "O") { setActiveOutput(+scope.slice(1)); setTab("outputs"); }
+    else if (scope[0] === "A") { setActiveAction(+scope.slice(1)); setTab("actions"); }
+    else { setActiveFilter(+scope.slice(1)); setTab("filters"); }
+  }, []);
   const canUndo = modHist ? !!modHist.canUndo : histLens.u > 0;
   const canRedo = modHist ? !!modHist.canRedo : histLens.r > 0;
   const undoNow = useCallback(() => (modHist ? modHist.undo?.() : doUndo()), [modHist, doUndo]);
@@ -1098,290 +1101,22 @@ export default function GrismStudio() {
     <div className={"gs-root" + (theme === "light" ? " light" : "") + (login.ro ? " read-only" : "")}>
       <ModalA11y />
 
-      <header className="topbar">
+      <header className="topbar top-main">
         <button className="brand" onClick={() => setTab("overview")}>
           <span className="logo">◇</span>
           <span className="brand-name">GRISM</span>
           <span className="brand-sub">studio</span>
         </button>
-        {/* Workspace switcher. Each workspace's sub-tabs slide out horizontally to the
-            right of its button, so switching sections never shifts the rows below.
-            Clicking the active workspace collapses the sub-tabs again. */}
-        <nav className="ws-switch">
-          {WORKSPACES.filter((w) => w.id !== "overview").map((w) => {
-            const active = workspace === w.id;
-            const open = active && navOpen;
-            return (
-              <span className={"ws-item" + (open ? " open" : "")} key={w.id}>
-                <button className={"ws-btn" + (active ? " on" : "")}
-                  onClick={() => {
-                    const opening = !active || !navOpen;
-                    if (active) setNavOpen((v) => !v); else { gotoWorkspace(w.id); setNavOpen(true); }
-                    // a config that uses inputs, outputs or actions opens with
-                    // them in view, rather than behind a click on "advanced"
-                    if (w.id === "pipeline" && opening && advancedInUse(doc)) setAdvOpen(true);
-                  }}
-                  aria-expanded={open}>
-                  {t("ws." + w.id)}
-                  <span className="ws-caret" aria-hidden="true">{open ? "▲" : "▼"}</span>
-                </button>
-
-                {open && w.id === "pipeline" && (() => {
-                  const counts = { inputs: doc.inputs?.length ?? 0, outputs: doc.outputs?.length ?? 0, actions: doc.actions?.length ?? 0 };
-                  const advKeys = ["inputs", "outputs", "actions"];
-                      // All-or-nothing: show all three or none. Showing a subset made
-                      // the row's width -- and every tab's position -- change as the
-                      // sections filled up.
-                      //
-                      // Being on one of them keeps the group open. Folding from there
-                      // is allowed -- it moves to chains, since staying on a tab that
-                      // is no longer in the row would leave nothing selected. The
-                      // folded label carries the count, so putting the group away does
-                      // not hide that there is anything in it.
-                      const onAdvTab = advKeys.includes(tab);
-                      const foldAdv = () => { setAdvOpen(false); if (onAdvTab) setTab("chain"); };
-                      const shown = (advOpen || onAdvTab) ? advKeys : [];
-                      const advCount = advKeys.reduce((sum, k) => sum + (counts[k] || 0), 0);
-                  const hidden = advKeys.length - shown.length;
-                  // a tab shows a dot when its section differs from the loaded config
-                  const TAB_SECTION = { filters: "filters", inputs: "inputs", outputs: "outputs", actions: "actions", chain: "chains" };
-                  const tabBtn = (k) => (
-                    <button key={k} title={k === "export" ? t("tab.exportTip") : undefined}
-                      className={"tab" + (tab === k ? " on" : "") + (advKeys.includes(k) ? " adv" : "")
-                        + (k === "export" && (changes?.total ?? 0) > 0 && tab !== "export" ? " cta" : "")}
-                      onClick={() => setTab(k)}>
-                      {t("tab." + k)}
-                      {k === "filters" && <span className="tab-badge">{doc.filters.length}</span>}
-                      {counts[k] > 0 && <span className="tab-badge">{counts[k]}</span>}
-                      {k === "chain" && (doc.chains?.length ?? 0) > 0 && <span className="tab-badge">{doc.chains.length}</span>}
-                      {/* what is waiting to be submitted, on the tab that
-                          submits it -- the step people were missing */}
-                      {k === "export" && (changes?.total ?? 0) > 0 &&
-                        <span className="tab-badge pending">{changes.total}</span>}
-                      {(changes?.[TAB_SECTION[k]]?.count ?? 0) > 0 &&
-                        <span className="tab-changed" title={t("chg.tabTip")} aria-label={t("chg.tabTip")} />}
-                    </button>
-                  );
-                  // In module mode the editor's tabs (chains .. export) fold away
-                  // behind one label, since what they show is what the module
-                  // made (the user, 2026-11-19: 鏈結到匯出這邊可以收納起來 需要再點開);
-                  // being on one of them keeps them open, folding from there
-                  // goes to the module's page; opening lands on the chains
-                  // (the user, 2026-11-20: 點編輯器幫我直接跳到鏈結). A pending
-                  // submit still shows on the folded label.
-                  const editorKeys = ["chain", "filters", "inputs", "outputs", "actions", "simulate", "export"];
-                  const onEditorTab = editorKeys.includes(tab);
-                  const editorShown = !moduleMode || editorOpen || onEditorTab;
-                  const foldEditor = () => { setEditorOpen(false); setAdvOpen(false); if (onEditorTab) setTab(moduleTabs[0]); };
-                  const editorCount = (doc.chains?.length ?? 0) + (doc.filters?.length ?? 0) + advCount;
-                  return (
-                    <nav className="tabs ws-tabs">
-                      {/* the module's own page first, set apart from the editor's
-                          tabs: it rewrites the configuration they show */}
-                      {moduleMode && moduleTabs.map(tabBtn)}
-                      {moduleMode && <span className="tab-divider" aria-hidden="true" />}
-                      {moduleMode && (
-                        <span className={"tab-group" + (editorShown ? "" : " collapsed")}>
-                          {editorShown ? (
-                            <button className="tab-group-label as-button" onClick={foldEditor}
-                              title={t("nav.editorHide")} aria-label={t("nav.editorHide")} aria-expanded={true}>
-                              {t("nav.editor")}
-                              <span className="tab-group-caret" aria-hidden="true">▲</span>
-                            </button>
-                          ) : (
-                            <button className="tab-group-label as-button" onClick={() => { setEditorOpen(true); setTab("chain"); }}
-                              title={t("nav.editorTip")} aria-label={t("nav.editorTip")} aria-expanded={false}>
-                              {t("nav.editor")}
-                              {editorCount > 0 && <span className="tab-badge">{editorCount}</span>}
-                              {(changes?.total ?? 0) > 0 && <span className="tab-badge pending">{changes.total}</span>}
-                              <span className="tab-group-caret" aria-hidden="true">▼</span>
-                            </button>
-                          )}
-                        </span>)}
-                      {editorShown && <>
-                      {tabBtn("chain")}
-                      {tabBtn("filters")}
-                      <span className={"tab-group" + (hidden > 0 ? " collapsed" : "")}>
-                        {hidden > 0 ? (
-                          <button className="tab-group-label as-button" onClick={() => setAdvOpen(true)}
-                            title={t("nav.advancedTip")} aria-label={t("nav.advancedTip")} aria-expanded={false}>
-                            {t("nav.advanced")}
-                            {advCount > 0 && <span className="tab-badge">{advCount}</span>}
-                            <span className="tab-group-caret" aria-hidden="true">▼</span>
-                          </button>
-                        ) : (
-                          <button className="tab-group-label as-button" onClick={foldAdv}
-                            title={t("nav.advancedHide")} aria-label={t("nav.advancedHide")} aria-expanded={true}>
-                            {t("nav.advanced")}
-                            <span className="tab-group-caret" aria-hidden="true">▲</span>
-                          </button>
-                        )}
-                        {shown.map(tabBtn)}
-                      </span>
-                      {tabBtn("simulate")}
-                      {tabBtn("export")}
-                      </>}
-                      {/* capture submits a temporary run of its own — set it apart
-                          from the tabs that build the persistent configuration */}
-                      <span className="tab-divider" aria-hidden="true" />
-                      {tabBtn("capture")}
-                      {/* search the open file (2.376.0; the user: 封包處理內新增搜尋功能) */}
-                      <button className="tab tab-search" onClick={() => setSearchOpen(true)} title={t("srch.tip")}>
-                        <span aria-hidden="true">⌕</span> {t("srch.btn")}</button>
-                    </nav>
-                  );
-                })()}
-
-                {open && w.id === "traffic" && (
-                  <nav className="tabs ws-tabs">
-                    {["trafficPorts", "trafficSessions", "trafficServices", "trafficCountries",
-                      ...(hasL2gre ? ["trafficL2gre"] : []),
-                      ...(s1cOn ? ["trafficMec"] : []),
-                      ...(syslogdOn ? ["trafficBlocked"] : [])].map((k) => (
-                      <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>
-                        {t("tab." + k)}
-                      </button>
-                    ))}
-                  </nav>
-                )}
-
-                {open && w.id === "system" && (
-                  <nav className="tabs ws-tabs">
-                    {["status", "syslog", "settings"].map((k) => (
-                      <button key={k} className={"tab" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>
-                        {t("tab." + k)}
-                      </button>
-                    ))}
-                  </nav>
-                )}
-              </span>
-            );
-          })}
+        {/* The bar is two rows and neither of them moves (2.453.0; the user, 2026-12-23: 依你建議做): the workspaces, the bell and
+            the account above, the workspace's pages below, always in view. Until then a workspace's pages slid out beside
+            its button and folded away again: the other buttons moved by up to 650 px and the bar grew a second row. */}
+        <nav className="ws-switch" aria-label={t("nav.workspaces")}>
+          {WORKSPACES.filter((w) => w.id !== "overview").map((w) => (
+            <button key={w.id} className={"ws-btn" + (workspace === w.id ? " on" : "")} aria-current={workspace === w.id ? "true" : undefined}
+              onClick={() => gotoWorkspace(w.id)}>{t("ws." + w.id)}</button>
+          ))}
         </nav>
         <div className="tabs-spacer" />
-        {docWorkspace && <>
-          {/* One control (2.369.0; the user: 如果只有一個run.xml就不用顯示出來,
-              then 想辦法跟載入裝置設定按鈕整合成同一個): 載入裝置設定 reloads the
-              file the document is, which it names when that is not run.xml,
-              and a ▾ joined to it lists the device's run*.xml to switch to --
-              only while there is something to switch to or back from. Every
-              load reads the list, and so does the Export tab's other-files
-              strip when it adds, uploads or deletes one. */}
-          {login.who && returnTo && returnTo.to === docFile && returnTo.file !== docFile && (
-            <button className="return-chip" onClick={goBack} disabled={load.state === "loading"}
-              title={t("file.backTip").replace("{file}", returnTo.file)}>
-              {t("file.back").replace("{file}", returnTo.file)}</button>
-          )}
-          {login.who && (
-            <RunFilePicker file={docFile} choices={runFiles} open={fileMenu} t={t}
-              split={!onMainFile || (runFiles?.length ?? 0) > 1 || canWriteFiles}
-              canWrite={canWriteFiles} isNew={docSource === "new" && !onMainFile}
-              onDelete={(name) => { setFileMenu(false); setFileOp({ kind: "delete", name }); }}
-              onNew={(name) => { setFileMenu(false); newRunFile(name); }}
-              onUpload={() => { setFileMenu(false); upInput.current?.click(); }}
-              state={load.state} busy={load.state === "loading"}
-              onOpen={() => { setFileMenu(true); fetchRunFiles(); }}
-              onClose={() => setFileMenu(false)}
-              onPick={(name) => { setFileMenu(false); if (name !== docFile) loadRunning(name); }}>
-              <button className={"load-btn " + load.state + (docSource === "running" ? " src-active" : "")}
-                onClick={() => { setFileMenu(false); loadRunning(); }} disabled={load.state === "loading"}
-                title={(onMainFile ? "" : t("file.loadTip").replace("{file}", docFile) + "\n")
-                  + (baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyModTip").replace("{m}", modDirtyNames(t)) : t("sync.syncedTip")) : t("btn.loadRunningTip"))}>
-                {load.state === "loading" ? t("btn.loading") : load.state === "error" ? t("btn.loadFailed") : t("btn.loadRunning")}
-                {!onMainFile && <span className="load-file">{docFile}</span>}
-                {/* sync state belongs to the loaded config, so it rides on this button */}
-                {baseline !== null && (
-                  <span className={"load-sync " + (syncDirty ? "dirty" : "synced")}>
-                    <span className="load-sync-dot" aria-hidden="true" />
-                    {syncDirty ? t("sync.dirty") : t("sync.synced")}
-                  </span>
-                )}
-              </button>
-            </RunFilePicker>
-          )}
-        </>}
-        {/* Which document is open. A template is usually picked from the
-            overview, so the label has to survive there and not only in the
-            pipeline -- but it means nothing on the traffic or system pages. */}
-        {docWorkspace && docSource === "template" && (
-          <button className="tmpl-chip" onClick={() => setShowTemplates(true)}
-            title={t("btn.fromTemplateTip")}>
-            <span className="tmpl-chip-tag">{t("btn.fromTemplate")}</span>
-            <span className="tmpl-chip-name">{(() => {
-              const tp = TEMPLATES.find((x) => x.title === templateName);
-              return tp ? tmplText(tp, "title", lang) : templateName;
-            })()}</span>
-          </button>
-        )}
-        {workspace === "pipeline" && (
-        <div className="health-wrap">
-          <button ref={healthBtnRef} className={"health " + (allProblems.length ? "bad" : allWarnings.length ? "warn" : "ok")}
-            onClick={() => setHealthOpen((v) => !v)} title={t("health.tip")} aria-expanded={healthOpen}>
-            <span className="dot" />{allProblems.length ? `${allProblems.length} ${allProblems.length>1?t("health.issues"):t("health.issue")}` : allWarnings.length ? `${allWarnings.length} ${allWarnings.length>1?t("health.warnings"):t("health.warning")}` : t("health.valid")}
-          </button>
-          {healthOpen && (
-            <>
-              <div className="health-scrim" onClick={() => setHealthOpen(false)} />
-              <div className="health-pop" style={healthPos ? { top: healthPos.top, left: healthPos.left, width: healthPos.width } : undefined}>
-                <div className="health-pop-head">
-                  <span>{allProblems.length || allWarnings.length ? t("health.detailsTitle") : t("health.noneTitle")}</span>
-                  <button className="health-pop-close" onClick={() => setHealthOpen(false)} aria-label={t("health.close")}>✕</button>
-                </div>
-                {(changes?.total ?? 0) > 0 && (
-                  <div className="chg-summary">
-                    <div className="chg-summary-head">{t("chg.title")}</div>
-                    <ul className="chg-list">
-                      {[["filters", "F"], ["inputs", "I"], ["outputs", "O"], ["actions", "A"], ["chains", "C"]]
-                        .filter(([sec]) => changes[sec].count > 0)
-                        .map(([sec, prefix]) => {
-                          const c = changes[sec];
-                          const parts = [];
-                          if (c.added.length) parts.push(`+${c.added.length} ${t("chg.added")}`);
-                          if (c.changed.length) parts.push(`${c.changed.length} ${t("chg.edited")}`);
-                          if (c.removed.length) parts.push(`−${c.removed.length} ${t("chg.removed")}`);
-                          if (c.moved?.length) parts.push(`${c.moved.length} ${t("chg.moved")}`);
-                          const ids = [...c.added, ...c.changed].map((id) => prefix + id).join(", ");
-                          return (
-                            <li key={sec} onClick={() => { gotoScope(sec === "chains" ? "chain" : prefix + ([...c.touched][0] ?? "")); setHealthOpen(false); }}>
-                              <b>{t("tab." + (sec === "chains" ? "chain" : sec))}</b>
-                              <span className="chg-detail">{parts.join(" · ")}</span>
-                              {ids && <code className="chg-ids">{ids}</code>}
-                            </li>
-                          );
-                        })}
-                    </ul>
-                  </div>
-                )}
-                {allProblems.length === 0 && allWarnings.length === 0 && (changes?.total ?? 0) === 0 && <p className="health-pop-none">{t("health.noneBody")}</p>}
-                {allProblems.length > 0 && (
-                  <ul className="problem-list">
-                    {allProblems.map((p, i) => (
-                      <li key={"p" + i} onClick={() => { gotoScope(p.scope); setHealthOpen(false); }}>
-                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {allWarnings.length > 0 && (
-                  <ul className="problem-list warn-list">
-                    {allWarnings.map((p, i) => (
-                      <li key={"w" + i} onClick={() => { gotoScope(p.scope); setHealthOpen(false); }}>
-                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-        )}
-        {histKey && (
-          <div className="topbar-undo" title={t("undo.tip")}>
-            <button className="undo-btn" onClick={undoNow} disabled={!canUndo} title={t("undo.undo")} aria-label={t("undo.undo")}>↶</button>
-            <button className="undo-btn" onClick={redoNow} disabled={!canRedo} title={t("undo.redo")} aria-label={t("undo.redo")}>↷</button>
-          </div>
-        )}
         {login.who && <AlertBell alerts={alerts} t={t} canAck={privAtLeast(login.priv, PRIV.OPERATOR)} onAck={ackAlert} />}
         {/* Served by GRISM Manager: which node this is, and the way back to the list. */}
         {MANAGER && (
@@ -1447,6 +1182,209 @@ export default function GrismStudio() {
           )}
         </div>
       </header>
+      <div className="subbar">
+        <nav className="tabs ws-tabs" aria-label={t("nav.pages")}>
+          {workspace === "overview" && <button className="tab on" aria-current="page" onClick={() => setTab("overview")}>{t("ws.overview")}</button>}
+          {workspace === "pipeline" && (() => {
+            const counts = { inputs: doc.inputs?.length ?? 0, outputs: doc.outputs?.length ?? 0, actions: doc.actions?.length ?? 0 };
+            // a tab shows a dot when its section differs from the loaded config
+            const TAB_SECTION = { filters: "filters", inputs: "inputs", outputs: "outputs", actions: "actions", chain: "chains" };
+            const tabBtn = (k) => (
+              <button key={k} title={k === "export" ? t("tab.exportTip") : undefined} aria-current={tab === k ? "page" : undefined}
+                className={"tab" + (tab === k ? " on" : "")
+                  + (k === "export" && (changes?.total ?? 0) > 0 && tab !== "export" ? " cta" : "")}
+                onClick={() => setTab(k)}>
+                {t("tab." + k)}
+                {k === "filters" && <span className="tab-badge">{doc.filters.length}</span>}
+                {counts[k] > 0 && <span className="tab-badge">{counts[k]}</span>}
+                {k === "chain" && (doc.chains?.length ?? 0) > 0 && <span className="tab-badge">{doc.chains.length}</span>}
+                {/* what is waiting to be submitted, on the tab that
+                    submits it -- the step people were missing */}
+                {k === "export" && (changes?.total ?? 0) > 0 &&
+                  <span className="tab-badge pending">{changes.total}</span>}
+                {(changes?.[TAB_SECTION[k]]?.count ?? 0) > 0 &&
+                  <span className="tab-changed" title={t("chg.tabTip")} aria-label={t("chg.tabTip")} />}
+              </button>
+            );
+            // In module mode the editor's tabs (chains .. export) fold away
+            // behind one label, since what they show is what the module
+            // made (the user, 2026-11-19: 鏈結到匯出這邊可以收納起來 需要再點開);
+            // being on one of them keeps them open, folding from there
+            // goes to the module's page; opening lands on the chains
+            // (the user, 2026-11-20: 點編輯器幫我直接跳到鏈結). A pending
+            // submit still shows on the folded label.
+            const editorKeys = ["chain", "filters", "inputs", "outputs", "actions", "simulate", "export"];
+            const onEditorTab = editorKeys.includes(tab);
+            const editorShown = !moduleMode || editorOpen || onEditorTab;
+            const foldEditor = () => { setEditorOpen(false); if (onEditorTab) setTab(moduleTabs[0]); };
+            const editorCount = (doc.chains?.length ?? 0) + (doc.filters?.length ?? 0) + counts.inputs + counts.outputs + counts.actions;
+            return <>
+              {/* the module's own page first, set apart from the editor's
+                  tabs: it rewrites the configuration they show */}
+              {moduleMode && moduleTabs.map(tabBtn)}
+              {moduleMode && <span className="tab-divider" aria-hidden="true" />}
+              {moduleMode && (editorShown ? (
+                <button className="tab-group-label as-button" onClick={foldEditor}
+                  title={t("nav.editorHide")} aria-label={t("nav.editorHide")} aria-expanded={true}>
+                  {t("nav.editor")}
+                  <span className="tab-group-caret" aria-hidden="true">▲</span>
+                </button>
+              ) : (
+                <button className="tab-group-label as-button" onClick={() => { setEditorOpen(true); setTab("chain"); }}
+                  title={t("nav.editorTip")} aria-label={t("nav.editorTip")} aria-expanded={false}>
+                  {t("nav.editor")}
+                  {editorCount > 0 && <span className="tab-badge">{editorCount}</span>}
+                  {(changes?.total ?? 0) > 0 && <span className="tab-badge pending">{changes.total}</span>}
+                  <span className="tab-group-caret" aria-hidden="true">▼</span>
+                </button>
+              ))}
+              {editorShown && editorKeys.map(tabBtn)}
+              {/* capture submits a temporary run of its own — set it apart
+                  from the tabs that build the persistent configuration */}
+              <span className="tab-divider" aria-hidden="true" />
+              {tabBtn("capture")}
+              {/* search the open file (2.376.0; the user: 封包處理內新增搜尋功能) */}
+              <button className="tab tab-search" onClick={() => setSearchOpen(true)} title={t("srch.tip")}>
+                <span aria-hidden="true">⌕</span> {t("srch.btn")}</button>
+            </>;
+          })()}
+          {(workspace === "traffic" || workspace === "system") && (workspace === "system" ? ["status", "syslog", "settings"]
+            : ["trafficPorts", "trafficSessions", "trafficServices", "trafficCountries",
+              ...(hasL2gre ? ["trafficL2gre"] : []),
+              ...(s1cOn ? ["trafficMec"] : []),
+              ...(syslogdOn ? ["trafficBlocked"] : [])]).map((k) => (
+            <button key={k} className={"tab" + (tab === k ? " on" : "")} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
+              {t("tab." + k)}
+            </button>
+          ))}
+        </nav>
+        {/* What belongs to the open document, beside its pages: the file, whether it is valid, undo. */}
+        <div className="subbar-tools">
+        {histKey && (
+          <div className="topbar-undo" title={t("undo.tip")}>
+            <button className="undo-btn" onClick={undoNow} disabled={!canUndo} title={t("undo.undo")} aria-label={t("undo.undo")}>↶</button>
+            <button className="undo-btn" onClick={redoNow} disabled={!canRedo} title={t("undo.redo")} aria-label={t("undo.redo")}>↷</button>
+          </div>
+        )}
+        {workspace === "pipeline" && (
+        <div className="health-wrap">
+          <button ref={healthBtnRef} className={"health " + (allProblems.length ? "bad" : allWarnings.length ? "warn" : "ok")}
+            onClick={() => setHealthOpen((v) => !v)} title={t("health.tip")} aria-expanded={healthOpen}>
+            <span className="dot" />{allProblems.length ? `${allProblems.length} ${allProblems.length>1?t("health.issues"):t("health.issue")}` : allWarnings.length ? `${allWarnings.length} ${allWarnings.length>1?t("health.warnings"):t("health.warning")}` : t("health.valid")}
+          </button>
+          {healthOpen && (
+            <>
+              <div className="health-scrim" onClick={() => setHealthOpen(false)} />
+              <div className="health-pop" style={healthPos ? { top: healthPos.top, left: healthPos.left, width: healthPos.width } : undefined}>
+                <div className="health-pop-head">
+                  <span>{allProblems.length || allWarnings.length ? t("health.detailsTitle") : t("health.noneTitle")}</span>
+                  <button className="health-pop-close" onClick={() => setHealthOpen(false)} aria-label={t("health.close")}>✕</button>
+                </div>
+                {(changes?.total ?? 0) > 0 && (
+                  <div className="chg-summary">
+                    <div className="chg-summary-head">{t("chg.title")}</div>
+                    <ul className="chg-list">
+                      {[["filters", "F"], ["inputs", "I"], ["outputs", "O"], ["actions", "A"], ["chains", "C"]]
+                        .filter(([sec]) => changes[sec].count > 0)
+                        .map(([sec, prefix]) => {
+                          const c = changes[sec];
+                          const parts = [];
+                          if (c.added.length) parts.push(`+${c.added.length} ${t("chg.added")}`);
+                          if (c.changed.length) parts.push(`${c.changed.length} ${t("chg.edited")}`);
+                          if (c.removed.length) parts.push(`−${c.removed.length} ${t("chg.removed")}`);
+                          if (c.moved?.length) parts.push(`${c.moved.length} ${t("chg.moved")}`);
+                          const ids = [...c.added, ...c.changed].map((id) => prefix + id).join(", ");
+                          return (
+                            <li key={sec} onClick={() => { gotoScope(sec === "chains" ? "chain" : prefix + ([...c.touched][0] ?? "")); setHealthOpen(false); }}>
+                              <b>{t("tab." + (sec === "chains" ? "chain" : sec))}</b>
+                              <span className="chg-detail">{parts.join(" · ")}</span>
+                              {ids && <code className="chg-ids">{ids}</code>}
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  </div>
+                )}
+                {allProblems.length === 0 && allWarnings.length === 0 && (changes?.total ?? 0) === 0 && <p className="health-pop-none">{t("health.noneBody")}</p>}
+                {allProblems.length > 0 && (
+                  <ul className="problem-list">
+                    {allProblems.map((p, i) => (
+                      <li key={"p" + i} onClick={() => { gotoScope(p.scope); setHealthOpen(false); }}>
+                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {allWarnings.length > 0 && (
+                  <ul className="problem-list warn-list">
+                    {allWarnings.map((p, i) => (
+                      <li key={"w" + i} onClick={() => { gotoScope(p.scope); setHealthOpen(false); }}>
+                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        )}
+        {/* Which document is open. A template is usually picked from the
+            overview, so the label has to survive there and not only in the
+            pipeline -- but it means nothing on the traffic or system pages. */}
+        {docWorkspace && docSource === "template" && (
+          <button className="tmpl-chip" onClick={() => setShowTemplates(true)}
+            title={t("btn.fromTemplateTip")}>
+            <span className="tmpl-chip-tag">{t("btn.fromTemplate")}</span>
+            <span className="tmpl-chip-name">{(() => {
+              const tp = TEMPLATES.find((x) => x.title === templateName);
+              return tp ? tmplText(tp, "title", lang) : templateName;
+            })()}</span>
+          </button>
+        )}
+        {docWorkspace && <>
+          {/* One control (2.369.0; the user: 如果只有一個run.xml就不用顯示出來,
+              then 想辦法跟載入裝置設定按鈕整合成同一個): 載入裝置設定 reloads the
+              file the document is, which it names when that is not run.xml,
+              and a ▾ joined to it lists the device's run*.xml to switch to --
+              only while there is something to switch to or back from. Every
+              load reads the list, and so does the Export tab's other-files
+              strip when it adds, uploads or deletes one. */}
+          {login.who && returnTo && returnTo.to === docFile && returnTo.file !== docFile && (
+            <button className="return-chip" onClick={goBack} disabled={load.state === "loading"}
+              title={t("file.backTip").replace("{file}", returnTo.file)}>
+              {t("file.back").replace("{file}", returnTo.file)}</button>
+          )}
+          {login.who && (
+            <RunFilePicker file={docFile} choices={runFiles} open={fileMenu} t={t}
+              split={!onMainFile || (runFiles?.length ?? 0) > 1 || canWriteFiles}
+              canWrite={canWriteFiles} isNew={docSource === "new" && !onMainFile}
+              onDelete={(name) => { setFileMenu(false); setFileOp({ kind: "delete", name }); }}
+              onNew={(name) => { setFileMenu(false); newRunFile(name); }}
+              onUpload={() => { setFileMenu(false); upInput.current?.click(); }}
+              state={load.state} busy={load.state === "loading"}
+              onOpen={() => { setFileMenu(true); fetchRunFiles(); }}
+              onClose={() => setFileMenu(false)}
+              onPick={(name) => { setFileMenu(false); if (name !== docFile) loadRunning(name); }}>
+              <button className={"load-btn " + load.state + (docSource === "running" ? " src-active" : "")}
+                onClick={() => { setFileMenu(false); loadRunning(); }} disabled={load.state === "loading"}
+                title={(onMainFile ? "" : t("file.loadTip").replace("{file}", docFile) + "\n")
+                  + (baseline !== null ? (dirty ? t("sync.dirtyTip") : syncDirty ? t("sync.dirtyModTip").replace("{m}", modDirtyNames(t)) : t("sync.syncedTip")) : t("btn.loadRunningTip"))}>
+                {load.state === "loading" ? t("btn.loading") : load.state === "error" ? t("btn.loadFailed") : t("btn.loadRunning")}
+                {!onMainFile && <span className="load-file">{docFile}</span>}
+                {/* sync state belongs to the loaded config, so it rides on this button */}
+                {baseline !== null && (
+                  <span className={"load-sync " + (syncDirty ? "dirty" : "synced")}>
+                    <span className="load-sync-dot" aria-hidden="true" />
+                    {syncDirty ? t("sync.dirty") : t("sync.synced")}
+                  </span>
+                )}
+              </button>
+            </RunFilePicker>
+          )}
+        </>}
+        </div>
+      </div>
       {signedOutNotice && <div className="load-banner">{signedOutNotice}</div>}
       {login.ro && <div className="load-banner warn">{t("login.readOnlyBanner")}</div>}
       {load.state === "error" && <div className="load-banner err">{t("banner.loadFailed")}: {load.msg}.{" "}
@@ -1542,7 +1480,7 @@ export default function GrismStudio() {
           <div className="to-export">
             <span className="to-export-badge">{t("ex.pending")}</span>
             <span>{t("ex.pendingBody").replace("{n}", String(changes.total))}</span>
-            <button className="to-export-go" onClick={() => goTab("export")}>{t("ex.pendingGo")}</button>
+            <button className="to-export-go" onClick={() => setTab("export")}>{t("ex.pendingGo")}</button>
           </div>
         )}
         {(tab === "inputs" || tab === "outputs" || tab === "actions") && (
@@ -1559,7 +1497,7 @@ export default function GrismStudio() {
         {tab === "overview" && (
           <OverviewTab doc={doc} docSource={docSource} templateName={templateName} lang={lang} t={t} loggedIn={!!login.who} hbTargets={hbTargets} deviceFilters={deviceFiltersX} portDescs={portDescs}
             onOpenTemplates={() => setShowTemplates(true)}
-            onGoto={goTab} />
+            onGoto={setTab} />
         )}
         {tab === "status" && (
           <SystemStatusTab loggedIn={!!login.who} t={t} alerts={alerts} canAck={privAtLeast(login.priv, PRIV.OPERATOR)} onAck={ackAlert} />
@@ -1615,7 +1553,7 @@ export default function GrismStudio() {
         {tab === "capture" && (
           <CaptureTab loggedIn={!!login.who} t={t} lang={lang} doc={doc} loopPorts={loopPorts}
             ports={devicePorts ?? DEFAULT_PORTS} portDescs={portDescs}
-            onApplyXml={applyXmlToDoc} onGoExport={() => goTab("export")}
+            onApplyXml={applyXmlToDoc} onGoExport={() => setTab("export")}
             filterIds={doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f) }))} />
         )}
         {tab === "filters" && (
