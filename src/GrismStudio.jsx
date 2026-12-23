@@ -1791,7 +1791,6 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
         <button type="button" className="ov-rules-caret" aria-expanded={open} aria-label={tr(open ? "ov.showLess" : "ov.showAll")} onClick={stop(onToggle)}>{open ? "▾" : "▸"}</button>
         <span className="ov-rules-in">{tr("ov.ingress")} <b>{g.ingress}</b></span>
         {g.desc && <span className="ov-rules-desc" title={g.desc}>{g.desc}</span>}
-        {g.chains > 1 && <span className="ov-count" title={tr("ov.chainsOnTip")}>{tr("ov.chainsOn").replace("{n}", String(g.chains))}</span>}
         <span className="ov-count">{g.rows.length} {tr("ov.unit.rules")}</span>
         {g.pre.length > 0 && <span className="ov-rules-pre" title={tr("ov.preTip")}>{tr("ov.pre")}: {g.pre.map((p, i) => (
           <span key={i} className="ov-mod">{g.ports.length > 1 ? p.port + " " : ""}{p.k === "Q" || p.k === "QinQ" ? tr("ov.preVlan").replace("{v}", p.val) : `${p.label} ${p.val}`.trim()}</span>))}</span>}
@@ -1801,13 +1800,12 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
           <thead><tr><th className="n">#</th><th>{tr("ov.col.cond")}</th><th>{tr("ov.col.act")}</th><th className="has-tip" title={tr("ov.noteSrcTip")}>{tr("ov.col.note")}</th></tr></thead>
           <tbody>
             {g.rows.map((r) => (
-              <tr key={r.key + r.chain} className={r.unreachable ? "dead" : ""}>
+              <tr key={r.key} className={r.unreachable ? "dead" : ""}>
                 <td className="n">{r.n}</td>
                 <td className="cond">
                   {r.conds.length === 0 ? <span className="ov-rest">{tr("ov.rest")}</span>
                     : r.conds.map((s, i) => <React.Fragment key={i}>{i > 0 && <> <span className="ov-op and">{tr("crit.and")}</span> </>}<Step s={s} /></React.Fragment>)}
                   {r.tags.map((tg) => <span key={tg} className={"ov-tag " + tg} title={tr(tagTip[tg])}>{tr(tagLabel[tg])}</span>)}
-                  {g.chains > 1 && <span className="ov-tag chain">chain {r.chain}</span>}
                 </td>
                 <td className="act">{r.acts.length === 0 ? <span className="ov-act none" title={tr("ov.actNoneTip")}>{tr("ov.actNone")}</span>
                   : r.acts.map((a, i) => <React.Fragment key={i}>{i > 0 && <span className="ov-op">+</span>}<Act a={a} /></React.Fragment>)}</td>
@@ -1823,7 +1821,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
   const tr = t || ((k) => k);
   const info = useMemo(() => describeDoc(doc, tr, hbTargets), [doc, lang, hbTargets]);
   const rules = useMemo(() => docRules(doc, { t: tr, hbTargets, deviceFilters }), [doc, lang, hbTargets, deviceFilters]);
-  const [openTables, setOpenTables] = React.useState({}); // Overview: the ingress tables the reader opened (all folded by default, 2.337.0)
+  const [openTables, setOpenTables] = React.useState({}); // Overview: the tables the reader opened, by group key (all folded by default, 2.337.0)
 
   /* templateName holds the English title -- it is the key the gallery is looked
      up by -- so anything shown to the reader goes through tmplText. */
@@ -1911,7 +1909,7 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
         </div>
       )}
 
-      {/* The filters and chains as one rules table per ingress (Studio 2.330.0; the
+      {/* The filters and chains as rules tables, one per chain (Studio 2.330.0; per ingress until 2.455.0; the
           user: 首頁原本呈現的篩選器跟鏈結 能否幫我改成ACL): what the device does with a
           packet, top to bottom, first match wins. The picture of each chain is still
           on the Chains tab. */}
@@ -1920,18 +1918,18 @@ function OverviewTab({ doc, docSource, templateName, onGoto, lang, t, loggedIn, 
           <h3 className="ov-h3">{tr("ov.rules")} <span className="ov-count">{rules.rows}</span>
             {rules.groups.length > 1 && (
               <span className="ov-tools">
-                <button className="ov-collapse" onClick={() => setOpenTables(Object.fromEntries(rules.groups.map((g) => [g.ingress, true])))}>{tr("ov.expandAll")}</button>
-                <button className="ov-collapse" onClick={() => setOpenTables(Object.fromEntries(rules.groups.map((g) => [g.ingress, false])))}>{tr("ov.collapseAll")}</button>
+                <button className="ov-collapse" onClick={() => setOpenTables(Object.fromEntries(rules.groups.map((g) => [g.key, true])))}>{tr("ov.expandAll")}</button>
+                <button className="ov-collapse" onClick={() => setOpenTables(Object.fromEntries(rules.groups.map((g) => [g.key, false])))}>{tr("ov.collapseAll")}</button>
               </span>
             )}
           </h3>
-          <p className="ov-rules-note">{tr("ov.rulesNote")}</p>
+          <p className="ov-rules-note">{tr("ov.rulesNote")}{rules.shared && " " + tr("ov.rulesShared")}</p>
           {/* every table folded until the reader opens one, or opens them all
               (2.337.0; the user: 預設首頁的規則表改成全部收合 -- 2.331.0 had them
               all open) */}
           {rules.groups.map((g) => (
-            <RulesTable key={g.ingress} group={g} tr={tr} portDescs={portDescs}
-              open={openTables[g.ingress] ?? false} onToggle={() => setOpenTables((o) => ({ ...o, [g.ingress]: !(o[g.ingress] ?? false) }))} />
+            <RulesTable key={g.key} group={g} tr={tr} portDescs={portDescs}
+              open={openTables[g.key] ?? false} onToggle={() => setOpenTables((o) => ({ ...o, [g.key]: !(o[g.key] ?? false) }))} />
           ))}
           {rules.unusedFilters.length > 0 && (
             <p className="ov-rules-unused">{tr("ov.unusedFilters")}: {rules.unusedFilters.map((f) => (

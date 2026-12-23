@@ -337,6 +337,11 @@ blocks nothing. Over the 323 chains at hand it names only the user's UG/CS fall-
 which are dead for real. `test.js` holds it against every outcome of 400 random tables;
 `/data/release-tools/rulewarn.mjs BOX RUN.xml` checks the page, writing nothing.
 
+**The Overview has a table per chain too since 2.455.0** (the user, the same day: Grism首頁規則表 不要把chain合併評估).
+`docRules()` used to put the chains of one ingress in one table with the rows numbered on; each chain runs by itself, so
+a group is one chain now (`key` = ingress#nth, which the open tables go by across a reload) and `shared` has the page say
+that once where a port has several.
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

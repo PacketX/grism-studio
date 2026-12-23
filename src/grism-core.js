@@ -1518,18 +1518,19 @@ export const pageProblem = (p, lang) => (p && lang === "zh-TW" ? { ...p, msg: pa
 
 export function docRules(doc, ctx = {}) {
   const filters = doc?.filters ?? [], outputs = doc?.outputs ?? [];
-  const groups = [];
-  (doc?.chains ?? []).forEach((c, i) => {
+  /* A table per chain, as the chains tab has them (2.455.0; the user: Grism首頁規則表 不要把chain合併評估). Chains on one
+     port used to share a table, their rows numbered on as if the first match of all of them decided, where each chain
+     runs by itself. `key` names a table by its ingress and which chain of that ingress it is, so a table the reader
+     opened stays open when the file is loaded again (a chain's cid is new at every load). */
+  const nth = {};
+  const groups = (doc?.chains ?? []).map((c, i) => {
     const ingress = String(c.ports || "P0").split(",").map((s) => s.trim()).filter(Boolean).join(", ");
-    let g = groups.find((x) => x.ingress === ingress);
-    if (!g) { g = { ingress, ports: ingress.split(", "), chains: 0, cids: [], pre: [], rows: [], desc: "" }; groups.push(g); }
-    g.chains++;
-    g.cids.push(c.cid);   // what a link from the table opens in the chains tab
+    nth[ingress] = (nth[ingress] || 0) + 1;
     // the comment above the <chain> ("packets from V101 (Left UG_1)") names the
     // table; a module's marker comment (grism-module acl#1 {...}) is not a name
-    const desc = String(c._comment || "").trim();
-    if (desc && !/^grism-module\b/.test(desc) && !g.desc.includes(desc)) g.desc = g.desc ? g.desc + " / " + desc : desc;
-    chainRules(c, { ...ctx, filters, outputs }).forEach((r) => g.rows.push({ ...r, chain: i + 1, cid: c.cid }));
+    const said = String(c._comment || "").trim();
+    return { key: `${ingress}#${nth[ingress]}`, ingress, ports: ingress.split(", "), cid: c.cid, pre: [], desc: /^grism-module\b/.test(said) ? "" : said,
+      rows: chainRules(c, { ...ctx, filters, outputs }).map((r) => ({ ...r, chain: i + 1, cid: c.cid })) };
   });
   groups.forEach((g) => {
     g.rows.forEach((r, i) => { r.n = i + 1; });
@@ -1543,7 +1544,8 @@ export function docRules(doc, ctx = {}) {
   const used = new Set();
   (doc?.chains ?? []).forEach((c) => (function w(n) { if (!n || n.t !== "branch") return; fidTokens(n.fids).forEach((k) => used.add(k.id)); w(n.match); w(n.notmatch); })(c.tree));
   const unusedFilters = filters.filter((f) => !used.has("F" + f.id)).map((f) => ({ id: "F" + f.id, name: f.name || f.alt || "" }));
-  return { groups, unusedFilters, rows: groups.reduce((n, g) => n + g.rows.length, 0) };
+  // `shared`: some port has more than one chain, which the page says once above the tables
+  return { groups, unusedFilters, rows: groups.reduce((n, g) => n + g.rows.length, 0), shared: Object.values(nth).some((n) => n > 1) };
 }
 
 // Resolve a fids expression (e.g. "F1", "F1,!F3") to a readable name string

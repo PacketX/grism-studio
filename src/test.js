@@ -6546,7 +6546,9 @@ group("rules table (docRules)");
     <chain><in>P2</in><out>P3,P4</out></chain>
   </run>`).doc);
   const r = C.docRules(d, { t: en });
-  check("one table per ingress, chains on the same port in one table", r.groups.length === 2 && r.groups[0].ingress === "P1" && r.groups[1].ingress === "P2" && r.groups[1].chains === 2);
+  check("one table per chain, chains on the same port apart (2.455.0)", r.groups.map((g) => g.ingress).join() === "P1,P2,P2" && r.groups.map((g) => g.key).join() === "P1#1,P2#1,P2#2" && r.shared);
+  check("each table counts its own rows from 1", r.groups.every((g) => g.rows.every((x, i) => x.n === i + 1)));
+  check("nothing is said of shared ports where there is none", !C.docRules({ ...d, chains: d.chains.slice(0, 2) }, { t: en }).shared);
   const p1 = r.groups[0].rows;
   check("every root-to-leaf path is a row, match side first", p1.length === 7 && r.rows === 10);
   const conds = (row) => row.conds.map((s) => s.fids).join(" ");
@@ -6559,11 +6561,10 @@ group("rules table (docRules)");
   check("the ladder's other arm", conds(p1[4]) === "!F10 F5" && p1[4].acts[0].id === "O13");
   check("the root's notmatch is the last row, with no condition left", p1[6].conds.length === 0 && p1[6].acts.length === 0 && p1[6].tags.length === 0);
   check("a state filter alone makes nothing unreachable here", p1.every((x) => !x.unreachable));
-  const p2 = r.groups[1].rows;
-  check("a plain forward is one row; a two-port out is a duplicate", p2.length === 3 && p2[2].acts[0].kind === "ports" && p2[2].acts[0].mode === "duplicate" && p2[2].acts[0].ports.join() === "P3,P4" && p2[2].chain === 3);
+  const p2 = r.groups[1].rows, p3 = r.groups[2].rows;
+  check("a plain forward is one row; a two-port out is a duplicate", p2.length === 2 && p3.length === 1 && p3[0].acts[0].kind === "ports" && p3[0].acts[0].mode === "duplicate" && p3[0].acts[0].ports.join() === "P3,P4" && p3[0].chain === 3);
   check("filters no chain names are listed", r.unusedFilters.length === 1 && r.unusedFilters[0].id === "F100");
-  check("each table and row knows its chain's cid, what the links open", r.groups[0].cids.length === 1 && r.groups[0].cids[0] === d.chains[0].cid &&
-    r.groups[1].cids.length === 2 && p2[0].cid === d.chains[1].cid && p2[2].cid === d.chains[2].cid);
+  check("each table and row knows its chain's cid", r.groups.every((g, i) => g.cid === d.chains[i].cid && g.rows.every((x) => x.cid === g.cid)));
   // the step's note typed in the chain editor is the <fid>'s alt: it round-trips and the table shows it
   {
     const d2 = JSON.parse(JSON.stringify(d));
@@ -6609,7 +6610,7 @@ group("rules table (docRules)");
     v[11].conds.length === 0 && v[11].unreachable && v[11].tags.includes("unreachable") && v.slice(0, 11).every((x) => !x.unreachable));
   check("the heartbeat rows are tagged state, the list and protocol rows above them are not",
     v.slice(3, 11).every((x) => x.tags.includes("state")) && v.slice(0, 3).every((x) => !x.tags.includes("state")));
-  check("the i18n keys the table uses exist in both languages", ["ov.rules", "ov.rulesNote", "ov.rest", "ov.actNone", "ov.tag.unreachable", "ov.preVlan", "ov.chainsOn", "ov.unusedFilters", "ov.expandAll", "ov.collapseAll"]
+  check("the i18n keys the table uses exist in both languages", ["ov.rules", "ov.rulesNote", "ov.rest", "ov.actNone", "ov.tag.unreachable", "ov.preVlan", "ov.rulesShared", "ov.unusedFilters", "ov.expandAll", "ov.collapseAll"]
     .every((k) => I18N.en[k] && I18N["zh-TW"][k]));
 
   // the notes: a fid's alt, else the comment beside it (the hand-written files' only labels),

@@ -99,9 +99,9 @@ Once a configuration is loaded, this page says in plain words what it does: how 
 
 The inferred purpose is read from the configuration's structure, and its first line names the device's role — MEC breakout (which port strips GTP, which edge host it goes to, which port wraps it again, whether a cell decides), or an SD-WAN tunnel (L2GRE / VXLAN, which ports, the tunnel's VLAN, single-armed or not, linkdown failover) — followed by structural observations such as bidirectional forwarding, load balancing or drops. It is an inference; the rules below are exact. With a template loaded, this is the template's own description.
 
-**Rules** — one table per ingress port, unfolded the way the engine walks a chain: **read top to bottom, the first row that matches decides**. Each row gives the conditions it needs, the action (which port or output, drop, or not forwarded) and a note; the last row, "anything else", is where what matched nothing above goes.
+**Rules** — one table per chain, under its ingress port, unfolded the way the engine walks a chain: **read top to bottom, the first row that matches decides**. Each row gives the conditions it needs, the action (which port or output, drop, or not forwarded) and a note; the last row, "anything else", is where what matched nothing above goes.
 
-- Several chains on one port share a table marked "N chains, all evaluated" — every one of them runs, so their rows can fire together. Ingress processing (adding a VLAN tag, say) is written in the table's header.
+- Several chains on one port have a table each, numbered from 1; every chain runs by itself, so rows of different tables can fire together. Ingress processing (adding a VLAN tag, say) is written in the table's header.
 - Tags beside a condition: **state** (a link, a heartbeat: the device's state, the same for every packet at a given moment), **session** (decided on a flow's first packet), **list** (kept in another configuration file or on the device).
 - **Unreachable**: a row that no state of the device reaches is dimmed and tagged unreachable — the conditions it would need were all taken by the rows above it.
 - The **note** column is the `alt` of the row's last filter step (the chain picture's "Note (alt)" field), else the XML comment beside it, else the step above; hover a note for where it came from.

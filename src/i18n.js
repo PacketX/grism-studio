@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.454.0";
+export const STUDIO_VERSION = "2.455.0";
 
 export const I18N = {
   en: {
@@ -967,8 +967,8 @@ export const I18N = {
     "ov.editFilters": "edit filters →", "ov.editChains": "edit chains →",
     // the rules table (the filters and chains read as an ACL)
     "ov.rules": "Rules", "ov.unit.rules": "rules", "ov.expandAll": "expand all", "ov.collapseAll": "collapse all",
-    "ov.rulesNote": "Per ingress port, top to bottom: the first row that matches decides; no action means not forwarded.",
-    "ov.ingress": "in on", "ov.chainsOn": "{n} chains, all evaluated", "ov.chainsOnTip": "Several chains take this port: every one of them runs, so their rows can fire together.",
+    "ov.rulesNote": "One table per chain, top to bottom: the first row that matches decides; no action means not forwarded.", "ov.rulesShared": "Where a port has several chains, each runs by itself.",
+    "ov.ingress": "in on",
     "ov.pre": "at ingress", "ov.preTip": "Done to every packet of this port before any rule sees it.", "ov.preVlan": "add VLAN {v}",
     "ov.col.cond": "Conditions", "ov.col.act": "Action", "ov.col.note": "Note",
     "ov.noteSrcTip": "Source, in order: the alt of the row's last passed <fid>, else the XML comment beside it, else the step above. Hover a note for its own source.",
@@ -2395,8 +2395,8 @@ export const I18N = {
     "ov.editFilters": "編輯篩選器 →", "ov.editChains": "編輯鏈結 →",
     // the rules table (the filters and chains read as an ACL)
     "ov.rules": "規則表", "ov.unit.rules": "列", "ov.expandAll": "全部展開", "ov.collapseAll": "全部收合",
-    "ov.rulesNote": "每個入口由上往下讀,第一列命中生效;沒有動作表示不轉送。",
-    "ov.ingress": "入口", "ov.chainsOn": "{n} 條鏈結同時評估", "ov.chainsOnTip": "這個埠有多條鏈結,每一條都會跑,所以它們的列可能同時命中。",
+    "ov.rulesNote": "每條鏈結一張表,由上往下讀,第一列命中生效;沒有動作表示不轉送。", "ov.rulesShared": "同一個入口有多條鏈結時,各自獨立執行。",
+    "ov.ingress": "入口",
     "ov.pre": "入口前處理", "ov.preTip": "這個埠的每個封包在任何規則之前先做的事。", "ov.preVlan": "加 VLAN {v}",
     "ov.col.cond": "條件", "ov.col.act": "動作", "ov.col.note": "說明",
     "ov.noteSrcTip": "來源依序:這列最後通過的 <fid> 的 alt;沒有就取它旁邊的 XML 註解;再沒有就沿用上一層。滑鼠停在說明上可看該列的來源。",
