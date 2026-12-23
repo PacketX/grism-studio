@@ -4,7 +4,7 @@ GRISM Studio is the web interface of the GRISM packet broker. Open it in a brows
 
 Enter the device's management IP in the browser; the factory default is `192.168.1.150`. The device redirects to `https://192.168.1.150/grism-studio/` by itself (HTTP is redirected to HTTPS too).
 
-This manual covers GRISM Studio 2.451 (firmware 6.6.261220.1 / 7.6.261220.1; what is marked as needing a newer engine comes with the next firmware). Most screens are Studio 2.388 to 2.451 (the MEC mapping table is an earlier one), mostly on a T12S-MEC and a Q8; other models differ in their port count and settings sections.
+This manual covers GRISM Studio 2.453. Firmware 6.6.261220.1 / 7.6.261220.1 carries an earlier Studio, whose top bar is laid out differently (see 1.2); what is marked as needing a newer engine comes with the next firmware. The screens are from a T12S-MEC and a Q8; other models differ in their port count and settings sections.
 
 ---
 
@@ -40,20 +40,29 @@ A button above your level is greyed out, and pressing it anyway names the level 
 
 ### 1.2 Layout
 
-The top navigation has four workspaces; click one to open its tabs:
+Two rows stay at the top and do not move as you change pages:
+
+![The two rows: the workspaces, the alerts bell and the account menu above; the workspace's tabs and the configuration's tools below](img/manual/en/bar.png)
+
+- **Upper row**: the three workspaces (Pipeline, Traffic, System), with the alerts bell and the account menu on the right.
+- **Lower row**: every tab of the present workspace, always in view; click one to go there. In the Pipeline its right end holds the tools of the open configuration: undo / redo, "valid" or the number of problems, and load running (which the Overview has too).
 
 | Workspace | Purpose |
 |---|---|
-| **Overview** | What the loaded configuration does, in words |
+| **Overview** | What the loaded configuration does, in words; click **GRISM STUDIO** at the top left to open it |
 | **Pipeline** | The main editing workspace |
 | **Traffic** | Live interfaces, sessions, services, countries, the MEC mapping table |
 | **System** | Device status, log, settings |
 
+Each workspace remembers the tab it was left on: go to another workspace and back, and you are on the same page.
+
+> 💡 Studio 2.452 and earlier have a single row: a workspace's tabs open beside it when it is clicked, and Inputs, Outputs and Actions are inside a further "Advanced" group. What they do is the same.
+
 ### 1.3 The toolbar
 
-**Load device config** — fetches the running configuration and opens it for editing. If there are unsubmitted changes, it asks first. The **▾** joined to it opens the configuration file menu: edit run.xml or one of run1.xml–run15.xml, and add, upload, download or delete them (see 3.8). When the open file is not run.xml, the button names it.
+**Load running** — fetches the running configuration and opens it for editing. If there are unsubmitted changes, it asks first. The **▾** joined to it opens the configuration file menu: edit run.xml or one of run1.xml–run15.xml, and add, upload, download or delete them (see 3.8). When the open file is not run.xml, the button names it.
 
-To its right is the **sync indicator**:
+The button carries the **sync indicator**:
 
 - **In sync** — what you are editing is exactly what the device runs
 - **Unapplied changes** — something was edited but not submitted (edits in the MEC form not yet applied count too)
@@ -174,9 +183,7 @@ Deleting a filter selects the **next** one (not the first). Inputs, outputs, act
 
 **Filters of other configuration files** — the filters of the device's other files (run1.xml and the like, usually big lists) are listed below the document's under "In run1.xml" and similar headings; one opens **read-only**, with the chains of the open file that use it. To change it press "**Edit in run1.xml**": the editor opens that file with the filter picked, and "**← back to run.xml**" appears beside the load button to return where you were. A file over 1 MB lists its filter ids only. A new filter's id skips the ids the other files use; an id defined in two files is flagged.
 
-### 3.3 Advanced: inputs, outputs, actions
-
-These three tabs sit in the "Advanced" group and show when it is opened.
+### 3.3 Inputs, outputs, actions
 
 **Inputs** — traffic sources that are not physical ports: a pcap replay (`replayPcap`), a traffic generator.
 
@@ -296,9 +303,9 @@ Besides run.xml a device can hold **run1.xml to run15.xml**, usually big lists (
 
 **Which filters a chain can use** follows from the reading order: the engine reads run1.xml to run15.xml in turn and run.xml last. So run.xml's chains can use any list's filters; a chain written in runN.xml can only use filters above it in the same file, filters of a lower-numbered file, or a later file's list when that one loads live (see "Live filter updates" in 6.3). A submit naming a filter that cannot be reached is refused, with the reason.
 
-![The ▾ beside Load device config: the configuration file menu](img/manual/en/runfile-menu.png)
+![The ▾ beside load running: the configuration file menu](img/manual/en/runfile-menu.png)
 
-- **Switch**: the ▾ beside Load device config lists each file with its size; click one to edit it instead (with unsubmitted changes it asks first). A file over **1 MB** is greyed out: it cannot be opened in the editor but can be downloaded; a file that has grown past 1 MB since it was opened loads run.xml instead at the next load, saying why.
+- **Switch**: the ▾ beside load running lists each file with its size; click one to edit it instead (with unsubmitted changes it asks first). A file over **1 MB** is greyed out: it cannot be opened in the editor but can be downloaded; a file that has grown past 1 MB since it was opened loads run.xml instead at the next load, saying why.
 - **Download / delete**: the ↓ and ✕ at the end of each row. A delete asks first; deleting the file being edited opens run.xml. Deleting a list does not take its filters out of the engine at once: that waits for the device's next reload of its configuration.
 - **Add a file**: opens an empty runN.xml (the first unused number), which exists only in the browser until submitted — the menu marks it "new, not submitted" — and is written to the device by a submit from Export.
 - **Upload a file**: pick a local XML whose first element is `<run>`; a file named run1–run15.xml keeps its name, any other takes the first free one; a name already there becomes "upload and replace" with the old file's size. A big file is streamed with progress (pywww 1.50.39 / 1.48.44 and later; an older device takes up to 16 MB), and the upload is done once the device lists the new file.
@@ -333,7 +340,7 @@ Placed between the base stations (eNB / gNB) and the core (EPC / 5GC), GRISM can
 
 ### 4.2 Setting it up with the module
 
-**Step 1: put the module on the device.** System → Settings → **Modules**, **Apply** on the "MEC breakout" card and confirm. Nothing the device forwards changes yet; the pipeline page merely gets a **MEC** tab in front. **Release** is on the same card.
+**Step 1: put the module on the device.** System → Settings → **Modules**, **Apply** on the "MEC breakout" card and confirm. Nothing the device forwards changes yet; the Pipeline merely gets a **MEC** tab in front, with the tabs from Chains to Export folded into "**Editor**" beside it (a click opens them). **Release** is on the same card.
 
 ![Settings → Modules: the MEC module card, Apply and Release](img/manual/en/mec-set-modules.png)
 
@@ -449,7 +456,7 @@ Needs a session. Every tab has an auto-refresh interval (10 s by default).
 | **Interfaces** | each port's link, rate, packets, bytes, errors, drops; disabled ports are greyed, virtual and physical ports listed together. On models with a switch (Q16, Q8) a V port the engine sends to while the switch's port has no link is tagged "not sent": the output columns count what the engine sent, and none of it left the device |
 | **Sessions** | the IPv4 / IPv6 session tables: totals, live count, NetFlow records, protocol and port distribution |
 | **Services** | services recognised by port. Click a row for the hosts behind it (top 100 by traffic), public and private apart |
-| **Countries** | packets, bytes, flows and share per country. By default each flow counts under the country of both its ends; give the ports a side (Settings › Interfaces) or list the local networks (Settings › Packet handling › Flow tracking) and it counts the remote end alone, inbound and outbound apart, with "local to local" listed beside. The same card takes the ports to count (none selected is every port). The rules are in [Traffic by country](/en/tech-country.md) |
+| **Countries** | packets, bytes, flows and share per country. By default each flow counts under the country of both its ends; give the ports a side (Settings › Interfaces) or list the local networks, IPv4 or IPv6 (Settings › Packet handling › Flow tracking) and it counts the remote end alone, inbound and outbound apart, with "local to local" listed beside. The same card takes the ports to count (none selected is every port). The rules are in [Traffic by country](/en/tech-country.md) |
 | **L2GRE mapping** | only with L2GRE mapping enabled |
 | **MEC mapping table** | only with S1AP/NGAP correlation enabled: each UE's address, base station, cell, uplink and downlink tunnels and traffic; sortable by column, filterable by address or idle time |
 | **Blocked** | only with the firewall syslog block (grism_syslogd, see 6.3) enabled: the connections a firewall reported blocked and held for now, with the seconds each has left, soonest first; 20 a page, searchable by address, `ip:port`, port, protocol or filter. When the table is nearly full or has begun replacing entries, it advises raising the filter's `tuple5_live_hashtable_size` or shortening the hold time |
@@ -624,7 +631,7 @@ Above the list is a `MANIFEST.txt` link recording which firmware the dumps belon
 
 ### Upload a filter list
 
-1. Pipeline → the **▾** beside Load device config → **upload a file**
+1. Pipeline → the **▾** beside load running → **upload a file**
 2. Pick the file (an XML whose first element is `<run>`) → check the name it goes in under (run1.xml, say) → upload
 3. Use its filters in run.xml's chains: the condition list of the rules table has them under the device's lists
 4. The **Filters** tab's match counters show the list at work
