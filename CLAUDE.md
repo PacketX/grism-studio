@@ -302,6 +302,22 @@ beside its button and folded again on a second click: measured on a Q8, opening
 of the box's own, putting nothing on the box), `navmgr.mjs` through a manager,
 `ganav.mjs` GRISM-A.
 
+## What the page says itself, in the page's language (2.453.1, 2026-12-23)
+
+The checks in `grism-core.js` (`VAL`, `filterProblems`, `captureProblems`,
+`loggingProblems`, the XML checks, ...) write English and the page used to draw it
+as it was, on the Chinese page too. They still write English -- `test.js` and the
+exports go by it -- and **whatever draws one passes it through `pageMsg(text, lang)`**
+(`PAGE_MSG_ZH`, then `deviceMsg` for what the device said; a row handed `t` alone uses
+`t.lang`). `test.js` collects every message out of the two source files and fails on
+one with no Chinese text, on a list that draws one raw, and on Chinese in an English
+entry of either word table (the GRISM-A page named its own pages in Chinese there).
+Still English on the Chinese page: the field labels, the words of the browser's XML
+parser, and refusals of the device that `DEV_MSG_ZH` does not know.
+`/data/release-tools/zhmsgs.mjs BOX` brings the messages up in a browser and
+`enzh.mjs URL [grism|grisma]` lists the text in the other language on every page
+(both take `DIST=dist`).
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

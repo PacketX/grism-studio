@@ -7069,6 +7069,35 @@ group("ACL module tables");
 
 
 /* ---------- GRISM-A: the configuration text ---------- */
+group("what the page's own checks say, in Chinese (2.453.1)");
+{
+  const han = /[\u4e00-\u9fff]/;
+  const core = readFileSync(new URL("./grism-core.js", import.meta.url), "utf8"), page = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8");
+  // every message written in the source, a ${...} in it standing for some value
+  const said = new Set();
+  const add = (x) => said.add(x.replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, "7"));
+  const each = (src, re) => { for (const m of src.matchAll(re)) add(m[2]); };
+  each(core, /\bmsg: (["`])((?:(?!\1).)+)\1/g);
+  each(core, /\bwarnings\.push\((["`])((?:(?!\1).)+)\1/g);
+  each(core.slice(core.indexOf("export function xmlError"), core.indexOf("export function grismXmlProblems")), /(?:return|:) (["`])((?:(?!\1).){6,})\1/g);
+  each(core, /throw new Error\((["`])((?:XML|no <run>|tags)(?:(?!\1).)+)\1/g);
+  each(page, /\b(?:probs|w)\.push\(\{(?:(?!msg:).)*msg: (["`])((?:(?!\1).)+)\1/g);
+  for (const k of Object.keys(C.VAL)) { const m = C.VAL[k]("?_?"); if (m) add(m); }
+  add(C.findIdProblem("x")); add(C.VAL.str("")); add(C.VAL.regex(""));
+  const left = [...said].filter((x) => !han.test(C.pageMsg(x, "zh-TW")));
+  check(`every one of the ${said.size} messages has a Chinese text`, said.size > 70 && left.length === 0, left.join(" | "));
+  if (left.length || said.size <= 70) console.log("   ", said.size, left);
+  check("English stays as it is written", [...said].every((x) => C.pageMsg(x, "en") === x));
+  check("a value in a message is kept", C.pageMsg("invalid port 70000", "zh-TW") === "埠號不正確:70000" && C.pageMsg('unknown find field "ip.adr"', "zh-TW") === "不認得的條件欄位「ip.adr」"
+    && C.pageMsg('<find id="x"> is not a value the schema allows', "zh-TW") === "<find> 的 id 不能是「x」" && C.pageMsg("port must look like P1", "zh-TW") === "埠要像 P1 這樣");
+  check("what the device says still goes through its own table", C.pageMsg("duplicate filter id", "zh-TW") === C.deviceMsg("duplicate filter id", "zh-TW") && C.pageMsg("something new", "zh-TW") === "something new");
+  check("the capture page's four checks", C.captureProblems({ ports: [], stl: 0, storage: "", dir: "" }).every((p) => han.test(C.pageMsg(p.msg, "zh-TW"))));
+  check("the word function says its language", makeT("zh-TW").lang === "zh-TW" && makeT("en").lang === "en");
+  // no list or field may draw a message without passing it through
+  check("the page draws no message raw", !/— \{p\.msg\}|>\{p\.msg\}<|className="(?:row-err|id-err|login-err)">\{(?:err|idErr|login\.err)\}/.test(page));
+  check("the browser's parser error is cut to where and what", C.pageMsg("This page contains the following errors:error on line 44 at column 11: Unexpected end of streamBelow is a rendering of the page up to the first error.", "zh-TW") === "第 44 行第 11 欄:Unexpected end of stream");
+}
+
 group("GRISM-A configuration text");
 {
   const T = `match-mode v4
@@ -7525,6 +7554,9 @@ group("GRISM-A words");
 {
   const en = Object.keys(AI18N.en), zh = Object.keys(AI18N["zh-TW"]);
   check("both languages have the same keys", en.length === zh.length && en.every((k) => k in AI18N["zh-TW"]));
+  // a page or a button is named as the English page names it (2.453.1); 中文 is the language's own name
+  check("no English entry holds Chinese", en.filter((k) => k !== "mail.langZh" && /[\u4e00-\u9fff]/.test(AI18N.en[k])).length === 0);
+  check("nor does the device Studio's English", Object.keys(I18N.en).filter((k) => k !== "set.mailLangZh" && /[\u4e00-\u9fff]/.test(I18N.en[k])).length === 0);
   check("no Chinese entry still holds the English text", en.filter((k) => AI18N.en[k] === AI18N["zh-TW"][k]
     && /[a-z]{4}/.test(AI18N.en[k]) && !["app.title", "cfg.openflow"].includes(k)).length === 0);
   const src = readFileSync(new URL("./grisma/GrismA.jsx", import.meta.url), "utf8");

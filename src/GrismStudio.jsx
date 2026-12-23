@@ -9,7 +9,7 @@ import SystemLogTab from "./SystemLog.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
-  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsVersChoices, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg,
+  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsVersChoices, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg, pageMsg, pageProblem,
   buildArgsConfigSet, buildInTunnelsConfigSet, buildPortConfigSet, buildServicesConfigSet,
   cUpdate, removeTestKeeping, chainProblems, changedPorts, sideChangedPorts, changedServices, deviceFilterList, deviceOnlyFilters, runXmlFilterIds, diffDoc, docSnapshot, isDeviceFilterId,
   buildHeartbeatConfigSet, buildServiceExtrasConfigSet, currentTimezone, heartbeatProblems,
@@ -1310,7 +1310,7 @@ export default function GrismStudio() {
                   <ul className="problem-list">
                     {allProblems.map((p, i) => (
                       <li key={"p" + i} onClick={() => { gotoScope(p.scope); setHealthOpen(false); }}>
-                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}
+                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {pageMsg(p.msg, lang)}
                       </li>
                     ))}
                   </ul>
@@ -1319,7 +1319,7 @@ export default function GrismStudio() {
                   <ul className="problem-list warn-list">
                     {allWarnings.map((p, i) => (
                       <li key={"w" + i} onClick={() => { gotoScope(p.scope); setHealthOpen(false); }}>
-                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}
+                        <code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {pageMsg(p.msg, lang)}
                       </li>
                     ))}
                   </ul>
@@ -1387,9 +1387,9 @@ export default function GrismStudio() {
       </div>
       {signedOutNotice && <div className="load-banner">{signedOutNotice}</div>}
       {login.ro && <div className="load-banner warn">{t("login.readOnlyBanner")}</div>}
-      {load.state === "error" && <div className="load-banner err">{t("banner.loadFailed")}: {load.msg}.{" "}
+      {load.state === "error" && <div className="load-banner err">{t("banner.loadFailed")}: {pageMsg(load.msg, lang)}.{" "}
         {load.cleared ? t("banner.clearedNotDevice") : t("banner.checkSignedIn")}</div>}
-      {load.state === "ok" && load.msg.includes("warning") && <div className="load-banner warn">{load.msg} — {t("banner.someUnrecognised")}</div>}
+      {load.state === "ok" && load.msg.includes("warning") && <div className="load-banner warn">{pageMsg(load.msg, lang)} — {t("banner.someUnrecognised")}</div>}
       {/* An empty canvas right after signing in is ambiguous — say the device has
           nothing configured, so it does not read as a load that silently failed. */}
       {load.state === "ok" && load.empty && <div className="load-banner">{t("banner.deviceEmpty")}</div>}
@@ -1413,7 +1413,7 @@ export default function GrismStudio() {
                 <input type="password" value={login.pass}
                   onChange={(e) => setLogin((l) => ({ ...l, pass: e.target.value }))}
                   onKeyDown={(e) => { if (e.key === "Enter" && !login.busy) doLogin(login.user, login.pass); }} /></label>
-              {login.err && <p className="login-err">{login.err}</p>}
+              {login.err && <p className="login-err">{pageMsg(login.err, lang)}</p>}
               <button className="primary login-submit" disabled={login.busy || !login.user}
                 onClick={() => doLogin(login.user, login.pass)}>
                 {login.busy ? t("login.signingIn") : t("login.signIn")}</button>
@@ -5251,7 +5251,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               <CountryPorts cfg={rawCfg} descs={portDescs} nets={sys.countryLocalNetworks} value={sys.countryPorts} onChange={(v) => setSysField("countryPorts", v)} tr={tr} />
               {flowProblems(sys).length > 0 && (
                 <ul className="problem-list">
-                  {flowProblems(sys).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
+                  {flowProblems(sys).map((p, i) => <li key={i}><code>{p.scope}</code> — {pageMsg(p.msg, lang)}</li>)}
                 </ul>
               )}
               <div className="set-actions">
@@ -5415,7 +5415,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
 
               {heartbeatProblems({ ...hb, targets: hb.targets.filter((t) => t.enable) }).length > 0 && (
                 <ul className="problem-list">
-                  {heartbeatProblems({ ...hb, targets: hb.targets.filter((t) => t.enable) }).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
+                  {heartbeatProblems({ ...hb, targets: hb.targets.filter((t) => t.enable) }).map((p, i) => <li key={i}><code>{p.scope}</code> — {pageMsg(p.msg, lang)}</li>)}
                 </ul>
               )}
               <div className="set-actions">
@@ -5690,7 +5690,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                   </div>
                   {flowServiceProblems(list).length > 0 && (
                     <ul className="problem-list">
-                      {flowServiceProblems(list).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
+                      {flowServiceProblems(list).map((p, i) => <li key={i}><code>{p.scope}</code> — {pageMsg(p.msg, lang)}</li>)}
                     </ul>
                   )}
                   <div className="set-actions">
@@ -5830,7 +5830,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
             ))}
             {viewsProblems(views).length > 0 && (
               <ul className="problem-list">
-                {viewsProblems(views).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
+                {viewsProblems(views).map((p, i) => <li key={i}><code>{p.scope}</code> — {pageMsg(p.msg, lang)}</li>)}
               </ul>
             )}
             <div className="set-actions">
@@ -6091,7 +6091,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
 
               {loggingProblems(lg).length > 0 && (
                 <ul className="problem-list">
-                  {loggingProblems(lg).map((p, i) => <li key={i}><code>{p.scope}</code> — {p.msg}</li>)}
+                  {loggingProblems(lg).map((p, i) => <li key={i}><code>{p.scope}</code> — {pageMsg(p.msg, lang)}</li>)}
                 </ul>
               )}
               <div className="set-actions">
@@ -9274,7 +9274,7 @@ function CaptureTab({ loggedIn, t, lang, ports, portDescs = {}, filterIds, doc, 
             {" · "}{tr("cap.free")} <span className="mono">{fmtKB(br.volume.available)}</span></>}
         </p>
         {problems.length > 0 && (
-          <ul className="problem-list">{problems.map((p, i) => <li key={i}>{p.msg}</li>)}</ul>
+          <ul className="problem-list">{problems.map((p, i) => <li key={i}>{pageMsg(p.msg, lang)}</li>)}</ul>
         )}
         {/* Not a problem to fix before starting: a capture that may show
             rewritten packets is still worth taking once that is known. */}
@@ -9530,7 +9530,7 @@ function XmlCommentField({ value, onChange, t }) {
   );
 }
 
-function IdField({ prefix, id, siblingIds, onCommit }) {
+function IdField({ prefix, id, siblingIds, onCommit, lang }) {
   const [draft, setDraft] = useState(String(id));
   useEffect(() => { setDraft(String(id)); }, [id]);
   const others = siblingIds.filter((x) => x !== id);
@@ -9551,7 +9551,7 @@ function IdField({ prefix, id, siblingIds, onCommit }) {
           onBlur={commit}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
       </div>
-      {err && <span className="id-err">{err}</span>}
+      {err && <span className="id-err">{pageMsg(err, lang)}</span>}
     </label>
   );
 }
@@ -9648,7 +9648,7 @@ function FilterEditorCard({ doc, setDoc, f, setFilterRoot, hbTargets, portOption
             {tr("flt.usedElsewhere").replace("{where}", usedElsewhere.map((u) => tr("flt.usedElsewhereOne").replace("{file}", u.file).replace("{chains}", u.ins.join("、"))).join(";"))}
           </div>)}
         <div className="filter-meta">
-          <IdField prefix="F" id={f.id} siblingIds={doc.filters.map((x) => x.id)}
+          <IdField lang={tr.lang} prefix="F" id={f.id} siblingIds={doc.filters.map((x) => x.id)}
             onCommit={(newId) => { setDoc((d) => ({ ...d, filters: d.filters.map((x) => x.id === f.id ? { ...x, id: newId } : x) })); onIdChange?.(newId); }} />
           <NameField kind="filter" item={f} t={t} value={f[f.labelAttr ?? "name"] ?? f.name ?? ""}
             onChange={(e) => { const k = f.labelAttr ?? "name"; patchMeta(k === "alt" ? { alt: e.target.value } : { name: e.target.value }); }} />
@@ -10012,8 +10012,8 @@ function FindRow({ node, onChange, onRemove, canRemove, hbTargets, portOptions, 
         onChange={(e) => onChange(node.id, { findId: e.target.value })} />
       <span className="fld-code" title={node.field}>{node.field}</span>
       {canRemove && <button className="icon-btn" onClick={() => onRemove(node.id)} aria-label={tr("common.delete")}>✕</button>}
-      {err && !isEx && <div className="row-err">{err}</div>}
-      {idErr && <div className="row-err">{idErr}</div>}
+      {err && !isEx && <div className="row-err">{pageMsg(err, tr.lang)}</div>}
+      {idErr && <div className="row-err">{pageMsg(idErr, tr.lang)}</div>}
     </div>
   );
 }
@@ -10102,7 +10102,7 @@ function InputsTab({ doc, setDoc, activeInput, setActiveInput, portOptions, port
               onChange={(e) => setScanAttr(a, e.target.value)} />
           ))}
         </span>}
-        {err && <div className="row-err">{err}</div>}
+        {err && <div className="row-err">{pageMsg(err, tr.lang)}</div>}
       </div>
     );
   };
@@ -10293,7 +10293,7 @@ function OutputEditorCard({ doc, setDoc, o, portOptions, portDescs = {}, t, onId
   return (
       <div className="filter-editor">
         <div className="filter-meta">
-          <IdField prefix="O" id={o.id} siblingIds={doc.outputs.map((x) => x.id)}
+          <IdField lang={tr.lang} prefix="O" id={o.id} siblingIds={doc.outputs.map((x) => x.id)}
             onCommit={(newId) => { setDoc((d) => ({ ...d, outputs: d.outputs.map((x) => x.id === o.id ? { ...x, id: newId } : x) })); onIdChange?.(newId); }} />
           <NameField kind="output" item={o} t={t} value={o[o.labelAttr ?? "name"] ?? o.name ?? ""}
             onChange={(e) => { const k = o.labelAttr ?? "name"; patch(k === "alt" ? { alt: e.target.value } : { name: e.target.value }); }} />
@@ -10459,7 +10459,7 @@ function OutputModRow({ mod, onChange, onOp, onAttr, onRemove, t }) {
       <code className="mod-tag">&lt;{mod.k}{isVlanOp ? ` type=${op}` : ""}&gt;</code>
       <div className="spacer" />
       <button className="icon-btn" onClick={() => onRemove(mod.id)} aria-label={tr("out.removeMod")}>✕</button>
-      {err && <div className="row-err">{err}</div>}
+      {err && <div className="row-err">{pageMsg(err, tr.lang)}</div>}
     </div>
   );
 }
@@ -10596,7 +10596,7 @@ function ActionModRow({ mod, onChange, onRemove, onMtu, t }) {
       <code className="mod-tag">&lt;{mod.k}{isMtu ? " mtu" : ""}&gt;</code>
       <div className="spacer" />
       <button className="icon-btn" onClick={() => onRemove(mod.id)} aria-label={tr("out.removeMod")}>✕</button>
-      {err && <div className="row-err">{err}</div>}
+      {err && <div className="row-err">{pageMsg(err, tr.lang)}</div>}
     </div>
   );
 }
@@ -12077,7 +12077,7 @@ function RunFileOps({ op, setOp, files, docFile, t, lang, onChanged, onDeletedOp
         <div className="apply-overlay">
           <div className="apply-card">
             <div className="apply-spinner" />
-            <div className="apply-msg">{apply.msg}</div>
+            <div className="apply-msg">{deviceMsg(apply.msg, lang)}</div>
             <div className="apply-sub">{tr("ex.applyingToDevice")}</div>
           </div>
         </div>
@@ -14014,8 +14014,8 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
     [deferredEdit, schema, structErr]);
   const editErr = React.useMemo(
     () => (deferredEdit && deferredEdit.trim()
-      ? structErr || (xsdProblems.length ? xsdProblemLine(xsdProblems[0]) : "")
-      : ""), [deferredEdit, structErr, xsdProblems]);
+      ? pageMsg(structErr, lang) || (xsdProblems.length ? xsdProblemLine(pageProblem(xsdProblems[0], lang)) : "")
+      : ""), [deferredEdit, structErr, xsdProblems, lang]);
   const editIssues = React.useMemo(
     () => (deferredEdit && deferredEdit.trim() && !editErr ? grismXmlProblems(deferredEdit) : []), [deferredEdit, editErr]);
   const applyEdit = () => {
@@ -14094,7 +14094,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
         <div className="apply-overlay">
           <div className="apply-card">
             <div className="apply-spinner" />
-            <div className="apply-msg">{apply.msg}</div>
+            <div className="apply-msg">{deviceMsg(apply.msg, lang)}</div>
             <div className="apply-sub">{tr("ex.applyingToDevice")}</div>
           </div>
         </div>
@@ -14177,20 +14177,20 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
             {xsdProblems.length > 1 && <> ({xsdProblems.length} {tr("ex.issues")})</>}</p>}
           {!editErr && editIssues.length > 0 && (
             <p className="submit-note warn">{editIssues.length} {editIssues.length > 1 ? tr("ex.issues") : tr("ex.issue")}:{" "}
-              {editIssues.slice(0, 3).map(problemLine).join("; ")}{editIssues.length > 3 ? "…" : ""}</p>
+              {editIssues.slice(0, 3).map((p) => problemLine(pageProblem(p, lang))).join("; ")}{editIssues.length > 3 ? "…" : ""}</p>
           )}
           {!editErr && editIssues.length === 0 && <p className="submit-note ok">{tr("ex.xmlOk")}</p>}
-          {applyErr && <p className="submit-note err">{tr("ex.cantApply")}: {applyErr}. {tr("ex.fixTryAgain")}</p>}
+          {applyErr && <p className="submit-note err">{tr("ex.cantApply")}: {pageMsg(applyErr, lang)}. {tr("ex.fixTryAgain")}</p>}
         </div>}
-        {!editing && applyWarn.length > 0 && <p className="submit-note warn">{tr("ex.appliedWith")} {applyWarn.length} {applyWarn.length>1?tr("ex.warningsWord"):tr("ex.warningWord")}: {applyWarn.slice(0,3).join("; ")}{applyWarn.length>3?"…":""}</p>}
-        {!editing && apply.warn && <p className="submit-note warn">{apply.warn}</p>}
-        {!editing && submit.state === "error" && <p className="submit-note err">{tr("ex.submitFailed")}: {submit.msg}{submit.refused ? "" : ". " + tr("ex.checkSignedIn")}</p>}
+        {!editing && applyWarn.length > 0 && <p className="submit-note warn">{tr("ex.appliedWith")} {applyWarn.length} {applyWarn.length>1?tr("ex.warningsWord"):tr("ex.warningWord")}: {applyWarn.slice(0,3).map((w) => pageMsg(w, lang)).join("; ")}{applyWarn.length>3?"…":""}</p>}
+        {!editing && apply.warn && <p className="submit-note warn">{deviceMsg(apply.warn, lang)}</p>}
+        {!editing && submit.state === "error" && <p className="submit-note err">{tr("ex.submitFailed")}: {pageMsg(submit.msg, lang)}{submit.refused ? "" : ". " + tr("ex.checkSignedIn")}</p>}
         {!editing && submit.state === "ok" && <p className="submit-note ok">{tr("ex.appliedLive")} <code>{docFile}</code>.</p>}
         {!editing && problems.length > 0 && <ul className="problem-list">
-          {problems.map((p, i) => <li key={i} onClick={() => onGoto(p.scope)}><code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}</li>)}
+          {problems.map((p, i) => <li key={i} onClick={() => onGoto(p.scope)}><code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {pageMsg(p.msg, lang)}</li>)}
         </ul>}
         {!editing && warnings.length > 0 && <ul className="problem-list warn-list">
-          {warnings.map((p, i) => <li key={i} onClick={() => onGoto(p.scope)}><code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {p.msg}</li>)}
+          {warnings.map((p, i) => <li key={i} onClick={() => onGoto(p.scope)}><code>{p.scope}</code> {p.label ? <b>{p.label}</b> : null} — {pageMsg(p.msg, lang)}</li>)}
         </ul>}
         {!editing && problems.length === 0 && submit.state === "idle" && applyWarn.length === 0 && <p className="export-ok">{tr("ex.allValidate")}</p>}
         {loggedIn && !editing && <>

@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.453.0";
+export const STUDIO_VERSION = "2.453.1";
 
 export const I18N = {
   en: {
@@ -2861,4 +2861,5 @@ export const I18N = {
     "flt.validIn": "有效", "flt.issuesIn": "個問題", "flt.issueIn": "個問題",
   },
 };
-export const makeT = (lang) => (key) => (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+// t.lang: a row that is handed t alone still knows the page's language (pageMsg)
+export const makeT = (lang) => Object.assign((key) => (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key, { lang });

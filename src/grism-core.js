@@ -1364,6 +1364,69 @@ export function deviceMsg(text, lang) {
   return String(text).split("; ").map(devOne).join(";");
 }
 
+/* What the page's own checks say (the field under a condition, the problem lists of the editors, the settings and the
+   capture page, the XML editing), in the page's language (2.453.1): the checks write English, which is what test.js and
+   the exports go by, and the page passes what it draws through here. test.js reads this file and asks for a Chinese
+   text for every message in it, so a new check cannot be forgotten. */
+const PAGE_MSG_ZH = [
+  // a value of the wrong kind (VAL)
+  [/^MAC expected$/, "要填 MAC 位址"], [/^IPv4 or CIDR$/, "要填 IPv4 位址或網段(CIDR)"], [/^IPv6 address$/, "要填 IPv6 位址"],
+  [/^Port (\d+–\d+)$/, "埠號要在 $1"], [/^VLAN (\d+–\d+)$/, "VLAN 要在 $1"], [/^(\d+–\d+)$/, "數值要在 $1"],
+  [/^0 or 1$/, "只能是 0 或 1"], [/^Number$/, "要填數字"], [/^Integer$/, "要填整數"],
+  [/^Times the capture's pace, e\.g\. 25 or 0\.5$/, "原始速度的倍數,例如 25 或 0.5"],
+  [/^ISO code, e\.g\. TW$/, "兩個字母的國碼,例如 TW"], [/^Port, e\.g\. P0$/, "埠名稱,例如 P0"], [/^Filter id, e\.g\. F1$/, "篩選器編號,例如 F1"],
+  [/^5 fields: .*$/, "五個欄位,以空白分隔:來源 IP、目的 IP、協定、來源埠、目的埠(- 代表任意)"],
+  [/^(JA4S?), e\.g\. (.+)$/, "$1 指紋,例如 $2"], [/^One JA4 part, no _$/, "只填 JA4 的其中一段,不含底線"],
+  [/^CHLO$/, "只能是 CHLO"], [/^Required$/, "必填"], [/^Pattern required$/, "要填樣式"], [/^find id (\d+–\d+)$/, "條件的 id 要在 $1"],
+  // the pipeline
+  [/^chain has no filter test or output$/, "鏈結裡沒有篩選器,也沒有輸出"], [/^filter test has no filter selected$/, "有一個步驟還沒選篩選器"],
+  [/^(.+) routes neither side$/, "$1 的符合與不符合都沒有去向"], [/^output has no port set$/, "輸出還沒指定埠"], [/^ingress has no port set$/, "入口還沒指定埠"],
+  [/^port(A|B)? must look like (\S+)$/, "埠$1要像 $2 這樣"], [/^the firmware has no "(.+)" mode -- use (.+)$/, "韌體沒有「$1」這個模式,請改用 $2"],
+  [/^MTU required$/, "要填 MTU"], [/^add at least one file path$/, "至少要有一個檔案路徑"], [/^at most (\d+) file paths$/, "檔案路徑最多 $1 個"],
+  [/^needs a scan directory$/, "要填掃描的資料夾"],
+  [/^filter (.+) isn't defined in this config$/, "這份設定裡沒有定義篩選器 $1"], [/^output (.+) isn't defined in this config$/, "這份設定裡沒有定義輸出 $1"],
+  [/^positive integer$/, "要填正整數"], [/^id already in use$/, "這個編號已經有人用了"],
+  // what the XML reader does not know
+  [/^unknown find field "(.*)"$/, "不認得的條件欄位「$1」"], [/^unexpected element <(.*)> in filter$/, "篩選器裡出現了不該有的 <$1>"],
+  [/^unknown output modifier <(.*)>$/, "不認得的輸出處理 <$1>"], [/^unknown input element <(.*)>$/, "不認得的輸入元素 <$1>"],
+  [/^unknown action element <(.*)>$/, "不認得的動作元素 <$1>"], [/^unexpected top-level <(.*)>$/, "最上層出現了不該有的 <$1>"],
+  [/^loaded with (\d+) warnings?$/, "已載入,有 $1 個警告"],
+  // the XML itself
+  [/^the configuration is empty$/, "設定是空的"], [/^the configuration must start with an XML tag$/, "設定必須以 XML 標籤開頭"],
+  [/^the XML could not be parsed$/, "XML 無法解析"], [/^couldn't parse the XML$/, "XML 無法解析"], [/^the XML has no root element$/, "XML 沒有最外層元素"],
+  // the browser's own parser error, its boilerplate left out; what it found stays in its words
+  [/^This page contains the following errors: ?error on line (\d+) at column (\d+): (.*?) ?(?:Below is a rendering.*)?$/, "第 $1 行第 $2 欄:$3"],
+  [/^XML is not well-formed$/, "XML 格式不正確"], [/^no <run> element found$/, "找不到 <run> 元素"], [/^tags aren't balanced$/, "標籤沒有成對"],
+  [/^expected a <run> document, found <(.*)>$/, "應該是 <run> 文件,實際是 <$1>"],
+  [/^<(.*)> has no attribute "(.*)"$/, "<$1> 沒有「$2」這個屬性"], [/^<(\S*) (.*)="(.*)"> is not a value the schema allows$/, "<$1> 的 $2 不能是「$3」"],
+  [/^<(.*)> is missing the required attribute "(.*)"$/, "<$1> 少了必要的屬性「$2」"], [/^<(.*)> does not allow the content "(.*)"$/, "<$1> 的內容不能是「$2」"],
+  [/^<(.*)> is not allowed inside <(.*)>$/, "<$2> 裡面不能有 <$1>"],
+  // the settings
+  [/^send and receive ports are required$/, "要填發送埠與接收埠"], [/^packet data must be hexadecimal$/, "封包內容要是十六進位"],
+  [/^packet data needs an even number of hex digits$/, "封包內容的十六進位位數要是偶數"],
+  [/^collector address is required$/, "要填收集器位址"], [/^collector address is not a valid IP$/, "收集器位址不是有效的 IP"],
+  [/^invalid port$/, "埠號不正確"], [/^invalid port (.*)$/, "埠號不正確:$1"], [/^select at least one interface$/, "至少要選一個介面"],
+  [/^matched-log interval must be (\d+) to (\d+) seconds$/, "命中紀錄的間隔要在 $1 到 $2 秒"],
+  [/^(IPv[46]) flow table size must be greater than zero$/, "$1 連線表大小要大於 0"],
+  [/^countryLocalNetworks: not an IPv4 or IPv6 address or network: (.*)$/, "本地網段:不是 IPv4 或 IPv6 位址或網段:$1"],
+  [/^a service needs a name$/, "服務要有名稱"], [/^add at least one protocol and port$/, "至少要有一組協定與埠號"],
+  [/^server address is required$/, "要填伺服器位址"], [/^server address is not a valid host or IP$/, "伺服器位址不是有效的主機名稱或 IP"],
+  [/^enable either RADIUS or TACACS\+, not both$/, "RADIUS 與 TACACS+ 只能啟用其中一個"],
+  // the capture page
+  [/^choose at least one interface to capture from$/, "至少要選一個側錄的介面"], [/^choose a storage volume$/, "要選儲存空間"],
+  [/^a directory is required$/, "要選資料夾"], [/^seconds to live must be greater than zero$/, "存活秒數要大於 0"],
+  // a call that failed
+  [/^login failed \((\d+)\)$/, "登入失敗($1)"], [/^device responded (\d+)$/, "裝置回應 $1"], [/^load failed$/, "載入失敗"], [/^submit failed$/, "送出失敗"],
+];
+export function pageMsg(text, lang) {
+  if (lang !== "zh-TW" || text == null || text === "") return text ?? "";
+  const s = String(text).trim();
+  for (const [re, tpl] of PAGE_MSG_ZH) { const m = s.match(re); if (m) return devSub(tpl, m); }
+  return deviceMsg(s, lang);
+}
+/* a problem of the schema check or of the editors' checks as the XML editing writes it, translated in place */
+export const pageProblem = (p, lang) => (p && lang === "zh-TW" ? { ...p, msg: pageMsg(p.msg, lang) } : p);
+
 export function docRules(doc, ctx = {}) {
   const filters = doc?.filters ?? [], outputs = doc?.outputs ?? [];
   const groups = [];
