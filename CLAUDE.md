@@ -375,8 +375,9 @@ sub-agent that answers come with one image. `/data/release-tools/snmpexamples.mj
 
 ## The settings have a search (2.458.0, 2026-12-23)
 
-The user: GRISM系統 設定 新增搜尋功能. 搜尋設定 stands after 設定 in the bar's second row (Ctrl+K there too), where the
-pipeline has its own; not for an account below config, which has one card.
+The user: GRISM系統 設定 新增搜尋功能. 搜尋設定 stands beside the page's title (Ctrl+K there too); 2.458.0 had it in the
+bar beside the tab, moved at the user's word (搜尋 放在 設定裡面感覺會比較適合). Not for an account below config, which has one
+card.
 
 - **`src/settings-index.js`** is what can be found: a line per card with its section, its fields' label keys, the names the
   device's configuration gives them, and other words people use, in both languages. **A card or a label added to the page

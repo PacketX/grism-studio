@@ -754,14 +754,13 @@ export default function GrismStudio() {
   const [returnTo, setReturnTo] = useState(null);   // {to, file, tab, filterId, chainId}
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
-  // Ctrl/Cmd+K opens the search on the pipeline's tabs and on the settings (the browser's own find stays Ctrl+F)
-  const settingsSearch = workspace === "system" && tab === "settings" && !!login.who && !login.ro;
+  // Ctrl/Cmd+K opens the search on the pipeline's tabs (the browser's own find stays Ctrl+F); the settings have their own
   useEffect(() => {
-    if (workspace !== "pipeline" && !settingsSearch) return undefined;
+    if (workspace !== "pipeline") return undefined;
     const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [workspace, settingsSearch]);
+  }, [workspace]);
   const [chainView, setChainViewState] = useState(() => { try { return JSON.parse(localStorage.getItem("grism-studio-prefs") || "{}").chainView === "rules" ? "rules" : "graph"; } catch { return "graph"; } });
   const setChainView = useCallback((v) => {
     setChainViewState(v);
@@ -1263,9 +1262,6 @@ export default function GrismStudio() {
               {t("tab." + k)}
             </button>
           ))}
-          {/* search the settings (2.458.0; the user: GRISM系統 設定 新增搜尋功能) */}
-          {settingsSearch && <button className="tab tab-search" onClick={() => setSearchOpen(true)} title={t("ssrch.tip")}>
-            <span aria-hidden="true">⌕</span> {t("ssrch.btn")}</button>}
         </nav>
         {/* What belongs to the open document, beside its pages: the file, whether it is valid, undo. */}
         <div className="subbar-tools">
@@ -1444,7 +1440,7 @@ export default function GrismStudio() {
       )}
       <input ref={upInput} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
         onChange={(e) => pickUpload(e.target.files?.[0])} />
-      {searchOpen && workspace === "pipeline" && <SearchPanel doc={doc} query={searchQ} setQuery={setSearchQ} t={t} file={docFile}
+      {searchOpen && <SearchPanel doc={doc} query={searchQ} setQuery={setSearchQ} t={t} file={docFile}
         others={extraFilters.filter((d) => d.f).map((d) => ({ f: d.f, file: d.file }))}
         onClose={() => setSearchOpen(false)}
         onGo={(scope) => {
@@ -1516,7 +1512,6 @@ export default function GrismStudio() {
         )}
         {tab === "settings" && (
           <SettingsTab loggedIn={!!login.who} readOnly={login.ro} priv={login.priv} t={t} lang={lang} portOptions={devicePorts ?? DEFAULT_PORTS} onSignedOut={doLogout} docFile={docFile}
-            searchOpen={searchOpen && settingsSearch} onSearchClose={() => setSearchOpen(false)}
             onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }}
             onUseTemplate={(id) => applyTemplate(TEMPLATES.find((x) => x.id === id), "chain")}
             filterIds={doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f) }))} />
@@ -2956,7 +2951,7 @@ function StorageCard({ tr, lang, fwVersion, ifaces, getConfig, onSaveReboot }) {
   );
 }
 
-function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged, docFile = MAIN_RUN_FILE, searchOpen = false, onSearchClose }) {
+function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged, docFile = MAIN_RUN_FILE }) {
   const tr = t || ((k) => k);
   /* What this account may do here. Below config the page is the one card
      everyone gets, changing their own password -- an operator's work is on
@@ -4408,7 +4403,15 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
 
   /* The search (2.458.0). `needs` says which cards this device and this account have, where that is known before the
      card's section has been read; anything else is offered, and said to be absent if its card does not turn up. */
+  const [searchOpen, setSearchOpen] = React.useState(false);
   const [setQ, setSetQ] = React.useState("");
+  const canSearch = loggedIn && !readOnly;               // a read-only account has one card
+  React.useEffect(() => {
+    if (!canSearch) return undefined;
+    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canSearch]);
   const [seek, setSeek] = React.useState(null);          // {s, t, key}: the card or field being gone to
   const [seekMiss, setSeekMiss] = React.useState("");
   const hasSyslogd = rawCfg ? (rawCfg.services ?? []).some((x) => x?.name === "grism_syslogd") : undefined;
@@ -4483,7 +4486,12 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           of it -- together with the card index, as one block. */}
       <div className="set-sticky">
       <div className="sys-head">
-        <h2 className="sys-title">{tr("set.title")}</h2>
+        <div className="set-title">
+          <h2 className="sys-title">{tr("set.title")}</h2>
+          {/* in the page, not in the bar (the user: 搜尋 放在 設定裡面感覺會比較適合) */}
+          {canSearch && <button className="set-search" onClick={() => setSearchOpen(true)} title={tr("ssrch.tip")}>
+            <span aria-hidden="true">⌕</span> {tr("ssrch.btn")}</button>}
+        </div>
         <div className="sys-controls">
           {/* Nothing to switch between when only one section is shown.
               Rendered conditionally rather than with the hidden attribute: that
@@ -4546,8 +4554,8 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           down the page, and the banner above is out of view from there. The
           device takes a few seconds over a configuration, and nothing on the
           page moved while it did. */}
-      {searchOpen && <SettingsSearch t={tr} lang={lang} needs={needs} query={setQ} setQuery={setSetQ} onClose={onSearchClose}
-        onGo={(r, key) => { onSearchClose(); setSeekMiss(""); setSection(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
+      {searchOpen && <SettingsSearch t={tr} lang={lang} needs={needs} query={setQ} setQuery={setSetQ} onClose={() => setSearchOpen(false)}
+        onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setSection(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
       {seekMiss && submit.state === "idle" && <div className="set-toast error" role="status">{tr("ssrch.miss").replace("{x}", seekMiss)}</div>}
       {submit.state !== "idle" && (
         <div className={"set-toast " + submit.state} role="status" aria-live="polite">

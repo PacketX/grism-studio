@@ -2903,6 +2903,14 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
 .mib-link:disabled{opacity:.6; cursor:default;}
 
 /* ---- the settings' search (2.458.0): the pipeline's panel, a card a row with the fields that answered ---- */
+/* a box beside the page's title: what room the section switcher leaves on its row, up to a comfortable width */
+.set-title{display:flex; align-items:center; gap:14px; flex:1 1 auto;}
+.set-title .sys-title{flex:none; white-space:nowrap;}
+.set-search{flex:0 1 260px; width:min-content; min-width:max-content; box-sizing:border-box; height:33px; padding:0 12px; text-align:left; white-space:nowrap; cursor:pointer;
+  border:1px solid var(--line-2); border-radius:7px; background:var(--panel); color:var(--txt-dim); font:inherit; font-size:12.5px;}
+.set-search span{font-size:15px; margin-right:3px;}
+.set-search:hover{border-color:var(--accent); color:var(--accent);}
+.set-page .set-sticky .set-seg button{padding:6px 12px;}
 .set-hit{cursor:pointer; box-sizing:border-box;}
 .set-hit .srch-title{display:flex; justify-content:space-between; gap:14px;}
 .set-hit-where{font-weight:400; font-size:12px; color:var(--txt-dim); white-space:nowrap;}
