@@ -2088,6 +2088,8 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 
 /* the OID examples on the SNMP card */
 .snmp-ex td{vertical-align:middle;}
+.snmp-ex .snmp-group td{white-space:normal; padding-top:12px; color:var(--txt-faint); line-height:1.55;}
+.snmp-ex .snmp-group b{color:var(--txt); margin-right:6px;}
 /* SNMPv3 users: a row per user, the inputs as wide as their cell */
 .snmp-v3{margin-top:6px;}
 .snmp-v3-table td{vertical-align:middle;}

@@ -4733,7 +4733,12 @@ export const ALWAYS_ON_SERVICES = new Set(["grism"]);
 
    The index is NOT the port number -- it starts at 0, so P1 is row 1 and a
    device whose first port is P0 lines up only by accident. Walk the name
-   column first and read the index off that. */
+   column first and read the index off that.
+
+   Three groups: the interfaces; the box itself (grismSystem, there where the
+   device's own MIB file defines it -- sub-snmpd and the file come with one
+   image); and what any network management system reads without our MIB, the
+   standard HOST-RESOURCES-MIB of net-snmp's agent. */
 export const MIB_ROOT = ".1.3.6.1.4.1.49584";
 export const MIB_FLOW_ENTRY = MIB_ROOT + ".2.1.2.1.1";
 
@@ -4751,6 +4756,8 @@ export async function fetchMib(fetchFn = fetch) {
   return { text: "", state: "none" };
 }
 
+export const MIB_SYSTEM = MIB_ROOT + ".2.1.6";
+export const MIB_HOST = ".1.3.6.1.2.1.25";
 export const SNMP_EXAMPLES = [
   { key: "snmp.exPorts", oid: MIB_ROOT + ".2.1.1.0" },
   { key: "snmp.exName", oid: MIB_FLOW_ENTRY + ".3", walk: true },
@@ -4761,7 +4768,25 @@ export const SNMP_EXAMPLES = [
   { key: "snmp.exOutMbps", oid: MIB_FLOW_ENTRY + ".31", row: true },
   { key: "snmp.exSessions", oid: MIB_ROOT + ".2.1.3.2.0" },
   { key: "snmp.exSessionsV6", oid: MIB_ROOT + ".2.1.4.2.0" },
+  { group: "sys", key: "snmp.exCpu", oid: MIB_SYSTEM + ".1.0" },
+  { group: "sys", key: "snmp.exPacketCpu", oid: MIB_SYSTEM + ".2.0" },
+  { group: "sys", key: "snmp.exMemory", oid: MIB_SYSTEM + ".3.0" },
+  { group: "sys", key: "snmp.exDiskMount", oid: MIB_SYSTEM + ".4.1.2", walk: true },
+  { group: "sys", key: "snmp.exDiskUsage", oid: MIB_SYSTEM + ".4.1.5", walk: true },
+  { group: "sys", key: "snmp.exFanSpeed", oid: MIB_SYSTEM + ".5.1.2", walk: true },
+  { group: "sys", key: "snmp.exFanStatus", oid: MIB_SYSTEM + ".5.1.3", walk: true },
+  { group: "sys", key: "snmp.exPower", oid: MIB_SYSTEM + ".6.1.2", walk: true },
+  { group: "sys", key: "snmp.exFanFault", oid: MIB_ROOT + ".4.1.0" },
+  { group: "sys", key: "snmp.exOverheat", oid: MIB_ROOT + ".4.2.0" },
+  { group: "std", key: "snmp.exStdCpu", oid: MIB_HOST + ".3.3.1.2", walk: true },
+  { group: "std", key: "snmp.exStdName", oid: MIB_HOST + ".2.3.1.3", walk: true },
+  { group: "std", key: "snmp.exStdSize", oid: MIB_HOST + ".2.3.1.5", walk: true },
+  { group: "std", key: "snmp.exStdUsed", oid: MIB_HOST + ".2.3.1.6", walk: true },
 ];
+
+/* The groups a device answers, in the page's order, by the MIB file it carries ("" while unread or none). */
+export const snmpExampleGroups = (mib) => ["if", ...(/\bgrismSystem\s+OBJECT IDENTIFIER/.test(mib || "") ? ["sys"] : []), "std"]
+  .map((id) => ({ id, rows: SNMP_EXAMPLES.filter((e) => (e.group || "if") === id) }));
 
 /* The command that goes with an example, ready to paste. */
 export const snmpCommand = (ex, host, community) => {

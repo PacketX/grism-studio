@@ -367,6 +367,12 @@ chain used a failover, a box that stops when its link is down "link failover"). 
 `.export-layout`, the manager's `.mgr-main`); a new one belongs in that list. `/data/release-tools/studiogutter.mjs BOX`
 measures every page with real scrollbars (1200 / 1185 px before, 1185 everywhere since).
 
+**The SNMP card's OID examples are in three groups since 2.457.0** (the user, the same day: 幫我補充說明到snmp的oid範例):
+interfaces, the device itself (`grismSystem`: CPU, memory, disks, fans, power supplies) and the standard HOST-RESOURCES-MIB.
+`snmpExampleGroups(mib)` offers the second only where the device's own MIB file defines `grismSystem`, since the file and the
+sub-agent that answers come with one image. `/data/release-tools/snmpexamples.mjs BOX` asks the box every OID the page lists
+(`EMPTY=.2.1.6.6.1.2` on a Q8, which has no power supplies to read).
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

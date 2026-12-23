@@ -4742,6 +4742,16 @@ group("SNMP examples");
   check("only the per-interface rows ask for an index",
     C.SNMP_EXAMPLES.filter((e) => e.row).length === 5 && !by["snmp.exPorts"].row &&
     !by["snmp.exSessions"].row);
+  {
+    const ids = (mib) => C.snmpExampleGroups(mib).map((g) => g.id).join();
+    const all = C.snmpExampleGroups("grismSystem OBJECT IDENTIFIER ::= { grism 6 }");
+    check("the device's own state is offered where its MIB defines it, the standard objects always",
+      all.map((g) => g.id).join() === "if,sys,std" && ids("") === "if,std"
+      && ids("grismSystemAlert OBJECT IDENTIFIER ::= { packetxMIB 4 }") === "if,std");
+    check("every example is in one group, once", all.reduce((n, g) => n + g.rows.length, 0) === C.SNMP_EXAMPLES.length
+      && new Set(C.SNMP_EXAMPLES.map((e) => e.oid)).size === C.SNMP_EXAMPLES.length);
+    check("a scalar is got, a column is walked", all.slice(1).every((g) => g.rows.every((e) => !!e.walk === !e.oid.endsWith(".0"))));
+  }
   check("the name column is walked, the rest are got",
     by["snmp.exName"].walk === true && !by["snmp.exInBytes"].walk);
   {

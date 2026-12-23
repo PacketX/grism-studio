@@ -60,7 +60,7 @@ import {
   bondVictims, statsBonds, bondPanelLayout, cpssService, dbmText, bondTag, portMovement,
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
   parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, uploadDoneKey, firmwareRestartsOnly,
-  XMLRPC_PORT, SNMP_EXAMPLES, fetchMib, snmpCommand, parseFirmwareVersion,
+  XMLRPC_PORT, SNMP_EXAMPLES, snmpExampleGroups, fetchMib, snmpCommand, parseFirmwareVersion,
   firmwareKeptView, firmwareOlder, fwKeptTime,
   parseSnmpV3, mkSnmpV3User, snmpV3Problems, buildSnmpV3Body, snmpV3Changed, snmpV3OnDefaults,
   FIRMWARE_RESTART_HOLD_SECONDS, firmwareHoldLeft,
@@ -3174,6 +3174,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   const [communityBase, setCommunityBase] = React.useState("");
   const [extras, setExtras] = React.useState(null);      // xmlrpc / backup service settings
   const [snmpCopied, setSnmpCopied] = React.useState(null);
+  const [mibText, setMibText] = React.useState("");   // the device's MIB: which OID examples it answers
   const [extrasBase, setExtrasBase] = React.useState(null);
   const [hb, setHb] = React.useState(null);              // heartbeat settings
   const [hbBase, setHbBase] = React.useState(null);
@@ -3475,6 +3476,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       const res = await fetch("/grism/get_snmp_read_community", { credentials: "include" });
       if (res.ok) { const v = (await res.text()).trim(); setCommunity(v); setCommunityBase(v); }
     } catch (e) { warnFetch("SNMP community", e); }
+    fetchMib().then((m) => setMibText(m.text));
     if (!readOnly) loadV3();          // the v3 users are a config-level setting
     if (isAdmin) loadMgmt();          // the allow list is an administrator's
   }, [loadMgmt, loadV3, isAdmin, readOnly]);
@@ -6672,8 +6674,10 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
               <div className="tf-table-wrap">
                 <table className="tf-table snmp-ex">
                   <thead><tr><th>{tr("snmp.exWhat")}</th><th>OID</th><th /></tr></thead>
-                  <tbody>
-                    {SNMP_EXAMPLES.map((ex) => (
+                  {snmpExampleGroups(mibText).map((g) => (
+                  <tbody key={g.id} data-group={g.id}>
+                    <tr className="snmp-group"><td colSpan={3}><b>{tr("snmp.group." + g.id)}</b> <span>{tr("snmp.groupNote." + g.id)}</span></td></tr>
+                    {g.rows.map((ex) => (
                       <tr key={ex.oid}>
                         <td>{tr(ex.key)}</td>
                         <td className="mono snmp-oid">{ex.oid}{ex.row && <span className="dim">.&lt;index&gt;</span>}</td>
@@ -6688,6 +6692,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                       </tr>
                     ))}
                   </tbody>
+                  ))}
                 </table>
               </div>
               {/* The trap: the row index is not the port number. */}
