@@ -318,6 +318,25 @@ parser, and refusals of the device that `DEV_MSG_ZH` does not know.
 `enzh.mjs URL [grism|grisma]` lists the text in the other language on every page
 (both take `DIST=dist`).
 
+## The rules table: the "or", and rows no packet reaches (2.454.0, 2026-12-23)
+
+Two of the user's tables read alike and were not: row 7 of one said "not F10 **or** F7"
+where the other said "and", in the same grey. "or" is `.or-word` now (`--or`, purple,
+used for nothing else) in the rules view, in the open row's any/all select and in the
+Overview's table. It has no warning of its own (the user: 或應該不用加警告, 也是有可能會出現).
+
+What warns is a row nothing reaches: `aclRowWarnings(rules)` in `grism-core.js` asks,
+with a small satisfiability search over the filters as independent yes/no values, whether
+the rows above leave the row anything, and names the one that takes it, or the fewest
+together (`dead`), or that the row's own conditions contradict (`never`). A row that
+forwards nothing is named only when a single row above does something else with its
+packets, since the end of a branch whose every case is taken (F1 & F2, F1 & !F2, F1) is
+in most chains. It shows under the table (so no row moves), as a mark on the row, in the
+folded header, and through `aclDocWarnings()` in the bar's pill and the Export list; it
+blocks nothing. Over the 323 chains at hand it names only the user's UG/CS fall-throughs,
+which are dead for real. `test.js` holds it against every outcome of 400 random tables;
+`/data/release-tools/rulewarn.mjs BOX RUN.xml` checks the page, writing nothing.
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

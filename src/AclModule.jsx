@@ -18,7 +18,7 @@
    ============================================================ */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { aclDefaultRow, aclEmptyRow, aclEmptyTable, aclRowNote, aclSetRowNote, aclTokens, aclJoin, aclMissing, aclNameTables, aclParams, deviceMsg,
-  aclCompile, aclTableOfChain, aclChainOfTable } from "./grism-core.js";
+  aclCompile, aclTableOfChain, aclChainOfTable, aclRowWarnings, aclWarningText } from "./grism-core.js";
 
 const LB_TYPES = ["session", "5thash", "rr", "sip", "dip"];
 const splitList = (t) => String(t ?? "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -81,7 +81,7 @@ function Conds({ row, onChange, ctx, tr, onEditFilter, onNewFilter }) {
             {gi > 0 && <span className="acl-and">{tr("acl.and")}</span>}
             <span className="acl-group" title={g.alt || undefined}>
               {toks.length > 1 && (
-                <select className="acl-op" value={g.op} onChange={(e) => setGroup(gi, { ...g, op: e.target.value })}>
+                <select className={"acl-op" + (g.op === "and" ? "" : " or")} value={g.op} onChange={(e) => setGroup(gi, { ...g, op: e.target.value })}>
                   <option value="or">{tr("acl.any")}</option>
                   <option value="and">{tr("acl.all")}</option>
                 </select>)}
@@ -191,11 +191,11 @@ function Action({ row, onChange, ctx, tr, onEditOutput, onNewOutput }) {
    token still opens its editor; that click does not open the row. ---- */
 const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
 
-function CondsText({ row, ctx, tr, onEditFilter }) {
+function CondsText({ row, ctx, tr, onEditFilter, warn = "" }) {
   const names = Object.fromEntries((ctx.filters || []).map((f) => [f.id, f.name || ""]));
   const known = new Set((ctx.filters || []).map((f) => f.id));
   const groups = row.conds.filter((g) => aclTokens(g.fids).length);
-  if (!groups.length) return <span className="acl-tx-empty">{tr("acl.noCond")}</span>;
+  if (!groups.length) return <span className="acl-tx-empty">{tr("acl.noCond")}{warn && <span className="acl-warn-mark" title={warn} aria-label={warn}> ⚠</span>}</span>;
   return (
     <span className="acl-tx">
       {groups.map((g, gi) => {
@@ -208,7 +208,7 @@ function CondsText({ row, ctx, tr, onEditFilter }) {
               {paren && <span className="acl-w">(</span>}
               {toks.map((x, i) => (
                 <React.Fragment key={x.tok}>
-                  {i > 0 && <span className="acl-w">{g.op === "and" ? tr("acl.and") : tr("acl.or")}</span>}
+                  {i > 0 && (g.op === "and" ? <span className="acl-w">{tr("acl.and")}</span> : <span className="or-word">{tr("acl.or")}</span>)}
                   <span className={"acl-tok" + (x.neg ? " neg" : "")}>
                     {x.neg && <span className="acl-not">{tr("acl.neg")}</span>}
                     {known.has(x.tok) && onEditFilter
@@ -220,6 +220,7 @@ function CondsText({ row, ctx, tr, onEditFilter }) {
             </span>
           </React.Fragment>);
       })}
+      {warn && <span className="acl-warn-mark" title={warn} aria-label={warn}>⚠</span>}
     </span>);
 }
 
@@ -464,6 +465,12 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
   const problems = live?.data?.validate?.problems || [];
   const warnings = (live?.data?.warnings || []).filter((w) => !/field catalogue/.test(w));
 
+  // the rows no packet reaches (aclRowWarnings), worked out here for the tables as they stand
+  const warned = useMemo(() => (form.tables || []).map((t) => {
+    const w = aclRowWarnings(t.rules), of = {};
+    const texts = w.list.map((x) => { const s = aclWarningText(x, w.rows, tr); x.rows.forEach((i) => { of[i] = of[i] ? of[i] + "\n" + s : s; }); return s; });
+    return { texts, of, dead: w.dead };
+  }), [form.tables, tr]);
   const named = (text) => aclNameTables(text, tables, lang);   // the device's "table N" as the table's ingress
   const portOptions = (ctx.ports || []).map((p) => ({ value: p, label: ctx.portDescs?.[p] ? `${p} ${ctx.portDescs[p]}` : p }));
   return (
@@ -481,7 +488,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
       {tables.map((t, ti) => {
         const rules = t.rules;
         const last = rules.length - 1;      // the default row
-        const dead = new Set(detail[ti]?.unreachable || []);
+        const wn = warned[ti];
+        const dead = new Set([...(detail[ti]?.unreachable || []), ...wn.dead]);
         const inAttrs = Object.entries(t.in_attrs || {}).map(([k, v]) => `${k}=${v}`).join(" ");
         const n = rules.filter((r) => r.conds.length || r.out).length;
         const setRow = (ri, r) => setRules(ti, (rs) => rs.map((x, j) => (j === ri ? r : x)));
@@ -537,7 +545,7 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                   {isOpen && canOperate && <span className="acl-pen" aria-hidden="true">✎</span>}
                 </span>)}
               <span className="acl-count" title={steps || undefined}>{n} {tr("acl.rules")}
-                {deadN > 0 && <span className="acl-dead-n"> · {tr("acl.deadN").replace("{n}", String(deadN))}</span>}</span>
+                {deadN > 0 && <span className="acl-dead-n" title={wn.texts.join("\n") || undefined}> · {wn.texts.length > 0 && "⚠ "}{tr("acl.deadN").replace("{n}", String(deadN))}</span>}</span>
               {canOperate && (
                 <span className="acl-tbtns">
                   <button type="button" className="icon-btn acl-tdel" title={tr("acl.tableDel")} onClick={() => delTable(ti)}>✕</button>
@@ -557,14 +565,14 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                   const lands = dg && dg.to !== dg.from && dg.to !== dg.from + 1;
                   const dropCls = !dg ? "" : (lands && dg.to === ri ? " drop-before" : lands && dg.to === last && ri === last - 1 ? " drop-after" : "") + (dg.from === ri ? " dragging" : "");
                   return (
-                  <tr key={ri} className={rp.className + dropCls} onClick={rp.onClick} title={dead.has(ri) ? tr("acl.dead") : rp.onClick ? tr("acl.rowEditTip") : undefined}>
+                  <tr key={ri} className={rp.className + dropCls} onClick={rp.onClick} title={wn.dead.includes(ri) ? wn.of[ri] : dead.has(ri) ? tr("acl.dead") : rp.onClick ? tr("acl.rowEditTip") : undefined}>
                     <td className="n">{canOperate && last > 1 && (
                       <span className="acl-grip" title={tr("acl.dragTip")} aria-hidden="true"
                         onPointerDown={(e) => startDrag(e, "row", ti, ri)} onClick={(e) => e.stopPropagation()}>⠿</span>)}{ri + 1}</td>
                     <td>{rp.on
                       ? <Conds row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
                           onEditFilter={canEditFilters ? openEdit : null} onNewFilter={canEditFilters && ctx.newFilter ? (gi) => newFilter(ti, ri, gi) : null} />
-                      : <CondsText row={r} ctx={ctx} tr={tr} onEditFilter={canEditFilters ? openEdit : null} />}</td>
+                      : <CondsText row={r} ctx={ctx} tr={tr} onEditFilter={canEditFilters ? openEdit : null} warn={wn.of[ri]} />}</td>
                     <td className="act">{rp.on
                       ? <Action row={r} onChange={(nr) => setRow(ri, nr)} ctx={ctx} tr={tr}
                           onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, ri) : null} />
@@ -584,9 +592,9 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                   const rest = rules[last] || aclDefaultRow();
                   const rp = rowProps(rowKey(ti, "rest"), "acl-rest mod-row-fixed" + (dead.has(last) ? " dead" : ""));
                   return (
-                    <tr className={rp.className} onClick={rp.onClick} title={dead.has(last) ? tr("acl.dead") : tr("acl.restTip")}>
+                    <tr className={rp.className} onClick={rp.onClick} title={wn.of[last] || (dead.has(last) ? tr("acl.dead") : tr("acl.restTip"))}>
                       <td className="n">—</td>
-                      <td className="mod-tail-label">{tr("acl.rest")}</td>
+                      <td className="mod-tail-label">{tr("acl.rest")}{wn.of[last] && <span className="acl-warn-mark" aria-label={wn.of[last]}> ⚠</span>}</td>
                       <td className="act">{rp.on
                         ? <Action row={rest} onChange={(nr) => setRow(last, nr)} ctx={ctx} tr={tr}
                             onEditOutput={canEditOutputs ? openOutEdit : null} onNewOutput={canEditOutputs && ctx.newOutput ? () => newOutput(ti, last) : null} />
@@ -602,6 +610,8 @@ export default function AclEditor({ form, setForm, ctx = {}, tr, lang, canOperat
                 })()}
               </tfoot>
             </table>
+            {/* under the rows, so that a warning coming or going moves no row */}
+            {wn.texts.length > 0 && <ul className="acl-warns">{wn.texts.map((s) => <li key={s}>{s}</li>)}</ul>}
             <div className="add-row acl-add-row">
               <button className="add-btn" onClick={() => insRow(last)}>{tr("acl.rowAdd")}</button>
             </div>

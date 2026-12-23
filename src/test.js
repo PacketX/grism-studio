@@ -7069,6 +7069,58 @@ group("ACL module tables");
 
 
 /* ---------- GRISM-A: the configuration text ---------- */
+group("rows of a rules table no packet reaches (2.454.0)");
+{
+  const en = makeT("en"), zh = makeT("zh-TW");
+  const g = (fids, op = "or") => ({ fids, op, alt: "" }), row = (conds, out) => ({ conds, out, attrs: {}, note: "" });
+  // the user's two tables of 2026-12-23: the same but for row 7
+  const table = (seven) => [row([g("!F10"), g("F10001")], "0"), row([g("!F10"), g("F1"), g("F2"), g("F3")], "O11"), row([g("!F10"), g("F1"), g("F2")], "O12"), row([g("!F10"), g("F1")], ""),
+    row([g("!F10"), g("F5")], "O13"), row([g("!F10"), g("F6")], "O14"), row(seven, "O15"), row([g("!F10")], ""), row([], "")];
+  const p1 = C.aclRowWarnings(table([g("!F10"), g("F7")])), p7 = C.aclRowWarnings(table([g("!F10,F7")]));
+  const say = (w, t = zh) => w.list.map((x) => C.aclWarningText(x, w.rows, t));
+  check("the table as meant says nothing", p1.list.length === 0 && p1.dead.length === 0);
+  check("the one with the or: the row it leaves nothing for, not the or itself", p7.list.map((x) => x.kind).join() === "dead" && p7.dead.join() === "7" && p7.list[0].by.join() === "6");
+  check("in Chinese", say(p7)[0] === "第 8 列永遠輪不到:上面的第 7 列已經涵蓋它能命中的所有封包。");
+  check("in English", say(p7, en)[0] === "row 8: never reached. row 7 above already takes every packet that could match here.");
+  check("all of them, and two groups, say nothing", C.aclRowWarnings(table([g("!F10,F7", "and")])).list.length === 0);
+  check("an or of plain filters is what it says", C.aclRowWarnings([row([g("F10001,F10002")], "0"), row([], "P1")]).list.length === 0);
+  // F1 & F2, F1 & !F2, F1: the end of a branch whose every case is taken
+  check("the end of a branch loses nothing", C.aclRowWarnings([row([g("F1"), g("F2")], "P1"), row([g("F1"), g("!F2")], "P2"), row([g("F1")], ""), row([], "")]).list.length === 0);
+  const both = C.aclRowWarnings([row([g("F1")], "P1"), row([g("F9")], "P4"), row([g("!F1")], "P2"), row([g("F3")], "P3"), row([], "P5")]);
+  check("rows taken by several together: the fewest that do it, said once", both.list.length === 1 && both.list[0].rows.join() === "3,4" && both.list[0].by.join() === "0,2"
+    && say(both)[0] === "第 4 列、其餘封包永遠輪不到:上面的第 1、3 列合起來已經涵蓋它能命中的所有封包。");
+  check("a default row that forwards nothing is not said", C.aclRowWarnings([row([], "P1"), row([], "")]).list.length === 0);
+  check("a row past one with no condition", C.aclRowWarnings([row([], "P1"), row([g("F1")], "P2"), row([], "")]).list.map((x) => x.kind + x.rows + x.by).join() === "dead10");
+  check("conditions that contradict", C.aclRowWarnings([row([g("F1"), g("!F1")], "P1"), row([], "")]).list.map((x) => x.kind).join() === "never");
+  // against every outcome of the filters, on random tables
+  let wrong = 0, dead = 0;
+  let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+  for (let k = 0; k < 400; k++) {
+    const F = ["F1", "F2", "F3", "F4", "F5"];
+    const rs = [...Array(2 + rnd(6))].map(() => row([...Array(1 + rnd(3))].map(() => { const n = 1 + rnd(2), at = rnd(5); return g([...Array(n)].map((_, i) => (rnd(3) ? "" : "!") + F[(at + i) % 5]).join(","), rnd(2) ? "or" : "and"); }), "P" + rnd(9)));
+    rs.push(row([], "P9"));
+    const hits = new Set();
+    for (let m = 0; m < 32; m++) {
+      const ok = (r) => r.conds.every((c) => { const v = C.aclTokens(c.fids).map((x) => !!(m >> (Number(x.tok.slice(1)) - 1) & 1) !== x.neg); return c.op === "and" ? v.every(Boolean) : v.some(Boolean); });
+      const i = rs.findIndex(ok); if (i >= 0) hits.add(i);
+    }
+    const w = C.aclRowWarnings(rs), want = rs.map((_, i) => i).filter((i) => !hits.has(i));
+    dead += want.length;
+    if (w.dead.slice().sort((a, b) => a - b).join() !== want.join()) wrong++;
+  }
+  check(`400 random tables: the rows nothing reaches (${dead}) are the ones said, no other`, wrong === 0 && dead > 100);
+  // a table too tangled to decide is left alone, and quickly
+  const big = [...Array(60)].map((_, i) => row([...Array(6)].map((__, j) => g([0, 1, 2].map((x) => ((i * 7 + j * 5 + x * 3) % 2 ? "!" : "") + "F" + ((i * 13 + j * 17 + x * 29) % 80 + 1)).join(","))), "P1"));
+  const t0 = performance.now(); C.aclRowWarnings([...big, row([], "P2")]); const ms = performance.now() - t0;
+  check(`a tangled table is answered in good time (${Math.round(ms)} ms)`, ms < 1500);
+  const doc = C.normalizeDoc(C.parseRun(`<run><filter id="1"><or><find name="gre" relation="==" content=""/></or></filter><chain><in>P7</in><fid>!F1,F2</fid><out>P1</out><next type="notmatch"><fid>F2</fid><out>P2</out></next></chain></run>`).doc);
+  const dw = C.aclDocWarnings(doc, zh);
+  check("the file's warnings: the chain, its ingress, the text", dw.length === 1 && dw[0].scope === "chain:" + doc.chains[0].cid && dw[0].label === "P7" && dw[0].msg.startsWith("第 2 列永遠輪不到"));
+  check("the words exist in both languages", ["acl.restShort", "acl.wDead", "acl.wDeadBy", "acl.wNever"].every((k) => I18N.en[k] && I18N["zh-TW"][k] && I18N.en[k] !== I18N["zh-TW"][k]));
+  const acl = readFileSync(new URL("./AclModule.jsx", import.meta.url), "utf8"), page = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8"), css = readFileSync(new URL("./GrismStudio.css", import.meta.url), "utf8");
+  check("both rules tables draw the or in its own colour, in both themes", /or-word">\{tr\("acl\.or"\)\}/.test(acl) && /or-word ov">\{tr\("crit\.or"\)\}/.test(page) && (css.match(/--or:#/g) || []).length === 2);
+}
+
 group("what the page's own checks say, in Chinese (2.453.1)");
 {
   const han = /[\u4e00-\u9fff]/;

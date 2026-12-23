@@ -984,6 +984,95 @@ export function aclCompile(rules) {
   return { tree, unreachable: norm.map((_, i) => i).filter((i) => !emitted.has(i)), steps: count };
 }
 
+/* ---- rows of a table no packet reaches (2.454.0) ----
+   The user's P7 table read like the P1 one beside it but for one small word: row 7 was "not F10 OR F7" where P1 had
+   "not F10 AND F7", which sent every packet left over to O15 and made row 8 a row nothing reaches (2026-12-23). The
+   "or" has its colour and no warning of its own (the user: 或應該不用加警告); the row behind it has one:
+     dead    a row the rows above it leave nothing for. aclCompile only sees the steps rows share; this asks whether any
+             outcome of the filters reaches the row. By one row above it where one is enough, else by the fewest found.
+     never   a row whose own conditions contradict one another.
+   A row that forwards nothing (the default row, or the end of a branch every case of which is taken: F1 & F2, F1 & !F2,
+   F1) loses nothing by not being reached: it is said only where a single row above it does something else with the
+   packets. Filters count as independent, so what is said here is true whatever they test, and what two filters imply
+   between them (the same address twice) is not seen. */
+function aclSat(cons, budget) {
+  // cons: each a list of terms, one of which must hold; a term: [filter, matches] pairs that must all hold
+  const val = new Map();
+  const go = () => {
+    if (--budget.n < 0) return true;              // too much to decide: nothing is claimed
+    let best = null;
+    for (const terms of cons) {
+      const open = [];
+      let held = false;
+      for (const term of terms) {
+        let can = true, all = true;
+        for (const [f, v] of term) { const a = val.get(f); if (a === undefined) all = false; else if (a !== v) { can = false; break; } }
+        if (can && all) { held = true; break; }
+        if (can) open.push(term);
+      }
+      if (held) continue;
+      if (!open.length) return false;
+      if (!best || open.length < best.length) best = open;
+    }
+    if (!best) return true;
+    for (const term of best) {
+      const set = term.filter(([f]) => !val.has(f));
+      set.forEach(([f, v]) => val.set(f, v));
+      if (go()) return true;
+      set.forEach(([f]) => val.delete(f));
+    }
+    return false;
+  };
+  return go();
+}
+export function aclRowWarnings(rules, limit = 60000) {
+  const rows = aclParams({ tables: [{ rules: rules || [] }] }).tables[0].rules.map((r) => ({
+    out: aclStr(r.out) + JSON.stringify(aclStr(r.out) ? r.attrs || {} : {}), acts: !!aclStr(r.out),
+    groups: r.conds.map((g) => ({ op: g.op === "and" ? "and" : "or", toks: aclTokens(g.fids) })) }));
+  const budget = { n: limit };
+  const lit = (x, v = true) => [x.tok, x.neg ? !v : v];
+  const holds = (r) => r.groups.flatMap((g) => (g.op === "and" ? g.toks.map((x) => [[lit(x)]]) : [g.toks.map((x) => [lit(x)])]));
+  const fails = (r) => r.groups.flatMap((g) => (g.op === "and" ? g.toks.map((x) => [lit(x, false)]) : [g.toks.map((x) => lit(x, false))]));
+  const fail = rows.map(fails);
+  const last = rows.length - 1, found = [];
+  rows.forEach((r, i) => {
+    if (budget.n < 0 || (i === last && !r.acts)) return;
+    const own = holds(r);
+    if (r.groups.length && !aclSat(own, budget)) { found.push({ kind: "never", row: i, key: "" }); return; }
+    const taken = (js) => !aclSat([...own, ...js.map((j) => fail[j])], budget);
+    const above = rows.slice(0, i).map((_, j) => j);
+    if (!above.length || !taken(above)) return;
+    let by = above.filter((j) => taken([j])).slice(0, 1);
+    if (!r.acts && (!by.length || rows[by[0]].out === r.out)) return;
+    if (!by.length) { by = above; for (const j of above) { const less = by.filter((x) => x !== j); if (taken(less)) by = less; } }
+    if (budget.n >= 0) found.push({ kind: "dead", row: i, by, key: by.join() });
+  });
+  // the same thing said of several rows is one line
+  const list = [];
+  found.forEach((w) => {
+    const same = list.find((x) => x.kind === w.kind && x.key === w.key);
+    if (!same) list.push({ ...w, rows: [w.row] }); else same.rows.push(w.row);
+  });
+  return { list, rows: rows.length, dead: found.map((w) => w.row) };
+}
+export function aclWarningText(w, n, tr = (k) => k) {
+  const ns = w.rows.filter((i) => i < n - 1), names = [];
+  const say = (x) => tr(x.length > 1 ? "acl.rowsN" : "acl.rowN").replace("{n}", aclRanges(x.map((i) => i + 1), tr("acl.txSep")));
+  if (ns.length) names.push(say(ns));
+  if (ns.length < w.rows.length) names.push(tr("acl.restShort"));
+  return tr(w.kind === "never" ? "acl.wNever" : w.by.length > 1 ? "acl.wDeadBy" : "acl.wDead")
+    .replace("{rows}", names.join(tr("acl.txSep"))).replace("{by}", w.by ? say(w.by) : "");
+}
+/* the same for the open file's chains, beside its other warnings: the health pill and the Export page, before a submit */
+const aclDocCache = new WeakMap();
+export function aclDocWarnings(doc, tr = (k) => k) {
+  return (doc?.chains ?? []).flatMap((c) => {
+    if (!aclDocCache.has(c)) aclDocCache.set(c, aclRowWarnings(aclTableOfChain(c).rules));
+    const { list, rows } = aclDocCache.get(c);
+    return list.map((w, i) => ({ id: `rule-${c.cid}-${i}`, scope: `chain:${c.cid}`, label: aclStr(c.ports), msg: aclWarningText(w, rows, tr) }));
+  });
+}
+
 /* what matters of a tree, hashed: a kept table belongs to the tree it was written with */
 export function aclTreeSig(tree) {
   const s = (n) => !n || (n.t !== "out" && n.t !== "branch") ? "-"

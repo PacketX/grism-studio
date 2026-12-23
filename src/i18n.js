@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.453.1";
+export const STUDIO_VERSION = "2.454.0";
 
 export const I18N = {
   en: {
@@ -560,7 +560,9 @@ export const I18N = {
     "acl.tableIn": "ingress {p}", "acl.tableNoIn": "the table with no ingress", "acl.rowN": "row {n}", "acl.rowsN": "rows {n}", "acl.dragTip": "Drag to move this rule", "acl.dragTableTip": "Drag to move this table", "acl.missingIn": "a table has no ingress port yet", "acl.missingInN": "{n} tables have no ingress port yet", "acl.badFilter": "a condition is not a filter reference (F7)",
     "acl.ingress": "Ingress", "acl.ingressTip": "the ports whose packets this table decides; several allowed, one per tag", "acl.ingressPh": "P1",
     "acl.fold": "fold this table", "acl.unfold": "open this table",
-    "acl.noIngress": "(no ingress)", "acl.deadN": "{n} rows unreachable",
+    "acl.noIngress": "(no ingress)", "acl.deadN": "{n} rows unreachable", "acl.restShort": "anything else",
+    "acl.wDead": "{rows}: never reached. {by} above already takes every packet that could match here.", "acl.wDeadBy": "{rows}: never reached. {by} above together already take every packet that could match here.",
+    "acl.wNever": "{rows}: the conditions contradict one another, so no packet matches.",
     "acl.namePh": "table name (optional)", "acl.tableAdd": "+ Add an ingress table", "acl.tableDel": "Remove this table",
     "acl.rowAdd": "+ Add a rule", "acl.rowIns": "Insert a row below", "acl.rules": "rules",
     "acl.or": "or", "acl.noCond": "any packet (no condition)", "acl.txTo": "to", "acl.txDup": "copy to", "acl.txLb": "load-balance ({t}) to", "acl.txSep": ", ",
@@ -1986,7 +1988,9 @@ export const I18N = {
     "acl.tableIn": "入口 {p}", "acl.tableNoIn": "未設定入口的表格", "acl.rowN": "第 {n} 列", "acl.rowsN": "第 {n} 列", "acl.dragTip": "拖曳以移動這條規則", "acl.dragTableTip": "拖曳以移動這張表", "acl.missingIn": "有表格還沒設定入口埠", "acl.missingInN": "有 {n} 張表還沒設定入口埠", "acl.badFilter": "有條件不是篩選器編號(F7)",
     "acl.ingress": "入口", "acl.ingressTip": "從這些埠進來的封包由這張表決定;可多個,一個值一顆標籤", "acl.ingressPh": "P1",
     "acl.fold": "收合這張表", "acl.unfold": "展開這張表",
-    "acl.noIngress": "(未設定入口)", "acl.deadN": "{n} 列不可達",
+    "acl.noIngress": "(未設定入口)", "acl.deadN": "{n} 列不可達", "acl.restShort": "其餘封包",
+    "acl.wDead": "{rows}永遠輪不到:上面的{by}已經涵蓋它能命中的所有封包。", "acl.wDeadBy": "{rows}永遠輪不到:上面的{by}合起來已經涵蓋它能命中的所有封包。",
+    "acl.wNever": "{rows}的條件互相矛盾,不會有封包命中。",
     "acl.namePh": "表格名稱(選填)", "acl.tableAdd": "+ 新增入口表格", "acl.tableDel": "移除這張表",
     "acl.rowAdd": "+ 新增規則", "acl.rowIns": "在下方插入一列", "acl.rules": "列",
     "acl.or": "或", "acl.noCond": "任何封包(無條件)", "acl.txTo": "送往", "acl.txDup": "複製到", "acl.txLb": "負載平衡({t})到", "acl.txSep": "、",

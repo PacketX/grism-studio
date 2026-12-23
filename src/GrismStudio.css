@@ -25,6 +25,7 @@
   --code-bg:#010409; --code-txt:#e6edf3; --code-tag:#7ee787; --code-attr:#5cc2dd;
   --code-val:#e8b64c; --code-punct:#8b949e; --topbar-grad-a:#161b22; --topbar-grad-b:#0d1117; --accent-ink:#0d1117; --notmatch-ink:#0d1117;
   --warn:#d29922; --warn-dim:#bb8009; --warn-deep:#9e6a03;
+  --or:#a371f7; --or-ink:#0d1117;
   /* The primary action is green and everything else is not, so "the button
      that does the thing" is never in doubt. */
   --primary:#238636; --primary-hover:#2ea043; --primary-ink:#ffffff;
@@ -56,6 +57,7 @@
   --code-bg:#f6f8fa; --code-txt:#1f2328; --code-tag:#0f5132; --code-attr:#1b6b85;
   --code-val:#8a6100; --code-punct:#59636e; --topbar-grad-a:#ffffff; --topbar-grad-b:#f6f8fa; --accent-ink:#ffffff; --notmatch-ink:#ffffff;
   --warn:#9a6700; --warn-dim:#7d4e00; --warn-deep:#633c01;
+  --or:#8250df; --or-ink:#ffffff;
   --primary:#1a7f37; --primary-hover:#116329; --primary-ink:#ffffff;
   --canvas-dot:rgba(70,90,110,.12); --hover:rgba(20,40,60,.05); --hover-faint:rgba(20,40,60,.02);
   --node-in-fill:#e3f1f6; --node-in-stroke:var(--accent); --node-in-txt:#14505f;
@@ -2550,7 +2552,16 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .acl-sum{display:inline-flex; align-items:baseline; gap:10px; min-width:0; flex:1 1 auto; cursor:pointer;}
 .acl-in-text{font-family:var(--mono); font-weight:650; font-size:13px; color:var(--accent);}
 .acl-name-text{color:var(--txt-dim); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.acl-dead-n{color:var(--warn);}
+.acl-dead-n{color:var(--warn); font-weight:650;}
+.acl-warn-mark{color:var(--warn); font-weight:700; font-style:normal; cursor:help;}
+.acl-warns{list-style:none; margin:10px 10px 0; padding:0; display:flex; flex-direction:column; gap:4px;}
+.acl-warns li{font-size:12.5px; line-height:1.55; padding:6px 10px; color:var(--txt); background:rgba(224,178,74,.1); border-left:3px solid var(--warn); border-radius:0 4px 4px 0;}
+.acl-warns li::before{content:"⚠"; color:var(--warn); font-weight:700; margin-right:7px;}
+/* "or" between a step's filters has a colour nothing else on the page has: in the grey of "and" the two rows of the
+   user's tables that differed by that word read alike (2.454.0; the user: 規則表的「或」幫我改成明顯的顏色) */
+.or-word{background:var(--or); color:var(--or-ink); font-size:11px; font-weight:700; line-height:1.45; padding:0 6px; border-radius:4px;}
+.or-word.ov{margin:0 5px; padding:1px 6px;}
+.acl-op.or{color:var(--or); border-color:var(--or); font-weight:700;}
 .acl-toolbar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:6px 0 12px;}
 .acl-fold-all{margin-left:auto; display:inline-flex; gap:6px;}
 .acl-table-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; background:var(--panel-2); border-bottom:1px solid var(--line);}

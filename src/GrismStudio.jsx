@@ -9,7 +9,7 @@ import SystemLogTab from "./SystemLog.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
-  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsVersChoices, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg, pageMsg, pageProblem,
+  parseStorageRows, mountOptGet, mountOptSet, nfsDevParts, defaultNfsVers, nfsVersChoices, nfsDefaultOptions, pickClientAddr, storageProblems, storageApplyKind, buildStorageConfigSet, deviceMsg, pageMsg, pageProblem, aclDocWarnings,
   buildArgsConfigSet, buildInTunnelsConfigSet, buildPortConfigSet, buildServicesConfigSet,
   cUpdate, removeTestKeeping, chainProblems, changedPorts, sideChangedPorts, changedServices, deviceFilterList, deviceOnlyFilters, runXmlFilterIds, diffDoc, docSnapshot, isDeviceFilterId,
   buildHeartbeatConfigSet, buildServiceExtrasConfigSet, currentTimezone, heartbeatProblems,
@@ -645,6 +645,8 @@ export default function GrismStudio() {
       missingF.forEach((id) => w.push({ id: `missingF-${c.cid}-${id}`, scope: `chain:${c.cid}`, label: id, msg: `filter ${id} isn't defined in this config` }));
       missingO.forEach((id) => w.push({ id: `missingO-${c.cid}-${id}`, scope: `chain:${c.cid}`, label: id, msg: `output ${id} isn't defined in this config` }));
     });
+    // the rows of a rules table no packet reaches (2.454.0)
+    w.push(...aclDocWarnings(doc, t));
     /* A filter of this document the device already runs from another of its
        files (run.xml beside a list, or the other way round): two filters under
        one id is not something to build on (Studio 2.368.0). */
@@ -1755,7 +1757,7 @@ function RulesTable({ group: g, tr, portDescs = {}, open, onToggle }) {
           <React.Fragment key={x.id + i}>
             {i > 0 && " "}
             <span className="ov-unit">
-              {i > 0 && <span className="ov-op">{tr(s.op === "and" ? "crit.and" : "crit.or")}</span>}
+              {i > 0 && (s.op === "and" ? <span className="ov-op">{tr("crit.and")}</span> : <span className="or-word ov">{tr("crit.or")}</span>)}
               {multi && i === 0 && "("}
               {/* a chip is plain text: the links into the editor went at the user's word
                   (2026-12-03: 首頁規則表 入口以及條件的連結拿掉); the ACL tab is the editor now */}
