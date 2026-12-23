@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.458.1";
+export const STUDIO_VERSION = "2.458.2";
 
 export const I18N = {
   en: {
@@ -2318,7 +2318,7 @@ export const I18N = {
     "set.portsChanged": "筆變更", "set.revert": "還原", "set.applyPorts": "套用介面設定",
     "set.confirmPortsTitle": "套用介面設定?",
     "set.confirmPortsBody": "變更的埠會寫入裝置。停用某個埠會立即中斷該埠的流量。",
-    "set.portsNote": "描述、啟用狀態與 WAN/LAN 端可編輯;索引、連線狀態、速度與虛擬埠成員為裝置回報的資訊。只有你變更過的埠會被送出。WAN/LAN 端是各國流量統計的依據:只要任一埠指定了,連線就歸在遠端那一端的國家。",
+    "set.portsNote": "描述、啟用狀態與 WAN/LAN 端可編輯;索引、連線狀態、速度與虛擬埠成員為裝置回報的資訊。只有你變更過的埠會被送出。WAN/LAN 端是國別流量統計的依據:只要任一埠指定了,連線就歸在遠端那一端的國家。",
     "set.portSide": "WAN/LAN 端", "set.portSideNone": "— 未指定 —",
     "set.portSideTip": "WAN:此埠面向外部,從這裡進來的連線是遠端發起的。LAN:此埠面向本站自己的網路。",
     "set.portsSideReload": "變更埠的 WAN/LAN 端會重新載入引擎設定,流量會中斷數秒。",
