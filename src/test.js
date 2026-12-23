@@ -7704,6 +7704,37 @@ group("GRISM-A Studio through GRISM Manager");
     && /sign-dist\.mjs dist-grisma/.test(pkg.scripts["build:grisma"]));
 }
 
+/* ---------- the settings' search (2.458.0) ---------- */
+{
+  const { SETTINGS, SETTING_SECTIONS, searchSettings } = await import("./settings-index.js");
+  const zh = makeT("zh-TW"), en = makeT("en");
+  const src = readFileSync(new URL("./GrismStudio.jsx", import.meta.url), "utf8");
+  const keysOf = (c) => [c.t, ...(c.n ?? []), ...(c.f ?? []).map((f) => [f].flat()[0])];
+  const flat = (k) => k[0] !== "=";
+  check("settings search: every name in the index is a text in both languages", SETTINGS.flatMap(keysOf).filter(flat).filter((k) => zh(k) === k || en(k) === k).length === 0);
+  // the page's own source, section by section: a card or a label that is not in the index cannot be found
+  const at = [...src.matchAll(/^      \{section === "(\w+)" && \(/gm)].map((m) => [m[1], m.index]);
+  const end = src.indexOf("{confirm && (", at.at(-1)[1]);
+  check("settings search: the page's sections are the index's", JSON.stringify([...new Set(at.map((x) => x[0]))].sort()) === JSON.stringify(Object.keys(SETTING_SECTIONS).sort()));
+  const LABEL = [/<span>\{tr\("([\w.]+)"\)\}<\/span>/g, /\/> \{tr\("([\w.]+)"\)\}/g, /oattr-subhead">\{tr\("([\w.]+)"\)/g, /sdw-ports-label">\{tr\("([\w.]+)"\)/g, /\["\w+", ?"((?:set|snmp|stg)\.\w+)"/g];
+  const missing = [];
+  at.forEach(([s, from], i) => {
+    const body = src.slice(from, at[i + 1]?.[1] ?? (end > 0 ? end : src.length)), mine = SETTINGS.filter((c) => c.s === s), known = new Set(mine.flatMap(keysOf));
+    for (const m of body.matchAll(/sys-card-title[^>]*>\{tr\("([\w.]+)"\)/g)) if (!mine.some((c) => c.t === m[1])) missing.push(`${s}: card ${m[1]}`);
+    for (const re of LABEL) for (const m of body.matchAll(re)) if (!known.has(m[1])) missing.push(`${s}: ${m[1]}`);
+  });
+  check("settings search: every card and label of the page is in the index" + (missing.length ? " -- " + [...new Set(missing)].join(", ") : ""), missing.length === 0);
+  const all = { admin: true, cpss: true }, q = (s, needs = all, t = zh, o = en) => searchSettings(s, t, o, needs);
+  const top = (s, n) => q(s, n)[0]?.t, fields = (s, card) => (q(s).find((r) => r.t === card)?.fields ?? []).map((f) => f.key);
+  check("settings search: names in either language, Chinese with or without its spaces", top("名稱伺服器") === "set.nameServers" && top("time servers") === "set.timeServers" && fields("IP位址", "set.mgmtIP").includes("set.ip") && fields("ｇateway", "set.mgmtIP").includes("set.gateway"));
+  check("settings search: the words people use", top("重開機") === "set.power" && fields("重開機", "set.power").includes("set.reboot") && top("白名單") === "set.mgmtAccess" && top("smtp") === "set.mailTitle" && q("port").findIndex((r) => r.t === "set.jumpPorts") < 5 && top("國別") === "set.flow" && top("tacacs") === "=TACACS+");
+  check("settings search: a configuration name, any part of it", top("tryRunXmltoGdp") === "set.liveUpdate" && q("cachebase")[0].fields[0].key === "set.flowV4Size" && q("cachebase")[0].fields[0].name === "flowCacheBaseSize");
+  check("settings search: a short Latin word only where a word begins", !q("ip").some((r) => r.fields.some((f) => f.key === "tf.desc")) && !q("ip").some((r) => r.t === "set.timezone"));
+  check("settings search: every word must be on the card", q("snmp 密碼")[0].t === "set.snmp" && q("snmp 密碼").length === 1 && q("syslog 埠").some((r) => r.t === "set.lgSyslogTitle") && q("dns 風扇").length === 0 && fields("snmp 帳號", "set.snmp").includes("snmp.v3Name"));
+  check("settings search: nothing asked lists the page in its order", q("").length === SETTINGS.length && q("  ")[0].t === "set.mgmtIP" && q("").every((r, i, a) => i === 0 || r.s === a[i - 1].s || !a.slice(0, i).some((x) => x.s === r.s)));
+  check("settings search: only what the device and the account have", !q("cpss", { admin: true, cpss: false }).some((r) => r.s === "switchif") && !q("韌體", { admin: false }).some((r) => r.t === "set.fwManual") && q("密碼", { admin: false })[0].t === "set.acctChangePw");
+}
+
 /* ---------- results ---------- */
 console.log("\n" + "=".repeat(40));
 console.log(`  ${_pass} passed, ${_fail} failed`);

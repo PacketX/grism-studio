@@ -4,6 +4,8 @@ import { STUDIO_VERSION, makeT } from "./i18n.js";
 import { apiUrl, API_BASE, MANAGER, managerFetch } from "./api-base.js";
 import { PacketxLogo } from "./PacketxLogo.jsx";
 import ModulesTab, { TagList } from "./ModulesTab.jsx";
+import { SettingsSearch, seekSetting } from "./SettingsSearch.jsx";
+import { settingText } from "./settings-index.js";
 import { ChainRules } from "./AclModule.jsx";
 import SystemLogTab from "./SystemLog.jsx";
 import {
@@ -752,13 +754,14 @@ export default function GrismStudio() {
   const [returnTo, setReturnTo] = useState(null);   // {to, file, tab, filterId, chainId}
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
-  // Ctrl/Cmd+K opens the search on the pipeline's tabs (the browser's own find stays Ctrl+F)
+  // Ctrl/Cmd+K opens the search on the pipeline's tabs and on the settings (the browser's own find stays Ctrl+F)
+  const settingsSearch = workspace === "system" && tab === "settings" && !!login.who && !login.ro;
   useEffect(() => {
-    if (workspace !== "pipeline") return undefined;
+    if (workspace !== "pipeline" && !settingsSearch) return undefined;
     const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [workspace]);
+  }, [workspace, settingsSearch]);
   const [chainView, setChainViewState] = useState(() => { try { return JSON.parse(localStorage.getItem("grism-studio-prefs") || "{}").chainView === "rules" ? "rules" : "graph"; } catch { return "graph"; } });
   const setChainView = useCallback((v) => {
     setChainViewState(v);
@@ -1260,6 +1263,9 @@ export default function GrismStudio() {
               {t("tab." + k)}
             </button>
           ))}
+          {/* search the settings (2.458.0; the user: GRISM系統 設定 新增搜尋功能) */}
+          {settingsSearch && <button className="tab tab-search" onClick={() => setSearchOpen(true)} title={t("ssrch.tip")}>
+            <span aria-hidden="true">⌕</span> {t("ssrch.btn")}</button>}
         </nav>
         {/* What belongs to the open document, beside its pages: the file, whether it is valid, undo. */}
         <div className="subbar-tools">
@@ -1438,7 +1444,7 @@ export default function GrismStudio() {
       )}
       <input ref={upInput} type="file" accept=".xml,text/xml,application/xml" style={{ display: "none" }}
         onChange={(e) => pickUpload(e.target.files?.[0])} />
-      {searchOpen && <SearchPanel doc={doc} query={searchQ} setQuery={setSearchQ} t={t} file={docFile}
+      {searchOpen && workspace === "pipeline" && <SearchPanel doc={doc} query={searchQ} setQuery={setSearchQ} t={t} file={docFile}
         others={extraFilters.filter((d) => d.f).map((d) => ({ f: d.f, file: d.file }))}
         onClose={() => setSearchOpen(false)}
         onGo={(scope) => {
@@ -1510,6 +1516,7 @@ export default function GrismStudio() {
         )}
         {tab === "settings" && (
           <SettingsTab loggedIn={!!login.who} readOnly={login.ro} priv={login.priv} t={t} lang={lang} portOptions={devicePorts ?? DEFAULT_PORTS} onSignedOut={doLogout} docFile={docFile}
+            searchOpen={searchOpen && settingsSearch} onSearchClose={() => setSearchOpen(false)}
             onDeviceChanged={() => { loadModules(); if (!dirty) doLoadRunning(); else loadBaseline(); }}
             onUseTemplate={(id) => applyTemplate(TEMPLATES.find((x) => x.id === id), "chain")}
             filterIds={doc.filters.map((f) => ({ id: "F" + f.id, label: filterLabel(f) }))} />
@@ -2949,7 +2956,7 @@ function StorageCard({ tr, lang, fwVersion, ifaces, getConfig, onSaveReboot }) {
   );
 }
 
-function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged, docFile = MAIN_RUN_FILE }) {
+function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang = "en", portOptions = DEFAULT_PORTS, filterIds = [], onSignedOut, onUseTemplate, onDeviceChanged, docFile = MAIN_RUN_FILE, searchOpen = false, onSearchClose }) {
   const tr = t || ((k) => k);
   /* What this account may do here. Below config the page is the one card
      everyone gets, changing their own password -- an operator's work is on
@@ -4399,6 +4406,22 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
      down to -- landing halfway into a set of cards the user had not seen. */
   React.useEffect(() => { if (pageRef.current) pageRef.current.scrollTop = 0; }, [section]);
 
+  /* The search (2.458.0). `needs` says which cards this device and this account have, where that is known before the
+     card's section has been read; anything else is offered, and said to be absent if its card does not turn up. */
+  const [setQ, setSetQ] = React.useState("");
+  const [seek, setSeek] = React.useState(null);          // {s, t, key}: the card or field being gone to
+  const [seekMiss, setSeekMiss] = React.useState("");
+  const hasSyslogd = rawCfg ? (rawCfg.services ?? []).some((x) => x?.name === "grism_syslogd") : undefined;
+  const needs = React.useMemo(() => ({ admin: isAdmin, cpss: hasCpss, switchNormal: hasCpss && liveMode !== "custom", switchCustom: hasCpss && liveMode === "custom",
+    speed: !!speedHw, portMode: !!portMode || ["HL1", "H1"].includes(devModel), xtunnel: xt.length > 0, swMap: swA.length > 0 || (hasAdsnAgent(devModel) && swAdsn.length > 0),
+    syslogd: hasSyslogd, fwBack: isAdmin && !kept?.none }), [isAdmin, hasCpss, liveMode, speedHw, portMode, devModel, xt, swA, swAdsn, hasSyslogd, kept]);
+  React.useEffect(() => {
+    if (!seek || seek.s !== section || !pageRef.current) return undefined;
+    if (seek.s === "raw") return undefined;              // one panel, no cards
+    return seekSetting(pageRef.current, seek, tr, () => setSeekMiss(settingText(seek.t, tr)));
+  }, [seek, section]);
+  React.useEffect(() => { if (!seekMiss) return undefined; const id = setTimeout(() => setSeekMiss(""), 6000); return () => clearTimeout(id); }, [seekMiss]);
+
   /* The card straddles <args> and <filters><in-tunnels>, so its dirty check has
      to cover both -- sysDirty alone would miss a decap flag being flipped. */
   /* Same shape as the SD-WAN check: the MEC card straddles <args> and the GTP
@@ -4523,6 +4546,9 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           down the page, and the banner above is out of view from there. The
           device takes a few seconds over a configuration, and nothing on the
           page moved while it did. */}
+      {searchOpen && <SettingsSearch t={tr} lang={lang} needs={needs} query={setQ} setQuery={setSetQ} onClose={onSearchClose}
+        onGo={(r, key) => { onSearchClose(); setSeekMiss(""); setSection(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
+      {seekMiss && submit.state === "idle" && <div className="set-toast error" role="status">{tr("ssrch.miss").replace("{x}", seekMiss)}</div>}
       {submit.state !== "idle" && (
         <div className={"set-toast " + submit.state} role="status" aria-live="polite">
           {submit.state === "sending" && <><Spinner inline label={tr("set.applying")} /> {tr("set.applying")}</>}
@@ -11946,7 +11972,9 @@ function SearchPanel({ doc, query, setQuery, t, file, others = [], onClose, onGo
   };
   let lastKind = null;
   return (
-    <div className="modal-scrim srch-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    // Esc arrives as a click made by the page's own handler for every window (detail 0); a press of the mouse closes at once
+    <div className="modal-scrim srch-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget && e.detail === 0) onClose(); }}>
       <div className="srch-panel" role="dialog" aria-label={t("srch.btn")}>
         <div className="srch-head">
           <span className="srch-icon" aria-hidden="true">⌕</span>

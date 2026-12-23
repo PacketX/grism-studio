@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.457.1";
+export const STUDIO_VERSION = "2.458.0";
 
 export const I18N = {
   en: {
@@ -587,6 +587,9 @@ export const I18N = {
     "srch.found": "{n} places in {m} items of {file}", "srch.none": "Nothing in {file} matches.", "srch.more": "and {n} more",
     "srch.how.exact": "exact", "srch.how.within": "in range", "srch.how.text": "text",
     "srch.self": "this one", "srch.port": "port", "srch.ingress": "ingress", "srch.row": "row {n}", "srch.via": "via {o}, which outputs to {p}", "srch.uses": "uses {f}",
+    "ssrch.btn": "Search settings", "ssrch.tip": "Find a setting by its name, a word or its name in the configuration -- Ctrl+K", "ssrch.ph": "DNS, password, timeout, syslog port, flowCacheBaseSize…",
+    "ssrch.all": "Everything there is to set on this device. Type to narrow it down.", "ssrch.found": "{n} found. ↑ ↓ and Enter go there; a field goes straight to it.",
+    "ssrch.none": "Nothing on this device's settings matches “{q}”.", "ssrch.miss": "“{x}” is not shown on this device.",
     "srch.f.name": "name", "srch.f.alt": "description", "srch.f._comment": "comment",
     "ch.viewLabel": "How the chains are shown", "ch.viewGraph": "Picture", "ch.viewRules": "Rules table",
     "ch.rulesLead": "Each chain as a table: top to bottom, the first row that matches decides; click a row to edit it. A change is a change to the document: undo it with the bar's ↶, send it from Export.",
@@ -2052,6 +2055,9 @@ export const I18N = {
     "srch.found": "{file} 中 {m} 個項目、共 {n} 處", "srch.none": "{file} 中沒有符合的項目。", "srch.more": "以及另外 {n} 處",
     "srch.how.exact": "相符", "srch.how.within": "在範圍內", "srch.how.text": "文字",
     "srch.self": "就是這個", "srch.port": "埠", "srch.ingress": "入口", "srch.row": "第 {n} 列", "srch.via": "經 {o},輸出到 {p}", "srch.uses": "用到 {f}",
+    "ssrch.btn": "搜尋設定", "ssrch.tip": "用名稱、關鍵字或設定檔裡的參數名稱找設定——Ctrl+K", "ssrch.ph": "DNS、密碼、逾時、syslog 埠、flowCacheBaseSize…",
+    "ssrch.all": "這台設備可以設定的項目。輸入文字縮小範圍。", "ssrch.found": "找到 {n} 項。↑ ↓ 選擇、Enter 前往;點欄位會直接跳到那個欄位。",
+    "ssrch.none": "這台設備的設定裡沒有符合「{q}」的項目。", "ssrch.miss": "這台設備沒有顯示「{x}」。",
     "srch.f.name": "名稱", "srch.f.alt": "說明", "srch.f._comment": "註解",
     "ch.viewLabel": "鏈結的呈現方式", "ch.viewGraph": "鏈結圖", "ch.viewRules": "規則表",
     "ch.rulesLead": "每條鏈結一張表:由上往下,第一列命中生效;點一列即可編輯。修改就是文件的修改:可用上方 ↶ 復原,到「匯出」送出。",

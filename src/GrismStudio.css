@@ -2901,3 +2901,19 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
 /* the MIB download in a hint line: reads as a link */
 .mib-link{border:0; background:none; padding:0; font:inherit; color:var(--accent-2); cursor:pointer; text-decoration:underline;}
 .mib-link:disabled{opacity:.6; cursor:default;}
+
+/* ---- the settings' search (2.458.0): the pipeline's panel, a card a row with the fields that answered ---- */
+.set-hit{cursor:pointer; box-sizing:border-box;}
+.set-hit .srch-title{display:flex; justify-content:space-between; gap:14px;}
+.set-hit-where{font-weight:400; font-size:12px; color:var(--txt-dim); white-space:nowrap;}
+.set-hit-note{font-size:12px; color:var(--txt-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.set-hit-fields{display:flex; flex-wrap:wrap; gap:5px; margin-top:2px;}
+.set-hit-field{display:inline-flex; gap:6px; align-items:baseline; max-width:100%; border:1px solid var(--line-2); border-radius:6px; background:var(--panel);
+  color:var(--txt); font:inherit; font-size:12px; padding:2px 8px; cursor:pointer;}
+.set-hit-field > span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px;}
+.set-hit-field code{font-family:var(--mono); font-size:11px; color:var(--txt-dim);}
+.set-hit-field:hover{border-color:var(--accent); color:var(--accent);}
+/* the field gone to: outline only, so nothing moves */
+@keyframes set-spot{ 0%, 70% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
+.set-page .set-spot{outline:2px solid var(--accent); outline-offset:3px; border-radius:4px; animation:set-spot 2.6s ease-out forwards;}
+@media (prefers-reduced-motion: reduce){ .set-page .set-spot{animation:none;} }

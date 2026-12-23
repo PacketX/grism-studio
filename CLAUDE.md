@@ -373,6 +373,28 @@ interfaces, the device itself (`grismSystem`: CPU, memory, disks, fans, power su
 sub-agent that answers come with one image. `/data/release-tools/snmpexamples.mjs BOX` asks the box every OID the page lists
 (`EMPTY=.2.1.6.6.1.2` on a Q8, which has no power supplies to read).
 
+## The settings have a search (2.458.0, 2026-12-23)
+
+The user: GRISM系統 設定 新增搜尋功能. 搜尋設定 stands after 設定 in the bar's second row (Ctrl+K there too), where the
+pipeline has its own; not for an account below config, which has one card.
+
+- **`src/settings-index.js`** is what can be found: a line per card with its section, its fields' label keys, the names the
+  device's configuration gives them, and other words people use, in both languages. **A card or a label added to the page
+  goes in there**: `test.js` reads GrismStudio.jsx section by section and names what is missing.
+- A query's words must all be on the card; both languages count whatever the page's is; a Latin word matches from its
+  start, Chinese anywhere and without spaces; a configuration name by any part of it. Nothing typed lists every card.
+- `needs` in SettingsTab leaves out what this device or account does not have, where that is known before the section is
+  read (cpss, port speed, port mode, Xtunnel, switch mapping, grism_syslogd, administrator); a card that does not turn up
+  in 12 s is said not to be there.
+- `seekSetting()` (`src/SettingsSearch.jsx`) goes to the card or field by its text on the page, keeps it in place while the
+  cards above it are still being read, and stops at the reader's first move. A field that exists only once a row does (a
+  collector, a webhook) leaves the card lit.
+- **Esc did not close the pipeline's search either**: ModalA11y takes Esc and clicks the scrim, which only knew
+  mousedown. A new window of that kind needs an `onClick` for `detail === 0`.
+
+`/data/release-tools/setsearch.mjs BASE` checks it (`DIST=dist` for a build not on the box; `ALL=i/n` picks every field of
+every card, in n parts side by side).
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the
