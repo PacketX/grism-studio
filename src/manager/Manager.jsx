@@ -3301,7 +3301,7 @@ function FeedCard({ t, call }) {
 /* The manager's own questions to the network's hosts (manager 0.32.0, probe.py): off by default, and only the networks named here. */
 function ProbeCard({ t, call }) {
   const [v, setV] = useState(null);
-  const [form, setForm] = useState(null);         // {certs, macs, nets, skip} as typed; null: as saved
+  const [form, setForm] = useState(null);         // {certs, tls, macs, names, nets, skip, dns} as typed; null: as saved
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -3319,7 +3319,7 @@ function ProbeCard({ t, call }) {
   }, [running, load]);
   if (gone) return null;
   if (!v) return <div className="sys-card" id="sec-probe"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
-  const f = form || { certs: v.certs, macs: !!v.macs, nets: v.nets.join("\n"), skip: v.skip.join("\n") };
+  const f = form || { ...Object.fromEntries(M.PROBE_KINDS.map((k) => [k, !!v[k]])), nets: v.nets.join("\n"), skip: v.skip.join("\n"), dns: (v.dns || []).join("\n") };
   const set = (x) => { setForm({ ...f, ...x }); setMsg(""); setErr(""); };
   const edit = M.probeEdit(v, f);
   const act = async (path, method, body, done) => {
@@ -3328,18 +3328,33 @@ function ProbeCard({ t, call }) {
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const say = (x) => { const e = M.probeError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
-  const l = v.last || {}, lm = v.last_macs || {}, here = v.here.filter((n) => !edit.nets.includes(n));
-  return (
+  const here = v.here.filter((n) => !edit.nets.includes(n)), ready = { certs: v.ready, tls: v.tls_ready, macs: v.macs_ready, names: v.macs_ready, vms: v.platforms.length > 0 };
+  const fill = (key, o) => Object.entries(o).reduce((x, [k, n]) => x.replace(`{${k}}`, n), t(key));
+  const row = (id, hint, warn) => <>
+    <label className="mgr-check"><input id={"probe-" + id} type="checkbox" disabled={busy} checked={f[id]} onChange={(e) => set({ [id]: e.target.checked })} /> {t("probe." + id)}</label>
+    <p className="set-hint dim">{t(hint)}</p>
+    {warn}
+  </>;
+  const last = [
+    ["certs", v.last, "probe.kCerts", (l) => fill("probe.resultVal", { a: l.asked, r: l.read, f: l.failed }), "probe.where"],
+    ["tls", v.last_tls, "probe.kTls", (l) => fill("probe.tlsVal", { a: l.asked, r: l.read, f: l.failed }), "probe.where"],
+    ["macs", v.last_macs, "probe.kMacs", (l) => fill("probe.macsVal", { a: l.asked, r: l.read }), "probe.macsWhere"],
+    ["names", v.last_names, "probe.kNames", (l) => fill("probe.namesVal", { a: l.asked, r: l.read, d: l.by.dns, n: l.by.netbios, m: l.by.mdns }), "probe.namesWhere"],
+  ].filter(([k, l]) => v[k] && l && l.at);
+  return (<>
     <div className="sys-card" id="sec-probe">
       <h3 className="sys-card-title">{t("probe.title")}</h3>
       <p className="set-hint">{t("probe.lead")}</p>
-      <label className="mgr-check"><input id="probe-certs" type="checkbox" disabled={busy} checked={f.certs} onChange={(e) => set({ certs: e.target.checked })} /> {t("probe.certs")}</label>
-      <p className="set-hint dim">{t("probe.certsHint")}</p>
-      {f.certs && !v.ready && <p className="set-hint warn">{t("probe.needsSyslog")}</p>}
-      <label className="mgr-check"><input id="probe-macs" type="checkbox" disabled={busy} checked={f.macs} onChange={(e) => set({ macs: e.target.checked })} /> {t("probe.macs")}</label>
-      <p className="set-hint dim">{t("probe.macsHint")}</p>
-      {f.macs && !v.macs_ready && <p className="set-hint warn">{t("probe.needsNetflow")}</p>}
-      {v.macs && !form && !v.near && <p className="set-hint warn">{t("probe.notNear")}</p>}
+      {row("certs", "probe.certsHint", f.certs && !v.ready && <p className="set-hint warn">{t("probe.needsSyslog")}</p>)}
+      {row("tls", "probe.tlsHint", f.tls && !v.tls_ready && <p className="set-hint warn">{t("probe.needsSyslogTls")}</p>)}
+      {row("macs", "probe.macsHint", <>
+        {f.macs && !v.macs_ready && <p className="set-hint warn">{t("probe.needsNetflow")}</p>}
+        {v.macs && !form && !v.near && <p className="set-hint warn">{t("probe.notNear")}</p>}</>)}
+      {row("names", "probe.namesHint", f.names && <>
+        {!v.macs_ready && <p className="set-hint warn">{t("probe.needsNetflowNames")}</p>}
+        <label className="ml probe-dns"><span>{t("probe.dns")}</span>
+          <textarea id="probe-dns" rows={2} spellCheck="false" value={f.dns} placeholder="192.168.1.10" onChange={(e) => set({ dns: e.target.value })} /></label>
+        <p className="set-hint dim">{t("probe.dnsHint")}</p></>)}
       <label className="ml"><span>{t("probe.nets")}</span>
         <textarea id="probe-nets" rows={3} spellCheck="false" value={f.nets} placeholder="192.168.1.0/24" onChange={(e) => set({ nets: e.target.value })} /></label>
       {here.length > 0 && <p className="set-hint dim">{t("probe.here")} {here.map((n) => <button key={n} type="button" className="copy-btn" disabled={busy} onClick={() => set({ nets: [...edit.nets, n].join("\n") })}>+ {n}</button>)}</p>}
@@ -3349,13 +3364,64 @@ function ProbeCard({ t, call }) {
       {edit.needsNets && <p className="set-hint warn">{t("probe.e.nets")}</p>}
       <div className="mgr-buttons left">
         <button id="probe-save" className="sys-refresh" disabled={busy || !edit.body} onClick={() => act("/api/v1/settings/probe", "PUT", edit.body, t("common.saved"))}>{t("probe.save")}</button>
-        {(v.certs || v.macs) && <button id="probe-run" className="copy-btn" disabled={busy || running || !((v.certs && v.ready) || (v.macs && v.macs_ready))} onClick={() => act("/api/v1/settings/probe/run", "POST", {}, "")}>{running ? t("probe.running").replace("{a}", v.done).replace("{b}", v.total) : t("probe.run")}</button>}
+        {[...M.PROBE_KINDS, "vms"].some((k) => v[k]) && <button id="probe-run" className="copy-btn" disabled={busy || running || ![...M.PROBE_KINDS, "vms"].some((k) => v[k] && ready[k])} onClick={() => act("/api/v1/settings/probe/run", "POST", {}, "")}>{running ? t("probe.running").replace("{a}", v.done).replace("{b}", v.total) : t("probe.run")}</button>}
         {msg && <span className="mgr-ok">{msg}</span>}
       </div>
       {err && <p className="set-hint err" title={err}>{say(err)}</p>}
-      {((v.certs && !!l.at) || (v.macs && !!lm.at)) && <dl className="mgr-kv probe-last">
-        {v.certs && !!l.at && <><dt>{t("probe.kCerts")}</dt><dd>{t("probe.resultVal").replace("{a}", l.asked).replace("{r}", l.read).replace("{f}", l.failed)} <span className="mgr-dim">{M.fmtTime(l.at)}</span><div className="mgr-dim">{t("probe.where")}</div></dd></>}
-        {v.macs && !!lm.at && <><dt>{t("probe.kMacs")}</dt><dd>{t("probe.macsVal").replace("{a}", lm.asked).replace("{r}", lm.read)} <span className="mgr-dim">{M.fmtTime(lm.at)}</span><div className="mgr-dim">{t("probe.macsWhere")}</div></dd></>}</dl>}
+      {last.length > 0 && <dl className="mgr-kv probe-last">{last.map(([k, l, name, text, where]) => <Fragment key={k}>
+        <dt>{t(name)}</dt><dd>{text(l)} <span className="mgr-dim">{M.fmtTime(l.at)}</span><div className="mgr-dim">{t(where)}</div></dd></Fragment>)}</dl>}
+    </div>
+    <VmPlatformCard t={t} call={call} v={v} setV={setV} say={say} running={running} />
+  </>);
+}
+
+/* The platforms whose virtual machines are read (manager 0.35.0): added with an account, once they answered with it. The list
+   empty means nothing is asked. */
+function VmPlatformCard({ t, call, v, setV, say, running }) {
+  const blank = { kind: "vmware", address: "", port: "", user: "", secret: "" };
+  const [form, setForm] = useState(null);         // the one being added, null: none
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const f = form || blank, set = (x) => { setForm({ ...f, ...x }); setErr(""); };
+  const act = async (path, method, body) => {
+    setBusy(true); setErr("");
+    try { setV(await call(path, { method, body })); setForm(null); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const full = f.address.trim() && f.user.trim() && f.secret, pve = f.kind === "proxmox";
+  return (
+    <div className="sys-card" id="sec-vmplat">
+      <h3 className="sys-card-title">{t("vmp.title")}</h3>
+      <p className="set-hint">{t("vmp.lead")}</p>
+      {v.platforms.length > 0 && <>
+        <label className="mgr-check"><input id="vmp-on" type="checkbox" disabled={busy} checked={!!v.vms} onChange={(e) => act("/api/v1/settings/probe", "PUT", { vms: e.target.checked })} /> {t("vmp.on")}</label>
+        <div className="mgr-table-wrap"><table className="acct-table mgr-table" id="vmp-list">
+          <thead><tr><th>{t("vmp.platform")}</th><th>{t("vmp.address")}</th><th>{t("vmp.user")}</th><th>{t("vmp.vms")}</th><th>{t("vmp.at")}</th><th /></tr></thead>
+          <tbody>{v.platforms.map((p) => <tr key={p.id}>
+            <td>{p.title}</td><td className="mono" title={`SHA-256 ${p.sha256}`}>{p.address}:{p.port}</td><td>{p.user}</td>
+            <td>{p.at ? t("vmp.count").replace("{n}", p.vms).replace("{on}", p.on) : "–"}</td>
+            <td>{p.at ? M.fmtTime(p.at) : running ? t("vmp.reading") : "–"}{p.error && <div className="set-hint err" title={p.error}>{say(p.error)}</div>}</td>
+            <td><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("vmp.dropAsk").replace("{x}", p.address))) act(`/api/v1/settings/probe/platforms/${p.id}`, "DELETE"); }}>{t("vmp.drop")}</button></td></tr>)}</tbody></table></div>
+        {!v.macs && <p className="set-hint warn">{t("vmp.noMacs")}</p>}
+      </>}
+      {!form ? <div className="mgr-buttons left"><button id="vmp-new" className="copy-btn" onClick={() => setForm(blank)}>{t("vmp.new")}</button></div>
+        : <form className="mgr-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (full && !busy) act("/api/v1/settings/probe/platforms", "POST", { ...f, port: Number(f.port) || null }); }}>
+          <div className="mgr-row2">
+            <label className="ml"><span>{t("vmp.kind")}</span><select id="vmp-kind" value={f.kind} disabled={busy} onChange={(e) => set({ kind: e.target.value })}>
+              <option value="vmware">VMware ESXi / vCenter</option><option value="proxmox">Proxmox VE</option></select></label>
+            <label className="ml"><span>{t("vmp.address")}</span><input id="vmp-address" type="text" value={f.address} disabled={busy} spellCheck="false" placeholder="192.168.1.20" onChange={(e) => set({ address: e.target.value })} /></label>
+            <label className="ml mgr-port"><span>{t("vmp.port")}</span><input id="vmp-port" type="text" inputMode="numeric" value={f.port} disabled={busy} placeholder={pve ? "8006" : "443"} onChange={(e) => set({ port: e.target.value.replace(/\D/g, "").slice(0, 5) })} /></label>
+          </div>
+          <div className="mgr-row2">
+            <label className="ml"><span>{t(pve ? "vmp.tokenId" : "vmp.user")}</span><input id="vmp-user" type="text" value={f.user} disabled={busy} spellCheck="false" autoComplete="off" placeholder={pve ? "grism@pve!manager" : "grism-ro"} onChange={(e) => set({ user: e.target.value })} /></label>
+            <label className="ml"><span>{t(pve ? "vmp.tokenSecret" : "vmp.password")}</span><input id="vmp-secret" type="password" value={f.secret} disabled={busy} autoComplete="new-password" onChange={(e) => set({ secret: e.target.value })} /></label>
+          </div>
+          <p className="set-hint dim">{t(pve ? "vmp.hintPve" : "vmp.hintVmware")}</p>
+          <div className="mgr-buttons left">
+            <button id="vmp-add" type="submit" className="sys-refresh" disabled={busy || !full}>{t(busy ? "vmp.adding" : "vmp.add")}</button>
+            <button type="button" className="copy-btn" disabled={busy} onClick={() => { setForm(null); setErr(""); }}>{t("common.cancel")}</button>
+          </div>
+        </form>}
+      {err && <p className="set-hint err" title={err}>{say(err)}</p>}
     </div>
   );
 }

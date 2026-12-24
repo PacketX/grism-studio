@@ -6267,12 +6267,16 @@ group("manager: formatting and forms");
       && MG.feedError("another host needs its API key typed again").key === "feed.keyAgain" && MG.feedError("that is not a host name or an address").key === "feed.e.host");
   }
   {
-    const v = { certs: false, nets: ["192.168.1.0/24"], skip: [] }, e = (f) => MG.probeEdit(v, { certs: false, nets: "192.168.1.0/24", skip: "", ...f });
+    const v = { certs: false, nets: ["192.168.1.0/24"], skip: [], dns: [] }, e = (f) => MG.probeEdit(v, { certs: false, nets: "192.168.1.0/24", skip: "", ...f });
     check("active queries: nothing changed, nothing to save", e({}).body === null && e({ nets: " 192.168.1.0/24\n\n" }).body === null);
     check("active queries: on takes a network", e({ certs: true, nets: " \n" }).needsNets && e({ certs: true, nets: "" }).body === null && !e({ nets: "" }).needsNets);
     check("active queries: MAC addresses alone", e({ macs: true }).body.macs === true && !e({ macs: true }).body.certs && e({ macs: true, nets: "" }).needsNets && MG.probeEdit({ ...v, macs: true }, { certs: false, macs: true, nets: "192.168.1.0/24", skip: "" }).body === null);
     check("active queries: one to a line, commas and spaces too, each once", JSON.stringify(e({ certs: true, nets: "10.0.0.0/8, 10.1.0.5\n10.0.0.0/8", skip: "10.2.0.0/16;10.3.0.1" }).body)
-      === '{"certs":true,"macs":false,"nets":["10.0.0.0/8","10.1.0.5"],"skip":["10.2.0.0/16","10.3.0.1"]}');
+      === '{"certs":true,"tls":false,"macs":false,"names":false,"nets":["10.0.0.0/8","10.1.0.5"],"skip":["10.2.0.0/16","10.3.0.1"],"dns":[]}');
+    check("active queries: a DNS server alone is a change", e({ dns: "192.168.1.10" }).body.dns[0] === "192.168.1.10" && MG.probeEdit({ ...v, names: true, dns: ["192.168.1.10"] }, { names: true, nets: "192.168.1.0/24", skip: "", dns: "192.168.1.10\n" }).body === null);
+    check("active queries: a platform's refusals", [["the platform refused this account", "vmp.e.login"], ["192.168.1.20:443 shows another certificate than the one it was added with", "vmp.e.cert", "192.168.1.20:443"], ["cannot reach 192.168.1.20:443: [Errno 113] No route to host", "vmp.e.down", "192.168.1.20:443"],
+      ["10.0.0.5:8006 is not answering in time", "vmp.e.down", "10.0.0.5:8006"], ["this address is no VMware ESXi or vCenter", "vmp.e.notVmware"], ["Proxmox VE takes an API token: its id looks like user@pve!name", "vmp.e.token"], ["dns1: not the address of a DNS server", "probe.e.dns", "dns1"], ["at most 3 DNS servers", "probe.e.dnsMany"]]
+      .every(([x, key, y]) => { const g = MG.probeError(x); return g && g.key === key && g.x === y; }));
     check("active queries: the manager's words", MG.probeError("nas: not an address or a network").x === "nas" && MG.probeError("0.0.0.0/0: too large a network").key === "probe.e.large"
       && MG.probeError("name at least one network to ask").key === "probe.e.nets" && MG.probeError("at most 100 networks").key === "probe.e.many" && MG.probeError("boom") === null);
   }
@@ -7796,7 +7800,7 @@ group("GRISM-A Studio through GRISM Manager");
   check("manager settings: the jump row is only what the account has", row("settings", false) === "set.policy,set.about" && row("files", false) === "" && row("firmware", false) === "" && row("notices", false, true).includes("nt.mutes"));
   const own = fn("SettingsView"), at = (x) => own.indexOf(x);
   check("manager settings: the jump row is in the page's order", (() => { const o = ["<HostSettingsCards", "<SignInServerCard", "<FeedCard", "<ProbeCard", 't("set.policy")', 't("set.about")', "<FactoryResetCard"].map(at); return o.every((x, i) => x > 0 && (!i || x > o[i - 1]))
-    && row("settings", true) === "set.network,host.ntp,host.syslog,host.access,auth.title,feed.title,probe.title,set.policy,set.about,fr.title"; })());
+    && row("settings", true) === "set.network,host.ntp,host.syslog,host.access,auth.title,feed.title,probe.title,vmp.title,set.policy,set.about,fr.title"; })());
   const q = (s, needs = { admin: true, config: true }) => searchSettings(s, zh, en, needs, MGR_SETTINGS, MGR_SECTIONS), top = (s, n) => q(s, n)[0]?.t;
   check("manager settings search: finds", top("校時") === "host.ntp" && top("tacacs") === "auth.title" && top("備份時間") === "bk.daily" && top("出廠") === "fr.title" && top("password") !== undefined && q("風扇")[0].s === "notices" && q("風扇")[0].fields.some((f) => f.key === "nt.r.fan"),
     ["校時", "tacacs", "備份時間", "出廠", "風扇"].map((x) => top(x)));
