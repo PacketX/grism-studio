@@ -7781,10 +7781,17 @@ group("GRISM-A Studio through GRISM Manager");
   check("manager settings search: every name is a text in both languages", MGR_SETTINGS.flatMap(keysOf).concat(Object.values(MGR_SECTIONS)).every((k) => zh(k) !== k && en(k) !== k), MGR_SETTINGS.flatMap(keysOf).filter((k) => zh(k) === k || en(k) === k));
   // the pages' own source: a card that is not in the index cannot be found
   const src = readFileSync(new URL("./manager/Manager.jsx", import.meta.url), "utf8"), fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\nfunction ", a + 10)); };
-  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], accounts: ["AccountsView"] };
+  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "ProbeCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], accounts: ["AccountsView"] };
   const miss = Object.entries(pages).flatMap(([s, fs]) => fs.flatMap((f) => { const body = fn(f); return body.length < 100 ? [`${f}?`] : [...body.matchAll(/(?:sys-card-title|mgr-h3)"[^>]*>\{t\("([\w.]+)"\)/g)].map((m) => m[1]).filter((k) => !MGR_SETTINGS.some((c) => c.s === s && c.t === k)).map((k) => `${s}: ${k}`); }));
   check("manager settings search: every card of its pages is in the index", miss.length === 0, miss);
   check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS)));
+  // the jump row over the cards is the same index
+  const { cardsOf } = await import("./manager/mgr-settings-index.js"), row = (s, admin, config = admin) => cardsOf(s, { admin, config }).map((c) => c.t).join();
+  check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.installed,pl.available" && row("accounts", true) === "" && row("nodes", true) === "");
+  check("manager settings: the jump row is only what the account has", row("settings", false) === "set.policy,set.about" && row("files", false) === "" && row("firmware", false) === "" && row("notices", false, true).includes("nt.mutes"));
+  const own = fn("SettingsView"), at = (x) => own.indexOf(x);
+  check("manager settings: the jump row is in the page's order", (() => { const o = ["<HostSettingsCards", "<SignInServerCard", "<FeedCard", "<ProbeCard", 't("set.policy")', 't("set.about")', "<FactoryResetCard"].map(at); return o.every((x, i) => x > 0 && (!i || x > o[i - 1]))
+    && row("settings", true) === "set.network,host.ntp,host.syslog,host.access,auth.title,feed.title,probe.title,set.policy,set.about,fr.title"; })());
   const q = (s, needs = { admin: true, config: true }) => searchSettings(s, zh, en, needs, MGR_SETTINGS, MGR_SECTIONS), top = (s, n) => q(s, n)[0]?.t;
   check("manager settings search: finds", top("校時") === "host.ntp" && top("tacacs") === "auth.title" && top("備份時間") === "bk.daily" && top("出廠") === "fr.title" && top("password") !== undefined && q("風扇")[0].s === "notices" && q("風扇")[0].fields.some((f) => f.key === "nt.r.fan"),
     ["校時", "tacacs", "備份時間", "出廠", "風扇"].map((x) => top(x)));

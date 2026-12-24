@@ -66,10 +66,10 @@ export const FIELD = "label, label > span, .cpss-state > span, .oattr-subhead, .
 /* Bring a card, or a field of it, into view and light it up. The section may still be reading from the device, and what
    stands above the card may grow once it has: the place is looked at again for a while, until the reader does something.
    -> a function that stops it */
-export function seekSetting(root, { t: titleKey, key }, t, onMiss, { heads = ".sys-card > .sys-card-title, .set-card > .set-card-head", card: box = ".sys-card, .set-card", fields = FIELD } = {}) {
+export function seekSetting(root, { t: titleKey, key }, t, onMiss, { heads = ".sys-card > .sys-card-title, .set-card > .set-card-head", card: box = ".sys-card, .set-card", fields = FIELD, smooth = false } = {}) {
   const title = bare(settingText(titleKey, t)), label = key ? bare(settingText(key, t)) : "";
   const t0 = Date.now();
-  let foundAt = 0, lit = null, shown = false, timer = null;
+  let foundAt = 0, lit = null, shown = false, timer = null, gliding = 0, glided = false;
   const light = (el, cls, ms) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); };
   const stop = () => { clearInterval(timer); ["wheel", "touchstart", "pointerdown", "keydown"].forEach((e) => window.removeEventListener(e, stop)); };
   const look = () => {
@@ -87,7 +87,12 @@ export function seekSetting(root, { t: titleKey, key }, t, onMiss, { heads = ".s
     const top = root.getBoundingClientRect().top + (root.querySelector(".set-sticky")?.offsetHeight ?? 0) + 20, room = root.getBoundingClientRect().bottom - top;
     const c = card.getBoundingClientRect(), f = field?.getBoundingClientRect();
     const by = f && f.bottom - c.top > room - 24 ? f.top - top - Math.min(120, room / 4) : c.top - top;
-    if (Math.abs(by) > 2) root.scrollTo({ top: root.scrollTop + by, behavior: "instant" });
+    // a jump button glides there, as a GRISM's do: let it arrive before the place is looked at again
+    if (Math.abs(by) > 2 && Date.now() > gliding) {
+      const glide = smooth && !glided && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      root.scrollTo({ top: root.scrollTop + by, behavior: glide ? "smooth" : "instant" });
+      if (glide) { glided = true; gliding = Date.now() + 900; }
+    }
     if (field && field !== lit) { lit = field; light(field, "set-spot", 2600); }
     // a table that is read after its card (a switch answers in seconds) brings its fields late; one that never comes -- a
     // collector's, with no collector set -- leaves the card, lit in its place

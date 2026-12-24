@@ -31,4 +31,6 @@ export const MGR_SETTINGS = [
   { s: "files", t: "ns.title", need: "admin", n: ["ns.lead"], w: "nfs h2 storage 儲存空間 掛載", f: ["ns.dir", "ns.enable"] },
   { s: "accounts", t: "acc.title", need: "admin", n: ["acc.lead"], w: "user account password unlock 使用者 密碼 解鎖 權限", f: ["acc.add", "acc.level", "acc.source"] },
 ];
+/** The cards of one page an account has, in the page's order: what its row of jump buttons shows. A page of one card needs none. */
+export const cardsOf = (s, needs = {}) => { const c = MGR_SETTINGS.filter((e) => e.s === s && !(e.need && needs[e.need] === false)); return c.length > 1 ? c : []; };
 export const MGR_SECTIONS = { settings: "tab.general", notices: "tab.notices", plugins: "tab.plugins", firmware: "tab.firmware", backups: "tab.backups", files: "tab.files", accounts: "tab.accounts" };

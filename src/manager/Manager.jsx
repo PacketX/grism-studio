@@ -12,7 +12,7 @@ import * as M from "./mgr-core.js";
 import { NoticeBell, NoticesView } from "./Notices.jsx";
 import { FIELD, SettingsSearch, seekSetting } from "../SettingsSearch.jsx";
 import { settingText } from "../settings-index.js";
-import { MGR_SECTIONS, MGR_SETTINGS } from "./mgr-settings-index.js";
+import { cardsOf, MGR_SECTIONS, MGR_SETTINGS } from "./mgr-settings-index.js";
 
 const PREFS_KEY = "grism-studio-prefs";     // the Studio's: one choice of language and theme for both
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -118,10 +118,11 @@ export default function Manager() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [inSettings]);
+  const jumps = inSettings ? cardsOf(tab, needs) : [];
   useEffect(() => {
     if (!seek || seek.s !== tab || !mainRef.current) return undefined;
     return seekSetting(mainRef.current, seek, t, () => setSeekMiss(settingText(seek.t, t)),
-      { heads: ".sys-card .sys-card-title, .mgr-toolbar > .mgr-h3", card: ".sys-card, .mgr-pane", fields: FIELD + ", h4, .nt-item" });
+      { heads: ".sys-card .sys-card-title, .mgr-toolbar > .mgr-h3", card: ".sys-card, .mgr-pane", fields: FIELD + ", h4, .nt-item", smooth: seek.smooth });
   }, [seek, tab, t]);
   useEffect(() => { if (!seekMiss) return undefined; const h = setTimeout(() => setSeekMiss(""), 6000); return () => clearTimeout(h); }, [seekMiss]);
   const navBtn = ([id, , label]) => (
@@ -175,7 +176,14 @@ export default function Manager() {
                 </nav>
               </div>
             )}
-            <main ref={mainRef} className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
+            <main ref={mainRef} className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "") + (jumps.length ? " has-jump" : "")}>
+              {/* the row a GRISM's settings have over their cards (2.466.0; the user, 2026-12-24: 上排可以提供按鈕直接跳到設定). Drawn from the
+                  search's index, not from the cards: it is whole at once and does not push the page down as they load */}
+              {jumps.length > 0 && (
+                <nav className="set-sticky mgr-jump card-jump" aria-label={t("nav.cards")}>
+                  {jumps.map((c) => <button key={c.t} type="button" className="cj-chip" onClick={() => { setSeekMiss(""); setSeek({ s: tab, t: c.t, smooth: true }); }}>{settingText(c.t, t)}</button>)}
+                </nav>
+              )}
               {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} />}
               {searchOpen && inSettings && <SettingsSearch t={t} lang={lang === "zh-TW" ? "zh-TW" : "en"} needs={needs} query={setQ} setQuery={setSetQ} other={makeMT} list={MGR_SETTINGS} sections={MGR_SECTIONS}
                 onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
