@@ -3337,7 +3337,7 @@ function ProbeCard({ t, call }) {
   </>;
   const last = [
     ["certs", v.last, "probe.kCerts", (l) => fill("probe.resultVal", { a: l.asked, r: l.read, f: l.failed }), "probe.where"],
-    ["tls", v.last_tls, "probe.kTls", (l) => fill("probe.tlsVal", { a: l.asked, r: l.read, f: l.failed }), "probe.where"],
+    ["tls", v.last_tls, "probe.kTls", (l) => fill("probe.tlsVal", { a: l.asked, r: l.read, f: l.failed }), "probe.tlsWhere"],
     ["macs", v.last_macs, "probe.kMacs", (l) => fill("probe.macsVal", { a: l.asked, r: l.read }), "probe.macsWhere"],
     ["names", v.last_names, "probe.kNames", (l) => fill("probe.namesVal", { a: l.asked, r: l.read, d: l.by.dns, n: l.by.netbios, m: l.by.mdns }), "probe.namesWhere"],
   ].filter(([k, l]) => v[k] && l && l.at);
@@ -3394,13 +3394,11 @@ function VmPlatformCard({ t, call, v, setV, say, running }) {
       <p className="set-hint">{t("vmp.lead")}</p>
       {v.platforms.length > 0 && <>
         <label className="mgr-check"><input id="vmp-on" type="checkbox" disabled={busy} checked={!!v.vms} onChange={(e) => act("/api/v1/settings/probe", "PUT", { vms: e.target.checked })} /> {t("vmp.on")}</label>
-        <div className="mgr-table-wrap"><table className="acct-table mgr-table" id="vmp-list">
-          <thead><tr><th>{t("vmp.platform")}</th><th>{t("vmp.address")}</th><th>{t("vmp.user")}</th><th>{t("vmp.vms")}</th><th>{t("vmp.at")}</th><th /></tr></thead>
-          <tbody>{v.platforms.map((p) => <tr key={p.id}>
-            <td>{p.title}</td><td className="mono" title={`SHA-256 ${p.sha256}`}>{p.address}:{p.port}</td><td>{p.user}</td>
-            <td>{p.at ? t("vmp.count").replace("{n}", p.vms).replace("{on}", p.on) : "–"}</td>
-            <td>{p.at ? M.fmtTime(p.at) : running ? t("vmp.reading") : "–"}{p.error && <div className="set-hint err" title={p.error}>{say(p.error)}</div>}</td>
-            <td><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("vmp.dropAsk").replace("{x}", p.address))) act(`/api/v1/settings/probe/platforms/${p.id}`, "DELETE"); }}>{t("vmp.drop")}</button></td></tr>)}</tbody></table></div>
+        <ul className="vmp-list" id="vmp-list">{v.platforms.map((p) => <li key={p.id}>
+          <div><b>{p.title}</b><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("vmp.dropAsk").replace("{x}", p.address))) act(`/api/v1/settings/probe/platforms/${p.id}`, "DELETE"); }}>{t("vmp.drop")}</button></div>
+          <div className="mgr-dim" title={`SHA-256 ${p.sha256}`}><span className="mono">{p.address}:{p.port}</span> · {t("vmp.user")} {p.user}</div>
+          <div>{p.at ? <>{t("vmp.count").replace("{n}", p.vms).replace("{on}", p.on)} <span className="mgr-dim">{M.fmtTime(p.at)}</span></> : <span className="mgr-dim">{t(running ? "vmp.reading" : "vmp.never")}</span>}</div>
+          {p.error && <div className="set-hint err" title={p.error}>{say(p.error)}</div>}</li>)}</ul>
         {!v.macs && <p className="set-hint warn">{t("vmp.noMacs")}</p>}
       </>}
       {!form ? <div className="mgr-buttons left"><button id="vmp-new" className="copy-btn" onClick={() => setForm(blank)}>{t("vmp.new")}</button></div>

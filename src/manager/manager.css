@@ -401,3 +401,7 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .nt-mutes{list-style:none; margin:0 0 8px; padding:0; font-size:13px;}
 .nt-mutes li{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; border-top:1px solid var(--line);}
 .nt-mutes li span{min-width:0; overflow-wrap:anywhere;}
+/* the platforms whose virtual machines are read: a block each, the card is a third of the page wide */
+.vmp-list{list-style:none; margin:4px 0 12px; padding:0; font-size:13px;}
+.vmp-list li{padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere;} .vmp-list li:last-child{border-bottom:1px solid var(--line);}
+.vmp-list li > div:first-child{display:flex; gap:10px; align-items:flex-start; justify-content:space-between;} .vmp-list .del{flex:none; white-space:nowrap;}
