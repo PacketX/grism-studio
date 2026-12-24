@@ -379,8 +379,8 @@ The user: 如果有指定LAN/WAN的介面 可以顯示在介面流量上. A tag 
 before the marks that come and go so that it stands still; `portSides(cfg)` out of the get_config the page reads anyway; a
 port with no side has none. A LOOP port has a LOOP tag the same way (2.460.0, the user: LOOP port也顯示類似WAN/LAN的LOOP標籤),
 by its interface's type (`loopPortSet()`), not its description. **The shipped configurations describe no port since 2026-12-24** (the
-user: 預設設定檔把描述的欄位清空), so `portDescriptions()` calls an undescribed LOOP port LOOP in every port list, the traffic page
-does not say a described LOOP twice, and Settings › Interfaces has the tag too (2.461.0). There the description of a LOOP port is
+user: 預設設定檔把描述的欄位清空), so `portDescriptions()` calls an undescribed LOOP port LOOP in every port list, and Settings ›
+Interfaces has the tag too (2.461.0); a description that is there is shown as it is, LOOP too (2.461.1). There the description of a LOOP port is
 locked while the box's engine is an ARM64 one up to 2.9.80 (`loopByDescription()`): those know a LOOP port by that word, and
 without it the engine does not start again. `/data/release-tools/loopnames.mjs BASE` checks all of it in the browser. `/data/release-tools/tfside.mjs BASE` checks it with the sides put into the answer in the browser.
 

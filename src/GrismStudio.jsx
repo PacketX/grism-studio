@@ -7608,17 +7608,16 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       const res = await fetch("/grism/task/get_config", { credentials: "include" });
       if (!res.ok) return;
       const json = await res.json();
-      const map = {}, off = new Set(), loopSet = loopPortSet(json);
+      const map = {}, off = new Set();
       (json.interfaces || []).forEach((grp) => (grp.ports || []).forEach((p) => {
         if (!p.name) return;
-        const d = String(p.description ?? "").trim();
-        map[p.name] = loopSet.has(p.name) && d === "LOOP" ? "" : d;   // the tag beside the name says so
+        map[p.name] = p.description || "";
         if (p.enable === false) off.add(p.name);
       }));
       setDescs(map);
       setDisabled(off);
       setSides(portSides(json));
-      setLoops(loopSet);
+      setLoops(loopPortSet(json));
       setDevModel(String((json.args ?? {}).model ?? ""));
       setHasSwitch((json.args ?? {}).cpss === true);
       setHb(parseHeartbeat(json));
