@@ -31,8 +31,10 @@
 .mgr-wide{width:100%; padding:9px 16px; font-size:13.5px;}
 .mgr-link{background:none; border:none; color:var(--accent); cursor:pointer; padding:0; font-family:inherit; font-size:12.5px; text-align:left;}
 .mgr-form{display:flex; flex-direction:column; gap:12px;}
-.mgr-form textarea{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:6px 9px;
+.mgr-form textarea, .sys-card .ml textarea{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px; padding:6px 9px;
   font-size:13px; font-family:inherit; resize:vertical;}
+.sys-card .ml textarea{width:100%; box-sizing:border-box; resize:vertical; margin-bottom:8px;}
+#sec-probe .copy-btn{margin-right:6px;}
 .mgr-row2{display:flex; gap:12px; flex-wrap:wrap;}
 .mgr-row2 > .ml{flex:1 1 150px;}
 .mgr-row2 > .ml.mgr-port{flex:0 0 90px;}
