@@ -377,7 +377,8 @@ sub-agent that answers come with one image. `/data/release-tools/snmpexamples.mj
 
 The user: 如果有指定LAN/WAN的介面 可以顯示在介面流量上. A tag right after the port's name (`.tf-side`, WAN filled, LAN outlined),
 before the marks that come and go so that it stands still; `portSides(cfg)` out of the get_config the page reads anyway; a
-port with no side has none. `/data/release-tools/tfside.mjs BASE` checks it with the sides put into the answer in the browser.
+port with no side has none. A LOOP port has a LOOP tag the same way (2.460.0, the user: LOOP port也顯示類似WAN/LAN的LOOP標籤),
+by its interface's type (`loopPortSet()`), not its description. `/data/release-tools/tfside.mjs BASE` checks it with the sides put into the answer in the browser.
 
 ## The settings have a search (2.458.0, 2026-12-23)
 

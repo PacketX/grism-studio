@@ -4352,6 +4352,9 @@ export function selectAfterRemoval(items, removedKey, key = "id") {
    the statistics feed, keyed by port name. Only description and enable are
    editable — everything else is shown for context. */
 
+/* The LOOP ports, by the interface they belong to -- the description that says LOOP too is anybody's to change. */
+export const loopPortSet = (cfg) => new Set((cfg?.interfaces ?? []).filter(isLoopIface).flatMap((i) => (i.ports ?? []).map((p) => p.name).filter(Boolean)));
+
 /* The ports that have been given a side, by name: {P0: "wan", P1: "lan"}. */
 export const portSides = (cfg) => Object.fromEntries(parseInterfacePorts(cfg).filter((p) => p.side === "wan" || p.side === "lan").map((p) => [p.name, p.side]));
 

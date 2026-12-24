@@ -76,7 +76,7 @@ import {
   parseVports, vportProblems, buildVportConfigSet,
   nextVport,
   t12sPanelLayout, panelStates,
-  hasFrontPanel, panelPortState, unsentVports, portSides, panelDensity, portMacMap, shortVersion,
+  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
 import { readPurpose } from "./purpose.js";
@@ -7544,6 +7544,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   React.useEffect(() => { writePref("tfOnlyUp", onlyUp); }, [onlyUp]);
   // ports switched off in the configuration (interfaces > ports > enable)
   const [disabled, setDisabled] = React.useState(new Set());
+  const [loops, setLoops] = React.useState(new Set());  // ports that hand back what they send
   const [sides, setSides] = React.useState({});         // { portName: "wan" | "lan" }: Settings > Interfaces says which way it faces
   /* Which ports sit behind a closed bypass relay. Read once when the page opens
      and not again: a relay only moves when somebody moves it, so polling it
@@ -7613,6 +7614,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       setDescs(map);
       setDisabled(off);
       setSides(portSides(json));
+      setLoops(loopPortSet(json));
       setDevModel(String((json.args ?? {}).model ?? ""));
       setHasSwitch((json.args ?? {}).cpss === true);
       setHb(parseHeartbeat(json));
@@ -7763,6 +7765,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
                         {/* right after the name, so the marks that come and go do not move it */}
                         {sides[r.name] &&
                           <span className={"tf-side " + sides[r.name]} title={tr(sides[r.name] === "wan" ? "tf.sideWanTip" : "tf.sideLanTip")}>{sides[r.name].toUpperCase()}</span>}
+                        {loops.has(r.name) && <span className="tf-side loop" title={tr("tf.loopTip")}>LOOP</span>}
                         {moved[r.name] &&
                           <span className={"tf-live" + (beat % 2 ? " a" : " b")} title={tr("tf.movingTip")}
                             aria-label={tr("tf.movingTip")} />}
