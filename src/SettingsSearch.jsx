@@ -1,14 +1,15 @@
 /* The settings' search (2.458.0): the panel Ctrl+K or 搜尋設定 opens over 系統 › 設定, and what takes the reader to the
-   card or the field they picked. What can be found is settings-index.js. */
+   card or the field they picked. What can be found is settings-index.js -- in GRISM Manager, which has the same panel over its
+   own 設定 (2.462.0), manager/mgr-settings-index.js: `other` makes its words, `list` and `sections` are its index. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { makeT } from "./i18n.js";
 import { searchSettings, settingText } from "./settings-index.js";
 
-export function SettingsSearch({ t, lang, needs, query, setQuery, onClose, onGo }) {
+export function SettingsSearch({ t, lang, needs, query, setQuery, onClose, onGo, other, list, sections }) {
   const [sel, setSel] = useState(0);
   const inRef = useRef(null), listRef = useRef(null);
-  const tOther = useMemo(() => makeT(lang === "en" ? "zh-TW" : "en"), [lang]);
-  const found = useMemo(() => searchSettings(query, t, tOther, needs), [query, t, tOther, needs]);
+  const tOther = useMemo(() => (other ?? makeT)(lang === "en" ? "zh-TW" : "en"), [lang, other]);
+  const found = useMemo(() => searchSettings(query, t, tOther, needs, list, sections), [query, t, tOther, needs, list, sections]);
   useEffect(() => { inRef.current?.select(); }, []);
   useEffect(() => { setSel(0); }, [query]);
   useEffect(() => { listRef.current?.querySelector(".srch-item.sel")?.scrollIntoView({ block: "nearest" }); }, [sel]);
@@ -60,25 +61,25 @@ function closest(els, want, textOf) {
   return (x.find(([, s]) => s === want) ?? x.find(([, s]) => s.startsWith(want)) ?? x.find(([, s]) => s.includes(want)))?.[0] ?? null;
 }
 const headText = (h) => { const c = h.cloneNode(true); c.querySelectorAll(".sys-card-metric, .set-role, .dim").forEach((e) => e.remove()); return c.textContent; };
-const FIELD = "label, label > span, .cpss-state > span, .oattr-subhead, .sdw-ports-label, .mail-to-label, .sess-k, .lg-matched-opts *, .portmode *, summary, th, td, button";
+export const FIELD = "label, label > span, .cpss-state > span, .oattr-subhead, .sdw-ports-label, .mail-to-label, .sess-k, .lg-matched-opts *, .portmode *, summary, th, td, button";
 
 /* Bring a card, or a field of it, into view and light it up. The section may still be reading from the device, and what
    stands above the card may grow once it has: the place is looked at again for a while, until the reader does something.
    -> a function that stops it */
-export function seekSetting(root, { t: titleKey, key }, t, onMiss) {
+export function seekSetting(root, { t: titleKey, key }, t, onMiss, { heads = ".sys-card > .sys-card-title, .set-card > .set-card-head", card: box = ".sys-card, .set-card", fields = FIELD } = {}) {
   const title = bare(settingText(titleKey, t)), label = key ? bare(settingText(key, t)) : "";
   const t0 = Date.now();
   let foundAt = 0, lit = null, shown = false, timer = null;
   const light = (el, cls, ms) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); };
   const stop = () => { clearInterval(timer); ["wheel", "touchstart", "pointerdown", "keydown"].forEach((e) => window.removeEventListener(e, stop)); };
   const look = () => {
-    const head = closest([...root.querySelectorAll(".sys-card > .sys-card-title, .set-card > .set-card-head")], title, headText);
-    const card = head?.closest(".sys-card, .set-card");
+    const head = closest([...root.querySelectorAll(heads)], title, headText);
+    const card = head?.closest(box);
     if (!card) { if (Date.now() - t0 > 12000) { stop(); onMiss?.(); } return; }
     if (!foundAt) { foundAt = Date.now(); if (!label) light(card, "jump-hit", 1200); }
     let field = null;
     if (label) {
-      const all = [...card.querySelectorAll(FIELD)];
+      const all = [...card.querySelectorAll(fields)];
       field = closest(all.filter((e) => e.getClientRects().length), label, (e) => e.textContent) ?? null;
       if (!field) { const shut = closest(all, label, (e) => e.textContent)?.closest("details:not([open])"); if (shut) shut.open = true; }
       field = field?.closest("label, .sdw-ports, .mail-to") ?? field;

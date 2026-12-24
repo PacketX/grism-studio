@@ -15,10 +15,10 @@ C.setDomParser(XmlDomParser);   // browsers have DOMParser; Node needs one injec
 import { I18N, makeT } from "./i18n.js";
 import { readPurpose } from "./purpose.js";
 import * as MG from "./manager/mgr-core.js";
-import { MI18N } from "./manager/manager-i18n.js";
+import { MI18N, makeMT } from "./manager/manager-i18n.js";
 import * as GA from "./grisma/grisma-core.js";
 import { AI18N, makeAT } from "./grisma/grisma-i18n.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 
 let _pass = 0, _fail = 0;
 const check = (name, cond) => { if (cond) { _pass++; } else { _fail++; console.log("  FAIL:", name); } };
@@ -6489,10 +6489,28 @@ group("manager: the bell");
     [{ kind: "syslog.grism", data: { host: "HL1", what: "drops", port: "P3", packets: 40, why: "linkdown" } }, "HL1: P3 輸出丟了 40 個封包(沒有連線) | "],
     [{ kind: "syslog.grism", data: { host: "HL1", what: "flows", v6: true, pct: 95 } }, "HL1: IPv6 流量表已使用 95% | "],
   ];
+  cases.push([{ kind: "work.firmware.fail", node: "Q8", data: { why: "no answer" } }, "Q8 韌體更新失敗 | no answer"], [{ kind: "work.firmware", node: "Q8", data: { from: "7.6.1", to: "7.6.2" } }, "Q8 韌體版本變更 | 7.6.1 → 7.6.2"],
+    [{ kind: "work.config", node: "Q8", data: { who: "packetx", what: "submit run.xml" } }, "Q8 設定變更(packetx) | submit run.xml"], [{ kind: "work.plugin.fail", data: { plugin: "netflow", why: "apt" } }, "套件 netflow 安裝或移除失敗 | apt"],
+    [{ kind: "work.login.manager", subject: "10.0.0.9", data: { ip: "10.0.0.9", who: "" } }, "平台拒絕了 10.0.0.9 的登入 | "], [{ kind: "work.login.node", node: "Q8", data: { ip: "10.0.0.9", who: "root" } }, "Q8 拒絕了 10.0.0.9 的登入 | 帳號 root"]);
   for (const [n, want] of cases) check(`says: ${want}`, w(n) === want, w(n));
   check("and in English without a hole", cases.every(([n]) => !/[{}]|undefined|NaN|nt\./.test(w(n, "en"))), cases.map(([n]) => w(n, "en")).find((x) => /[{}]|undefined|NaN|nt\./.test(x)));
   const all = () => true, none = () => false, go = (n, r = all) => { const g = MG.noticeGo(n, r); return g.tab + (g.node ? ":" + g.node : "") + (g.hash ? "#" + g.hash + "?" + new URLSearchParams(Object.entries(g.q).filter(([, v]) => v)) : ""); };
   check("a node's leads to the node, this host's to its page", go({ source: "node", node_id: 4 }) === "nodes:4" && go({ source: "host" }) === "host");
+  check("what the manager did leads to its page, to the event log for an account that has none", [["work.firmware.fail", 15], ["work.backup.fail", 15], ["work.plugin.fail", 15], ["work.login.manager", 15], ["work.firmware.fail", 10], ["work.config", 1]]
+    .map(([kind, priv]) => MG.noticeGo({ source: "work", kind, node_id: 3 }, all, priv).tab).join() === "firmware,backups,plugins,audit,events,nodes");
+  {
+    const ids = MG.NOTICE_GROUPS.flatMap((g) => g.items), py = "/data/grism-manager/grism_manager/notices.py";
+    check("what can be ticked: each thing once", new Set(ids).size === ids.length && ids.length > 50);
+    if (existsSync(py)) {
+      const text = readFileSync(py, "utf8"), list = text.slice(text.indexOf("ITEMS = tuple("), text.indexOf("DEFAULT_ON = "));
+      const rules = list.match(/for r in \(([^)]*)\)/)[1].match(/"\w+"/g).map((x) => "alert." + x.slice(1, -1));
+      const rest = [...list.replace(/\*\(f"alert[^)]*\)[^)]*\)/, "").matchAll(/"([\w.]+)"/g)].map((m) => m[1]).filter((x) => x.includes(".") || x === "matched");
+      const theirs = [...new Set([...rest, ...rules])].sort();
+      check("what can be ticked: the page has the manager's own list", JSON.stringify(theirs) === JSON.stringify([...ids].sort()), theirs.filter((x) => !ids.includes(x)).concat(ids.filter((x) => !theirs.includes(x))));
+    }
+    const g = MG.NOTICE_GROUPS[2], on = (n) => Object.fromEntries(g.items.map((i, k) => [i, k < n]));
+    check("a card's own tick", [0, 1, g.items.length].map((n) => MG.noticeGroupState(g, on(n))).join() === "none,some,all");
+  }
   check("a behaviour and a threat lead to the host in NetFlow", go({ source: "behaviour", subject: "10.0.0.5" }) === "px:netflow#behaviour?range=24h&host=10.0.0.5" && go({ source: "threat", subject: "10.0.0.5" }) === "px:netflow#threats?range=24h&host=10.0.0.5");
   check("a threat the syslog found leads there", go({ source: "threat", data: { met: false } }, (x) => x === "syslog") === "px:syslog#dns?range=24h");
   check("a filter's hits lead to its records", go({ source: "matched", kind: "syslog.matched", node_id: 2, subject: "10.0.0.5", data: { filter: 7 } }) === "px:syslog#matched?range=24h&filter=2%3A7&source=10.0.0.5"
@@ -6518,8 +6536,9 @@ group("manager: every word in both languages");
     "acc.levelHint.": ["view", "operator", "config", "admin"], "st.maint.": ["firmware"], "job.": ["firmware", "backup"],
     "jst.": ["running", "done", "failed", "cancelled", "interrupted", "pending", "skipped"],
     "stage.": ["check", "upload", "apply", "restart", "backup", "download"],
-    "nt.src.": ["node", "host", "behaviour", "threat", "matched", "syslog"], "nt.set.": ["node", "host", "behaviour", "threat", "matched", "syslog"], "nt.sev.": ["critical", "warning", "info"],
-    "nt.set.threat.": ["off", "high", "medium", "low"], "nt.set.syslog.": ["off", "error", "warning"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
+    "nt.src.": ["node", "host", "behaviour", "threat", "matched", "syslog", "work"], "nt.sev.": ["critical", "warning", "info"],
+    "nt.set.threat.": ["high", "medium", "low"], "nt.set.syslog.": ["error", "warning"], "": MG.NOTICE_GROUPS.flatMap((g) => [`nt.grp.${g.id}`, `nt.grp.${g.id}.note`, ...(g.needs ? [`nt.need.${g.id}`] : []), ...g.items.map(MG.noticeItemKey)]),
+    "nt.w.": ["firmware.fail", "backup.fail", "restore.fail", "plugin.fail", "online", "firmware", "config", "engine", "login.node", "login.manager", "who"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
     "nt.r.": ["cpu", "memory", "disk", "temperature", "fan", "grism_zombie", "service_down", "in_drops", "list_load", "rx_queue", "mec_table", "psu", "link_down", "out_drops", "port_errors", "optics", "flow_table", "icmp", "certificate"],
     "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct"].flatMap((k) => [k, k + ".d"]),
     "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
@@ -7744,6 +7763,23 @@ group("GRISM-A Studio through GRISM Manager");
   check("settings search: every word must be on the card", q("snmp 密碼")[0].t === "set.snmp" && q("snmp 密碼").length === 1 && q("syslog 埠").some((r) => r.t === "set.lgSyslogTitle") && q("dns 風扇").length === 0 && fields("snmp 帳號", "set.snmp").includes("snmp.v3Name"));
   check("settings search: nothing asked lists the page in its order", q("").length === SETTINGS.length && q("  ")[0].t === "set.mgmtIP" && q("").every((r, i, a) => i === 0 || r.s === a[i - 1].s || !a.slice(0, i).some((x) => x.s === r.s)));
   check("settings search: only what the device and the account have", !q("cpss", { admin: true, cpss: false }).some((r) => r.s === "switchif") && !q("韌體", { admin: false }).some((r) => r.t === "set.fwManual") && q("密碼", { admin: false })[0].t === "set.acctChangePw");
+}
+
+/* ---------- GRISM Manager's settings' search (2.462.0) ---------- */
+{
+  const { searchSettings } = await import("./settings-index.js"), { MGR_SETTINGS, MGR_SECTIONS } = await import("./manager/mgr-settings-index.js");
+  const zh = makeMT("zh-TW"), en = makeMT("en"), keysOf = (c) => [c.t, ...(c.n ?? []), ...(c.f ?? []).map((f) => [f].flat()[0])];
+  check("manager settings search: every name is a text in both languages", MGR_SETTINGS.flatMap(keysOf).concat(Object.values(MGR_SECTIONS)).every((k) => zh(k) !== k && en(k) !== k), MGR_SETTINGS.flatMap(keysOf).filter((k) => zh(k) === k || en(k) === k));
+  // the pages' own source: a card that is not in the index cannot be found
+  const src = readFileSync(new URL("./manager/Manager.jsx", import.meta.url), "utf8"), fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\nfunction ", a + 10)); };
+  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], accounts: ["AccountsView"] };
+  const miss = Object.entries(pages).flatMap(([s, fs]) => fs.flatMap((f) => { const body = fn(f); return body.length < 100 ? [`${f}?`] : [...body.matchAll(/(?:sys-card-title|mgr-h3)"[^>]*>\{t\("([\w.]+)"\)/g)].map((m) => m[1]).filter((k) => !MGR_SETTINGS.some((c) => c.s === s && c.t === k)).map((k) => `${s}: ${k}`); }));
+  check("manager settings search: every card of its pages is in the index", miss.length === 0, miss);
+  check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS)));
+  const q = (s, needs = { admin: true, config: true }) => searchSettings(s, zh, en, needs, MGR_SETTINGS, MGR_SECTIONS), top = (s, n) => q(s, n)[0]?.t;
+  check("manager settings search: finds", top("校時") === "host.ntp" && top("tacacs") === "auth.title" && top("備份時間") === "bk.daily" && top("出廠") === "fr.title" && top("password") !== undefined && q("風扇")[0].s === "notices" && q("風扇")[0].fields.some((f) => f.key === "nt.r.fan"),
+    ["校時", "tacacs", "備份時間", "出廠", "風扇"].map((x) => top(x)));
+  check("manager settings search: only what the account has", q("", { admin: false, config: false }).map((r) => r.t).join() === "set.policy,set.about,fm.title" && !q("韌體", { admin: false, config: true }).some((r) => r.s === "firmware") && q("").length === MGR_SETTINGS.length);
 }
 
 /* ---------- results ---------- */

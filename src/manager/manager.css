@@ -372,10 +372,24 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .nt-mute:hover{color:var(--txt); text-decoration:underline;}
 @media (hover: none) { .nt-mute{opacity:1;} }
 .nt-links{display:flex; justify-content:flex-end; gap:8px; padding:10px 14px 0; border-top:1px solid var(--line);}
-.nt-opt{display:flex;}
-#sec-notices{scroll-margin-top:66px;}
-#sec-notices .ml{margin-top:8px;}
-#sec-notices > .set-hint.dim{margin-top:10px;}
+/* 設定 › 通知管理: a card a source, its events in columns */
+.nt-page > .mgr-toolbar, .nt-page > .set-hint{margin:0;}
+.nt-card .mgr-toolbar{margin-bottom:4px; gap:8px;}
+.nt-card .sys-card-title{margin:0;}
+.nt-card .mgr-toolbar input[type=checkbox]{margin:0;}
+.nt-n{font-size:12px; font-variant-numeric:tabular-nums;}
+.nt-items{display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:2px 18px; margin-top:8px;}
+.nt-item{display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:30px;}
+.nt-item .mgr-check{margin:0;}
+.nt-item .mgr-check input{margin:0; flex:none;}
+.nt-item:has(select){grid-column:1 / -1;}
+.nt-item select{background:var(--panel); color:var(--txt); border:1px solid var(--line-2); border-radius:7px; padding:4px 8px; font:inherit; font-size:12.5px;}
+.nt-tag{margin-left:6px; padding:0 5px; border:1px solid var(--line-2); border-radius:5px; font-size:10.5px; font-style:normal; color:var(--txt-dim); white-space:nowrap;}
+.nt-off .nt-items{opacity:.6;}
+.nt-need{color:var(--warn, #c98a1b); font-weight:600;}
+.mgr-subnav{align-items:center;}
+.mgr-subnav button.set-search{flex:none; font-weight:400; background:var(--panel); border-color:var(--line-2); padding:0 14px;}
+.mgr-subnav button.set-search:hover{border-color:var(--accent); color:var(--accent);}
 .nt-mutes{list-style:none; margin:0 0 8px; padding:0; font-size:13px;}
 .nt-mutes li{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; border-top:1px solid var(--line);}
 .nt-mutes li span{min-width:0; overflow-wrap:anywhere;}

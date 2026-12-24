@@ -124,14 +124,14 @@ const cutAround = (text, word) => {
 };
 
 /* The cards a query finds: every word of it must be somewhere on the card (its section's name counts), in the page's
-   language or the other one. Without a query, every card the device has, as a list of what there is to set.
+   language or the other one (`list`, `sections`: GRISM Manager's own, manager/mgr-settings-index.js). Without a query, every card the device has, as a list of what there is to set.
    -> [{s, t, title, section, fields: [{key, text, name}], note, score}] */
-export function searchSettings(query, t, tOther = t, needs = {}) {
+export function searchSettings(query, t, tOther = t, needs = {}, list = SETTINGS, sections = SETTING_SECTIONS) {
   const words = norm(query).split(/[\s,，、]+/).filter(Boolean);
   const out = [];
-  SETTINGS.forEach((c, order) => {
+  list.forEach((c, order) => {
     if (c.need && needs[c.need] === false) return;
-    const title = settingText(c.t, t), section = settingText(SETTING_SECTIONS[c.s], t);
+    const title = settingText(c.t, t), section = settingText(sections[c.s], t);
     const row = { s: c.s, t: c.t, title, section, fields: [], note: "", onTitle: words.length === 0, score: 0, order };
     const about = c.n ? cutAround(settingText(c.n[0], t), "") : "";
     if (!words.length) { out.push({ ...row, note: about }); return; }
@@ -153,7 +153,7 @@ export function searchSettings(query, t, tOther = t, needs = {}) {
         if (name) f.name ||= f.w.split(/\s+/).find((x) => /^[a-z][a-z0-9]*([A-Z_]|v6$)/.test(x) && norm(x).includes(word)) ?? "";
       }
       if (hasName(c.w ?? "", word)) best = Math.max(best, isName(c.w, word) ? 80 : 60);
-      if (!best && (has(section, word) || has(settingText(SETTING_SECTIONS[c.s], tOther), word))) best = 10;
+      if (!best && (has(section, word) || has(settingText(sections[c.s], tOther), word))) best = 10;
       if (!best) for (const n of c.n ?? []) if (has(t(n), word) || has(tOther(n), word)) { best = 20; if (has(t(n), word)) row.note ||= cutAround(t(n), word); break; }
       if (!best) return;
       score += best;

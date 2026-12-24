@@ -1,0 +1,33 @@
+/* What there is under the manager's 設定, for its search (Studio 2.462.0; the user, 2026-12-24: 設定這邊新增搜尋). One entry per card,
+   as settings-index.js has them for a GRISM: s the page, t the card's title, need the level it takes, n its notes, w other words,
+   f its fields. test.js reads the pages' source and fails when a card is missing here. */
+import { NOTICE_GROUPS, noticeItemKey } from "./mgr-core.js";
+
+const NOTICE_WORDS = { node: "alert 告警 離線 節點", work: "job result 失敗 變更 登入失敗", host: "disk service 硬碟 主機", behaviour: "netflow scan flood 掃描 洪水", threat: "threat ioc 情資 惡意", syslog: "matched blacklist 黑名單 命中" };
+export const MGR_SETTINGS = [
+  { s: "settings", t: "set.network", need: "admin", w: "ip address dhcp gateway nat ipmi bmc idrac 管理 IP 位址 改 IP 閘道 網路",
+    f: [["host.mgmt", "management 管理埠"], ["host.mode", "dhcp static 靜態"], "host.addr", ["host.gw", "gateway"], ["host.nat", "nat masquerade 轉址"], ["host.bmc", "ipmi idrac 帶外管理"]] },
+  { s: "settings", t: "host.ntp", need: "admin", n: ["host.ntpHint"], w: "ntp clock time 時間 對時", f: ["host.ntpServers"] },
+  { s: "settings", t: "host.syslog", need: "admin", n: ["host.syslogHint"], w: "log collector 紀錄 日誌", f: ["host.server", "host.port", "host.proto"] },
+  { s: "settings", t: "host.access", need: "admin", n: ["host.accessHint"], w: "whitelist firewall ssh https 白名單 來源限制 防火牆", f: ["host.src", "host.sport", "host.dport"] },
+  { s: "settings", t: "auth.title", need: "admin", w: "tacacs tacacs+ radius ldap 登入伺服器 認證 驗證", f: ["auth.server", "host.port", ["auth.secret", "shared key 金鑰"], "auth.timeout", "auth.defaultPriv", "auth.localHosts", "auth.try"] },
+  { s: "settings", t: "feed.title", need: "admin", w: "api key threat intelligence 情資 金鑰", f: ["feed.host", ["feed.key", "api key"]] },
+  { s: "settings", t: "set.policy", n: ["set.policyLead", "set.lockoutNote"], w: "password 密碼 複雜度 鎖定", f: ["set.minLength", "set.minClasses", ["set.maxAge", "expire 到期"], "set.notUsername"] },
+  { s: "settings", t: "set.about", n: ["set.aboutBody"], w: "version 版本" },
+  { s: "settings", t: "fr.title", need: "admin", n: ["fr.lead"], w: "factory reset default 出廠 清除 重設", f: ["fr.admin", "fr.pw"] },
+  ...NOTICE_GROUPS.map((g) => ({ s: "notices", t: "nt.grp." + g.id, need: "config", n: [`nt.grp.${g.id}.note`], w: "notification bell 通知 鈴鐺 " + NOTICE_WORDS[g.id], f: g.items.length > 1 ? g.items.map(noticeItemKey) : [] })),
+  { s: "notices", t: "nt.mutes", need: "config", n: ["nt.mutesLead"], w: "mute muted 靜音 恢復通知" },
+  { s: "plugins", t: "pl.installed", need: "admin", n: ["pl.lead"], w: "plugin netflow syslog filterlist 套件 外掛", f: ["pl.update", "pl.disable", "pl.remove"] },
+  { s: "plugins", t: "pl.available", need: "admin", w: "plugin install upload gmp 安裝 上傳 套件", f: ["pl.install", "pl.upload"] },
+  { s: "firmware", t: "fw.host", need: "admin", n: ["fw.hostLead"], w: "manager upgrade update 平台升級 平台更新 更新平台 版本", f: ["fw.hostUpload"] },
+  { s: "firmware", t: "fw.batch", need: "admin", n: ["fw.batchLead", "fw.imagesLead"], w: "firmware image upgrade 韌體 映像 升級", f: ["fw.images", "fw.upload"] },
+  { s: "firmware", t: "fw.jobs", need: "admin", w: "job history 工作 紀錄" },
+  { s: "backups", t: "bk.now", need: "admin", n: ["bk.nowLead"], w: "backup restore 立即備份 上傳備份", f: ["bk.hostName", "bk.hostUpload"] },
+  { s: "backups", t: "bk.daily", need: "admin", w: "schedule daily 排程 自動備份 定時備份 每天備份 備份時間", f: ["bk.dailyOn", "bk.time", "bk.keep", "bk.keepHost"] },
+  { s: "backups", t: "bk.list", need: "admin", w: "restore download 還原 下載 備份檔" },
+  { s: "backups", t: "bk.jobs", need: "admin", w: "job history 工作 紀錄" },
+  { s: "files", t: "fm.title", n: ["fm.lead"], w: "pcap capture file 側錄 檔案 下載" },
+  { s: "files", t: "ns.title", need: "admin", n: ["ns.lead"], w: "nfs h2 storage 儲存空間 掛載", f: ["ns.dir", "ns.enable"] },
+  { s: "accounts", t: "acc.title", need: "admin", n: ["acc.lead"], w: "user account password unlock 使用者 密碼 解鎖 權限", f: ["acc.add", "acc.level", "acc.source"] },
+];
+export const MGR_SECTIONS = { settings: "tab.general", notices: "tab.notices", plugins: "tab.plugins", firmware: "tab.firmware", backups: "tab.backups", files: "tab.files", accounts: "tab.accounts" };

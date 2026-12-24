@@ -1,10 +1,9 @@
 /* The manager's bell (manager 0.28.0; the user, 2026-12-17: 新增類似 Grism 上面的通知鈴鐺, 告警之外 NetFlow 行為情資與 syslog
    裡面的告警也可以通知) and its settings. The manager folds what it is told (notices.py): the same thing once a day, counted;
-   each account has its own read marks, a mute is everybody's. */
+   each account has its own read marks, a mute is everybody's. 設定 › 通知管理 (2.462.0, manager 0.29.0; the user, 2026-12-24:
+   新增通知管理 勾選那些事件需要通知) ticks what is told, thing by thing. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as M from "./mgr-core.js";
-
-const SOURCES = ["node", "host", "behaviour", "matched", "threat", "syslog"];
 
 export function NoticeBell({ t, L, call, me, running, onGo }) {
   const [v, setV] = useState(null);
@@ -40,7 +39,7 @@ export function NoticeBell({ t, L, call, me, running, onGo }) {
     const w = M.noticeWords(n, t, v.threat_kinds, L);
     return (
       <li key={n.id} className={`nt-row ${n.severity}${n.read ? " read" : ""}`}>
-        <button type="button" className="nt-main" onClick={() => { if (!n.read) read([n.id]); setOpen(false); onGo(M.noticeGo(n, running)); }}>
+        <button type="button" className="nt-main" onClick={() => { if (!n.read) read([n.id]); setOpen(false); onGo(M.noticeGo(n, running, me.priv)); }}>
           <span className="nt-dot" aria-label={t("nt.sev." + n.severity)} title={t("nt.sev." + n.severity)} />
           <span className="nt-body">
             <span className="nt-title">{w.title}</span>
@@ -80,7 +79,7 @@ export function NoticeBell({ t, L, call, me, running, onGo }) {
             </div>
             <div className="nt-links">
               <button type="button" className="copy-btn" onClick={() => { setOpen(false); onGo({ tab: "events" }); }}>{t("nt.events")}</button>
-              {me.priv >= 10 && <button type="button" className="copy-btn" onClick={() => { setOpen(false); onGo({ tab: "settings", sec: "sec-notices" }); }}>{t("nt.settings")}</button>}
+              {me.priv >= 10 && <button type="button" className="copy-btn" onClick={() => { setOpen(false); onGo({ tab: "notices" }); }}>{t("nt.settings")}</button>}
             </div>
           </div>
         </>
@@ -89,52 +88,86 @@ export function NoticeBell({ t, L, call, me, running, onGo }) {
   );
 }
 
-/* 設定 › 一般: what the bell takes, and what was muted at it. */
-export function NoticesCard({ t, L, call, go }) {
+/* A tick over several: all of them, none, or a dash for some. */
+function GroupTick({ id, state, label, disabled, onChange }) {
+  const ref = useRef(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = state === "some"; }, [state]);
+  return <input ref={ref} id={id} type="checkbox" checked={state === "all"} disabled={disabled} aria-label={label} onChange={() => onChange(state !== "all")} />;
+}
+
+/* 設定 › 通知管理: every event there is, a tick each, kept as it is ticked; and what was muted at the bell. */
+export function NoticesView({ t, L, call, running }) {
   const [v, setV] = useState(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [gone, setGone] = useState(false);
-  const ref = useRef(null);
-  useEffect(() => { call("/api/v1/settings/notices").then(setV).catch((e) => { if (e.status === 404) setGone(true); else setErr(e.message); }); }, [call]);
-  const ready = !!v;
-  useEffect(() => {                                              // sent here by the bell: the cards above it are still loading
-    if (!ready || go?.sec !== "sec-notices") return undefined;
-    const show = () => ref.current?.scrollIntoView({ block: "start" });
-    show();
-    const hs = [300, 900].map((ms) => setTimeout(show, ms));
-    return () => hs.forEach(clearTimeout);
-  }, [ready, go]);
-  if (gone) return null;
-  const send = async (path, method, body, done) => {
-    setBusy(true); setErr(""); setMsg("");
-    try { setV(await call(path, { method, body })); setMsg(done); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  const [ask, setAsk] = useState(false);
+  const last = useRef(0);                                        // several ticks in a row: the answer to the last one counts
+  const load = useCallback(() => call("/api/v1/settings/notices").then(setV).catch((e) => setErr(e.message)), [call]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (!msg) return undefined; const h = setTimeout(() => setMsg(""), 2500); return () => clearTimeout(h); }, [msg]);
+  if (!v) return <section className="mgr-pane"><div className="sys-card"><p className="mgr-dim">{err || t("app.loading")}</p></div></section>;
+  const s = v.settings, cat = v.catalogue || [];
+  const send = async (path, method, body) => {
+    const my = ++last.current;
+    setErr(""); setMsg("");
+    try { const r = await call(path, { method, body }); if (my === last.current) { setV(r); setMsg(t("common.saved")); } }
+    catch (e) { setErr(e.message); load(); }
   };
-  const put = (body) => send("/api/v1/settings/notices", "PUT", body, t("common.saved"));
+  const put = (body) => {
+    setV((o) => ({ ...o, settings: { ...o.settings, items: { ...o.settings.items, ...body.items }, levels: { ...o.settings.levels, ...(body.threat && { threat: body.threat }), ...(body.syslog && { syslog: body.syslog }) } } }));
+    send("/api/v1/settings/notices", "PUT", { items: {}, ...body });
+  };
+  const tick = (ids, on) => put({ items: Object.fromEntries(ids.map((i) => [i, on])) });
+  const told = cat.filter((c) => s.items[c.id]).length;
+  const plain = cat.every((c) => s.items[c.id] === c.default) && s.levels.threat === "medium" && s.levels.syslog === "error";
+  const LEVEL_AT = { threat: "threat.out", syslog: "syslog.line" };              // the item a card's level belongs to
   return (
-    <div className="sys-card" id="sec-notices" ref={ref}>
-      <h3 className="sys-card-title">{t("nt.title")}</h3>
-      <p className="set-hint">{t("nt.set.lead")}</p>
-      {!v ? <p className="mgr-dim">{err || t("app.loading")}</p> : <>
-        {SOURCES.map((k) => (k === "threat" || k === "syslog" ? (
-          <label className="ml" key={k}><span>{t("nt.set." + k)}</span>
-            <select id={"nt-" + k} disabled={busy} value={v.settings[k]} onChange={(e) => put({ [k]: e.target.value })}>
-              {(k === "threat" ? ["off", "high", "medium", "low"] : ["off", "error", "warning"]).map((x) => <option key={x} value={x}>{t(`nt.set.${k}.${x}`)}</option>)}</select></label>
-        ) : (
-          <label className="mgr-check nt-opt" key={k}><input id={"nt-" + k} type="checkbox" disabled={busy} checked={!!v.settings[k]} onChange={(e) => put({ [k]: e.target.checked })} /> {t("nt.set." + k)}</label>
-        )))}
-        <p className="set-hint dim">{t("nt.set.hint")}</p>
-        {v.mutes.length > 0 && <>
-          <h4 className="mgr-h4">{t("nt.mutes")}</h4>
-          <ul className="nt-mutes">{v.mutes.map((m) => (
-            <li key={m.key}><span title={t("nt.mutedBy").replace("{u}", m.by).replace("{at}", M.fmtTime(m.ts))}>{M.noticeWords(m, t, {}, L).title}</span>
-              <button type="button" className="copy-btn" disabled={busy} onClick={() => send("/api/v1/settings/notices/unmute", "POST", { key: m.key }, t("common.saved"))}>{t("nt.unmute")}</button></li>
-          ))}</ul>
-        </>}
-        {msg && <span className="mgr-ok">{msg}</span>}
-        {err && <p className="set-hint err">{err}</p>}
-      </>}
-    </div>
+    <section className="mgr-pane mgr-stack nt-page">
+      <div className="mgr-toolbar">
+        <h3 className="mgr-h3">{t("tab.notices")}</h3>
+        <span className="mgr-dim" id="nt-told">{t("nt.told").replace("{n}", told).replace("{all}", cat.length)}</span>
+        {msg && <span className="mgr-ok" role="status">{msg}</span>}
+        <span className="mgr-spacer" />
+        {ask ? <><span className="set-hint">{t("nt.resetAsk")}</span>
+          <button type="button" className="sys-refresh" onClick={() => { setAsk(false); put({ items: Object.fromEntries(cat.map((c) => [c.id, c.default])), threat: "medium", syslog: "error" }); }}>{t("nt.reset")}</button>
+          <button type="button" className="copy-btn" onClick={() => setAsk(false)}>{t("common.cancel")}</button></>
+          : <button type="button" className="copy-btn" disabled={plain} onClick={() => setAsk(true)}>{t("nt.reset")}</button>}
+      </div>
+      <p className="set-hint">{t("nt.lead")}</p>
+      {err && <p className="set-hint err">{err}</p>}
+      {M.NOTICE_GROUPS.map((g) => {
+        const items = g.items.filter((i) => i in s.items), st = M.noticeGroupState({ items }, s.items), n = items.filter((i) => s.items[i]).length;
+        const off = g.needs && !g.needs.some(running), title = t("nt.grp." + g.id);
+        return (
+          <div className={"sys-card nt-card" + (off ? " nt-off" : "")} key={g.id} id={"nt-card-" + g.id}>
+            <div className="mgr-toolbar">
+              {items.length > 1 && <GroupTick id={"nt-all-" + g.id} state={st} label={title} onChange={(on) => tick(items, on)} />}
+              <h3 className="sys-card-title">{title}</h3>
+              {items.length > 1 && <span className="mgr-dim nt-n">{n} / {items.length}</span>}
+            </div>
+            <p className="set-hint dim">{t("nt.grp." + g.id + ".note")}{off && <b className="nt-need"> {t("nt.need." + g.id)}</b>}</p>
+            <div className="nt-items">
+              {items.map((i) => {
+                const tag = M.noticeItemTag(i), lv = g.level && LEVEL_AT[g.level] === i;
+                return (
+                  <div className="nt-item" key={i}>
+                    <label className="mgr-check"><input id={"nt-" + i} type="checkbox" checked={!!s.items[i]} onChange={(e) => tick([i], e.target.checked)} />
+                      <span>{t(M.noticeItemKey(i))}{tag && <em className="nt-tag">{tag}</em>}</span></label>
+                    {lv && <select id={"nt-level-" + g.level} aria-label={t("nt.level")} disabled={!s.items[i]} value={s.levels[g.level]} onChange={(e) => put({ [g.level]: e.target.value })}>
+                      {M.NOTICE_LEVELS[g.level].map((x) => <option key={x} value={x}>{t(`nt.set.${g.level}.${x}`)}</option>)}</select>}
+                  </div>);
+              })}
+            </div>
+          </div>);
+      })}
+      <div className="sys-card" id="sec-mutes">
+        <h3 className="sys-card-title">{t("nt.mutes")}</h3>
+        <p className="set-hint dim">{t(v.mutes.length ? "nt.mutesLead" : "nt.mutesNone")}</p>
+        {v.mutes.length > 0 && <ul className="nt-mutes">{v.mutes.map((m) => (
+          <li key={m.key}><span title={t("nt.mutedBy").replace("{u}", m.by).replace("{at}", M.fmtTime(m.ts))}>{M.noticeWords(m, t, {}, L).title}</span>
+            <button type="button" className="copy-btn" onClick={() => send("/api/v1/settings/notices/unmute", "POST", { key: m.key })}>{t("nt.unmute")}</button></li>
+        ))}</ul>}
+      </div>
+    </section>
   );
 }

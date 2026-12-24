@@ -713,14 +713,43 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
     const key = d.what === "flows" && d.v6 ? "nt.g.flows6" : "nt.g." + d.what;
     return has(key) ? { title: `${d.host}: ${fill(t(key), { ...d, why: has("nt.g.why." + d.why) || d.why })}`, detail: "" } : own;
   }
+  if (k.startsWith("work.")) {
+    const what = has("nt.w." + k.slice(5));
+    if (!what) return own;
+    const more = k === "work.firmware" && d.to ? `${d.from || "?"} → ${d.to}` : k.startsWith("work.login") ? (d.who ? fill(t("nt.w.who"), { who: d.who }) : "") : k === "work.config" ? d.what || "" : d.why || "";
+    return { title: fill(what, { node: node || d.plugin || "", ip: d.ip || "", who: d.who || "", plugin: d.plugin || "" }).trim(), detail: more };
+  }
   return own;
 }
 
-/** Where a click on a notice leads: {tab, node} or a plugin's page with the place in it; the event log when that plugin is not there. */
-export function noticeGo(n, running) {
+/* What can be ticked under 設定 › 通知管理 (manager 0.29.0): notices.py's ITEMS, in the page's cards. test.js compares the two. */
+export const NOTICE_GROUPS = [
+  { id: "node", items: ["node.offline", "node.error", "node.auth", "node.cert", ...["cpu", "memory", "disk", "temperature", "fan", "psu", "service_down", "grism_zombie", "in_drops", "out_drops", "rx_queue",
+    "port_errors", "link_down", "optics", "flow_table", "mec_table", "list_load", "icmp", "certificate", "other"].map((r) => "alert." + r)] },
+  { id: "work", items: ["work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
+  { id: "host", items: ["disk", "space", "memory", "temp", "hw", "service", "time", "card"].map((x) => "host." + x) },
+  { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "other"].map((x) => "netflow." + x) },
+  { id: "threat", needs: ["netflow", "syslog"], items: ["threat.out"], level: "threat" },
+  { id: "syslog", needs: ["syslog"], items: ["matched", "syslog.line", "grism.flows", "grism.drops", "grism.bypass", "grism.msg"], level: "syslog" },
+];
+export const NOTICE_LEVELS = { threat: ["high", "medium", "low"], syslog: ["error", "warning"] };
+const GRISMA_RULES = ["psu", "out_drops", "port_errors", "link_down", "optics", "flow_table", "icmp"];      // only a GRISM-A switch raises these
+/** The key of an item's words: an alert's and a behaviour's are the ones the bell says them with. */
+export const noticeItemKey = (id) => (id.endsWith(".other") ? "nt.i." + id : id.startsWith("alert.") ? "nt.r." + id.slice(6) : id.startsWith("netflow.") ? "nt.b." + id.slice(8) : "nt.i." + id);
+export const noticeItemTag = (id) => (id.startsWith("alert.") && GRISMA_RULES.includes(id.slice(6)) ? "GRISM-A" : "");
+/** A card's own tick: "all", "none" or "some" of its items. */
+export const noticeGroupState = (g, on) => { const n = g.items.filter((i) => on[i]).length; return n === 0 ? "none" : n === g.items.length ? "all" : "some"; };
+
+/** Where a click on a notice leads: {tab, node} or a plugin's page with the place in it; the event log when that plugin is not there
+    or the page is not this account's (`priv`). */
+export function noticeGo(n, running, priv = 15) {
   const d = n.data || {}, px = (name, hash, q) => ({ tab: "px:" + name, hash, q: { range: "24h", ...q } });
   if (n.source === "node") return { tab: "nodes", node: n.node_id };
   if (n.source === "host") return { tab: "host" };
+  if (n.source === "work") {
+    const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.login.manager": "audit" }[n.kind];
+    return page ? { tab: priv >= 15 ? page : "events" } : n.node_id ? { tab: "nodes", node: n.node_id } : { tab: "events" };
+  }
   if (n.source === "behaviour" && running("netflow")) return px("netflow", "behaviour", { host: n.subject });
   if (n.source === "threat") {
     if (running("netflow")) return px("netflow", "threats", { host: n.subject });

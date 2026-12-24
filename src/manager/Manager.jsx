@@ -9,7 +9,10 @@ import { STUDIO_VERSION } from "../i18n.js";
 import { makeMT } from "./manager-i18n.js";
 import { PageFooter } from "../PageFooter.jsx";
 import * as M from "./mgr-core.js";
-import { NoticeBell, NoticesCard } from "./Notices.jsx";
+import { NoticeBell, NoticesView } from "./Notices.jsx";
+import { FIELD, SettingsSearch, seekSetting } from "../SettingsSearch.jsx";
+import { settingText } from "../settings-index.js";
+import { MGR_SECTIONS, MGR_SETTINGS } from "./mgr-settings-index.js";
 
 const PREFS_KEY = "grism-studio-prefs";     // the Studio's: one choice of language and theme for both
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -96,9 +99,28 @@ export default function Manager() {
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
   const TABS_AFTER = [["host", 1], ["events", 1], ["audit", 15], ["settings", 1]];
-  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
+  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
+  /* the settings' search (2.462.0), the same panel a GRISM's settings have, over every page of 設定 */
+  const mainRef = useRef(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [setQ, setSetQ] = useState("");
+  const [seek, setSeek] = useState(null);                        // {s, t, key}: the card or field being gone to
+  const [seekMiss, setSeekMiss] = useState("");
+  const needs = useMemo(() => ({ admin: (me?.priv || 0) >= 15, config: (me?.priv || 0) >= 10 }), [me]);
+  useEffect(() => {
+    if (!inSettings) { setSearchOpen(false); return undefined; }
+    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inSettings]);
+  useEffect(() => {
+    if (!seek || seek.s !== tab || !mainRef.current) return undefined;
+    return seekSetting(mainRef.current, seek, t, () => setSeekMiss(settingText(seek.t, t)),
+      { heads: ".sys-card .sys-card-title, .mgr-toolbar > .mgr-h3", card: ".sys-card, .mgr-pane", fields: FIELD + ", h4, .nt-item" });
+  }, [seek, tab, t]);
+  useEffect(() => { if (!seekMiss) return undefined; const h = setTimeout(() => setSeekMiss(""), 6000); return () => clearTimeout(h); }, [seekMiss]);
   const navBtn = ([id, , label]) => (
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} onClick={() => setTab(id)}>
       {label ? (label[L] || label.en) : t("tab." + id)}
@@ -135,7 +157,7 @@ export default function Manager() {
               <UserMenu t={t} me={me} call={call} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme}
                 onLogout={logout} onMe={setMe} />
             </header>
-            <main className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
+            <main ref={mainRef} className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
               {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} />}
               {inSettings && (
                 <nav className="mgr-subnav" aria-label={t("tab.settings")}>
@@ -143,9 +165,15 @@ export default function Manager() {
                     <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t(key || "tab." + id)}
                       {id === "firmware" && updates > 0 && <i className="mgr-newcount" title={t("fw.newTip").replace("{n}", updates)}>{updates}</i>}</button>
                   ))}
+                  <span className="mgr-spacer" />
+                  <button type="button" className="set-search" title={t("ssrch.tip")} onClick={() => setSearchOpen(true)}><span aria-hidden="true">⌕</span>{t("ssrch.btn")}</button>
                 </nav>
               )}
+              {searchOpen && inSettings && <SettingsSearch t={t} lang={lang === "zh-TW" ? "zh-TW" : "en"} needs={needs} query={setQ} setQuery={setSetQ} other={makeMT} list={MGR_SETTINGS} sections={MGR_SECTIONS}
+                onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
+              {seekMiss && <div className="set-toast error" role="status">{t("ssrch.miss").replace("{x}", seekMiss)}</div>}
               {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} />}
+              {tab === "notices" && me.priv >= 10 && <NoticesView t={t} L={L} call={call} running={(x) => plugins.some((p) => p.name === x && p.running)} />}
               {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} go={go} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
@@ -155,7 +183,7 @@ export default function Manager() {
               {tab === "backups" && admin && <BackupsView t={t} call={call} />}
               {tab === "accounts" && admin && <AccountsView t={t} call={call} me={me} />}
               {tab === "audit" && admin && <AuditView t={t} call={call} />}
-              {tab === "settings" && <SettingsView t={t} L={L} call={call} me={me} go={go} />}
+              {tab === "settings" && <SettingsView t={t} call={call} me={me} />}
               {!tab.startsWith("px:") && <PageFooter lang={lang} product={(ver?.manager ? "GRISM Manager " + ver.manager + " · " : "") + "GRISM Studio " + STUDIO_VERSION} />}
             </main>
           </>
@@ -3549,7 +3577,7 @@ function FactoryResetCard({ t, call, me }) {
   );
 }
 
-function SettingsView({ t, L, call, me, go }) {
+function SettingsView({ t, call, me }) {
   const [p, setP] = useState(null);
   const [ver, setVer] = useState("");
   const [msg, setMsg] = useState("");
@@ -3573,7 +3601,6 @@ function SettingsView({ t, L, call, me, go }) {
       {admin && <HostSettingsCards t={t} call={call} />}
       {admin && <SignInServerCard t={t} call={call} />}
       {admin && <FeedCard t={t} call={call} />}
-      {me.priv >= 10 && <NoticesCard t={t} L={L} call={call} go={go} />}
       <div className="sys-card mgr-span2">
         <h3 className="sys-card-title">{t("set.policy")}</h3>
         <p className="set-hint">{t("set.policyLead")}</p>

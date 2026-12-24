@@ -404,6 +404,10 @@ card.
 - **Esc did not close the pipeline's search either**: ModalA11y takes Esc and clicks the scrim, which only knew
   mousedown. A new window of that kind needs an `onClick` for `detail === 0`.
 
+**GRISM Manager's 設定 has the same panel** (2.462.0; the user, 2026-12-24: 設定這邊新增搜尋): `SettingsSearch` takes the words (`other`), the
+index (`list`) and the pages (`sections`), `seekSetting` where titles and fields are. Its index is `src/manager/mgr-settings-index.js`,
+held to the manager's pages by `test.js` the same way; a change to the shared two is checked on both (`mgrnotices.mjs` there).
+
 `/data/release-tools/setsearch.mjs BASE` checks it (`DIST=dist` for a build not on the box; `ALL=i/n` picks every field of
 every card, in n parts side by side).
 
