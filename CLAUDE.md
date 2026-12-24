@@ -298,6 +298,12 @@ beside its button and folded again on a second click: measured on a Q8, opening
 - One case still wraps: MEC with the editor open, in English, at 1100 px, where the
   document's tools take a line of their own.
 
+- **GRISM Manager's bar is the same one** (2.463.0; the user, 2026-12-24: manager最上層跟第二層的選單 可以做得跟GRISM一樣嗎): `.top-main` and `.ws-switch`
+  with its eight pages, the plugins' two still in a frame of their own there (the user, 2026-12-09), and `.subbar` under it for 設定,
+  whose page is remembered like a section's. Where a page has no second row the first is closed by a line (`.alone`, as GRISM-A's).
+  A plugin's page draws the second row itself (`.px-bar` in its style.css): `mgrbar.mjs MANAGER-URL BOX` compares the two with a
+  box's own, property by property. `.mgr-nav` and `.mgr-subnav` in manager.css are GRISM-A's now.
+
 `/data/release-tools/navbar.mjs BOX` checks it (`DIST=dist` serves a build in place
 of the box's own, putting nothing on the box), `navmgr.mjs` through a manager,
 `ganav.mjs` GRISM-A.

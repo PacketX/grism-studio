@@ -1,17 +1,20 @@
 /* GRISM Manager: what its pages add to the Studio's look (GrismStudio.css
    supplies the theme variables and the shared controls). */
 .mgr{overflow:hidden;}
-.mgr-top{flex-wrap:nowrap;}
 .mgr-brand{display:flex; align-items:baseline; gap:8px;}
+/* GRISM-A's page, which has this sheet too: its first row, and a page's own switcher */
+.mgr-top{flex-wrap:nowrap;}
 .mgr-nav{display:flex; gap:4px; flex-wrap:wrap;}
-/* the plugins' pages: a frame in the bar, no title, no fold */
-.mgr-navgroup{display:flex; align-items:center; gap:2px; border:1px solid var(--line); border-radius:8px; padding:1px 2px;}
-/* 設定's own pages: general, plugins, firmware, backups, accounts */
 .mgr-subnav{display:flex; gap:4px; flex-wrap:wrap; margin:0 0 14px; padding-bottom:10px; border-bottom:1px solid var(--line);}
 .mgr-subnav button{background:transparent; border:1px solid var(--line); color:var(--txt-dim); font-family:inherit; font-size:12.5px;
   font-weight:600; padding:5px 14px; border-radius:999px; cursor:pointer;}
 .mgr-subnav button:hover{color:var(--txt);}
 .mgr-subnav button.on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink);}
+/* the bar's first row: GRISM's own (.top-main, .ws-switch); the plugins' pages keep a frame of their own in it, no title, no fold */
+.mgr-navgroup{display:flex; align-items:center; gap:2px; height:32px; box-sizing:border-box; border:1px solid var(--line); border-radius:8px; padding:0 2px;}
+.mgr-navgroup .ws-btn{height:26px; padding:0 12px; border-radius:5px;}
+@media (max-width:1240px){ .mgr-switch{gap:2px;} .mgr-switch .ws-btn{padding:0 9px;} }
+@media (max-width:1080px){ .mgr-top:has(.mgr-switch){flex-wrap:wrap;} .mgr-switch{flex-wrap:wrap; height:auto; min-height:38px; padding:3px;} }      /* nothing scrolled out of sight */
 .mgr-spacer{flex:1 1 auto;}
 .mgr-dim{color:var(--txt-dim);}
 .mgr-ok{color:var(--match);}
@@ -268,7 +271,7 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-fp{word-break:break-all; font-size:12px; line-height:1.5;}
 
 /* plugins: the Plugins page, and a plugin's own page in a tab (an iframe filling the main area) */
-.mgr-main-px{padding:0; overflow:hidden; display:flex;}
+.mgr-main.mgr-main-px{padding:0; overflow:hidden; display:flex; scrollbar-gutter:auto;}      /* the plugin's page scrolls, and keeps the room for it */
 .mgr-plugin-frame{flex:1 1 auto; width:100%; height:100%; border:0; background:transparent; display:block;}
 .mgr-plugins-pane{display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:14px; align-items:start;}
 @media (max-width:1000px){.mgr-plugins-pane{grid-template-columns:1fr;}}
@@ -339,9 +342,7 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-svc-local{margin-left:4px; padding:0 5px; border-radius:8px; font-size:11px; font-family:var(--font, inherit); color:var(--txt-dim); border:1px solid var(--line, #ccc); vertical-align:1px;}
 /* a newer firmware in the library than a node runs: a quiet mark, not an alert */
 .mgr-newdot{display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent); margin-left:6px; vertical-align:middle;}
-.mgr-nav .ws-btn.on .mgr-newdot{background:currentColor;}
-.mgr-newcount{display:inline-block; min-width:16px; padding:0 4px; margin-left:6px; border-radius:99px; background:var(--accent); color:var(--accent-ink); font-size:10.5px; font-weight:600; line-height:16px; font-style:normal; text-align:center;}
-.mgr-subnav button.on .mgr-newcount{background:var(--accent-ink); color:var(--accent);}
+.ws-switch .ws-btn.on .mgr-newdot{background:currentColor;}
 .mgr-tag.new{margin-left:0; border-color:var(--accent); color:var(--accent); white-space:nowrap;}
 .mgr-fw-new{display:flex; align-items:center; gap:8px; margin:4px 0 8px;}
 .mgr-fw-new .mgr-newdot{margin-left:0;}
@@ -387,9 +388,6 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .nt-tag{margin-left:6px; padding:0 5px; border:1px solid var(--line-2); border-radius:5px; font-size:10.5px; font-style:normal; color:var(--txt-dim); white-space:nowrap;}
 .nt-off .nt-items{opacity:.6;}
 .nt-need{color:var(--warn, #c98a1b); font-weight:600;}
-.mgr-subnav{align-items:center;}
-.mgr-subnav button.set-search{flex:none; font-weight:400; background:var(--panel); border-color:var(--line-2); padding:0 14px;}
-.mgr-subnav button.set-search:hover{border-color:var(--accent); color:var(--accent);}
 .nt-mutes{list-style:none; margin:0 0 8px; padding:0; font-size:13px;}
 .nt-mutes li{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; border-top:1px solid var(--line);}
 .nt-mutes li span{min-width:0; overflow-wrap:anywhere;}

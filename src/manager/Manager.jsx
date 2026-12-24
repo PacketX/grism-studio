@@ -102,6 +102,9 @@ export default function Manager() {
   const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
+  // 設定 opens on the page it was left on, as a GRISM's sections do; a click on it there changes nothing
+  const lastSet = useRef("settings");
+  useEffect(() => { if (inSettings) lastSet.current = tab; }, [inSettings, tab]);
   /* the settings' search (2.462.0), the same panel a GRISM's settings have, over every page of 設定 */
   const mainRef = useRef(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -122,7 +125,8 @@ export default function Manager() {
   }, [seek, tab, t]);
   useEffect(() => { if (!seekMiss) return undefined; const h = setTimeout(() => setSeekMiss(""), 6000); return () => clearTimeout(h); }, [seekMiss]);
   const navBtn = ([id, , label]) => (
-    <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} onClick={() => setTab(id)}>
+    <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} aria-current={tab === id || (id === "settings" && inSettings) ? "true" : undefined}
+      onClick={() => { if (id !== "settings") setTab(id); else if (!inSettings) setTab(lastSet.current); }}>
       {label ? (label[L] || label.en) : t("tab." + id)}
       {id === "settings" && updates > 0 && <i className="mgr-newdot" title={t("fw.newTip").replace("{n}", updates)} />}</button>
   );
@@ -143,9 +147,11 @@ export default function Manager() {
           </div>
         ) : (
           <>
-            <header className="topbar mgr-top">
+            {/* The two rows a GRISM's own bar has (2.463.0; the user, 2026-12-24: manager最上層跟第二層的選單 可以做得跟GRISM一樣嗎): the pages in one
+                frame, and under it, for 設定, its pages. A plugin's page brings its second row itself. */}
+            <header className={"topbar mgr-top top-main" + (inSettings || tab.startsWith("px:") ? "" : " alone")}>
               <Brand onClick={() => setTab("nodes")} />
-              <nav className="mgr-nav">
+              <nav className="ws-switch mgr-switch" aria-label={t("nav.main")}>
                 {TABS_BEFORE.filter(([, p]) => me.priv >= p).map(navBtn)}
                 {pluginTabs.length > 0 && (
                   <div className="mgr-navgroup" role="group" aria-label={t("tab.plugins")}>{pluginTabs.map(navBtn)}</div>
@@ -157,18 +163,20 @@ export default function Manager() {
               <UserMenu t={t} me={me} call={call} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme}
                 onLogout={logout} onMe={setMe} />
             </header>
+            {inSettings && (
+              <div className="subbar">
+                <nav className="tabs ws-tabs" aria-label={t("tab.settings")}>
+                  {SETTINGS_PAGES.map(([id, , key]) => (
+                    <button key={id} type="button" className={"tab" + (tab === id ? " on" : "")} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(key || "tab." + id)}
+                      {id === "firmware" && updates > 0 && <span className="tab-badge" title={t("fw.newTip").replace("{n}", updates)}>{updates}</span>}</button>
+                  ))}
+                  <span className="tab-divider" aria-hidden="true" />
+                  <button type="button" className="tab tab-search" title={t("ssrch.tip")} onClick={() => setSearchOpen(true)}><span aria-hidden="true">⌕</span> {t("ssrch.btn")}</button>
+                </nav>
+              </div>
+            )}
             <main ref={mainRef} className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "")}>
               {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} />}
-              {inSettings && (
-                <nav className="mgr-subnav" aria-label={t("tab.settings")}>
-                  {SETTINGS_PAGES.map(([id, , key]) => (
-                    <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{t(key || "tab." + id)}
-                      {id === "firmware" && updates > 0 && <i className="mgr-newcount" title={t("fw.newTip").replace("{n}", updates)}>{updates}</i>}</button>
-                  ))}
-                  <span className="mgr-spacer" />
-                  <button type="button" className="set-search" title={t("ssrch.tip")} onClick={() => setSearchOpen(true)}><span aria-hidden="true">⌕</span>{t("ssrch.btn")}</button>
-                </nav>
-              )}
               {searchOpen && inSettings && <SettingsSearch t={t} lang={lang === "zh-TW" ? "zh-TW" : "en"} needs={needs} query={setQ} setQuery={setSetQ} other={makeMT} list={MGR_SETTINGS} sections={MGR_SECTIONS}
                 onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
               {seekMiss && <div className="set-toast error" role="status">{t("ssrch.miss").replace("{x}", seekMiss)}</div>}
