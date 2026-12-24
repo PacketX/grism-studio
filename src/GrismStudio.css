@@ -1277,6 +1277,7 @@
 .set-ports .tf-table td{vertical-align:middle;}
 .port-desc{width:100%; min-width:120px; background:var(--bg); border:1px solid var(--line-2);
   color:var(--txt); border-radius:6px; padding:5px 8px; font-size:12.5px;}
+.port-desc:disabled{color:var(--txt-dim); background:transparent; cursor:not-allowed;}
 .port-desc:focus{border-color:var(--accent); outline:none;}
 .port-side{background:var(--bg); border:1px solid var(--line-2); color:var(--txt); border-radius:6px;
   padding:4px 6px; font-size:12.5px;}

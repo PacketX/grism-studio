@@ -4355,6 +4355,10 @@ export function selectAfterRemoval(items, removedKey, key = "id") {
 /* The LOOP ports, by the interface they belong to -- the description that says LOOP too is anybody's to change. */
 export const loopPortSet = (cfg) => new Set((cfg?.interfaces ?? []).filter(isLoopIface).flatMap((i) => (i.ports ?? []).map((p) => p.name).filter(Boolean)));
 
+/* An ARM64 engine up to 2.9.80 knows a LOOP port by its description being LOOP: with any other word there it does not
+   start again after its next stop. (On MIPS, 2.11 and up, the hardware says which they are.) */
+export const loopByDescription = (engine) => { const m = /^2\.9\.(\d+)/.exec(String(engine ?? "")); return !!m && Number(m[1]) < 81; };
+
 /* The ports that have been given a side, by name: {P0: "wan", P1: "lan"}. */
 export const portSides = (cfg) => Object.fromEntries(parseInterfacePorts(cfg).filter((p) => p.side === "wan" || p.side === "lan").map((p) => [p.name, p.side]));
 
@@ -5465,10 +5469,11 @@ export function portChoices(enabled, inUse) {
    that offers one to choose from should carry this -- see ifacePortLabel. */
 export function portDescriptions(cfg) {
   const out = {};
-  (cfg?.interfaces ?? []).flatMap((i) => i.ports ?? []).forEach((p) => {
-    const d = String(p?.description ?? "").trim();
+  (cfg?.interfaces ?? []).forEach((i) => (i.ports ?? []).forEach((p) => {
+    // a LOOP port nobody described is still to be told from the others in a list: the shipped files say nothing
+    const d = String(p?.description ?? "").trim() || (isLoopIface(i) ? "LOOP" : "");
     if (p?.name && d) out[p.name] = d;
-  });
+  }));
   return out;
 }
 

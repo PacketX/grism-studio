@@ -1052,6 +1052,8 @@ group("every port picker names its ports");
   check("descriptions come off the config body",
     JSON.stringify(C.portDescriptions(cfg)) === JSON.stringify({ P0: "wan", P9: "loopback" }));
   check("LOOP ports are described too", C.portDescriptions(cfg).P9 === "loopback");
+  check("a LOOP port nobody described is called LOOP, no other port is", JSON.stringify(C.portDescriptions({ interfaces: [
+    { type: "LOOP", ports: [{ name: "P4", description: "" }, { name: "P5" }] }, { type: "ETH", ports: [{ name: "P0", description: "  " }] }] })) === JSON.stringify({ P4: "LOOP", P5: "LOOP" }));
   check("an empty or absent config gives an empty map",
     Object.keys(C.portDescriptions(null)).length === 0
     && Object.keys(C.portDescriptions({})).length === 0);
@@ -4148,6 +4150,7 @@ group("front panel");
   check("a box without a switch has none", C.unsentVports([], vrows, false).length === 0);
   check("the LOOP ports, by their interface's type and not by what a description says", [...C.loopPortSet({ interfaces: [{ type: "LOOP", ports: [{ name: "P4", description: "mirror" }, { name: "P5" }] },
     { type: "SGMII", ports: [{ name: "P0", description: "LOOP" }] }, { type: "VPORT" }] })].join() === "P4,P5" && C.loopPortSet(null).size === 0);
+  check("the engines that know a LOOP port by its description: ARM64 up to 2.9.80", ["2.9.80", "2.9.7"].every(C.loopByDescription) && !["2.9.81", "2.9.100", "2.11.64", "", undefined, "2.10.2"].some(C.loopByDescription));
   check("the ports given a side, and only those", JSON.stringify(Object.entries(C.portSides({ interfaces: [{ ports: [{ name: "P0", side: "wan" }, { name: "P1", side: " LAN " }, { name: "P2", side: "" }, { name: "P3" }, { name: "P4", side: "dmz" }] },
     { ports: [{ name: "V1", side: "lan" }] }] })).sort()) === '[["P0","wan"],["P1","lan"],["V1","lan"]]' && Object.keys(C.portSides({})).length === 0 && Object.keys(C.portSides(null)).length === 0);
   check("it stays while the link is down, through a poll with no packet",

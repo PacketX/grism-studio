@@ -76,7 +76,7 @@ import {
   parseVports, vportProblems, buildVportConfigSet,
   nextVport,
   t12sPanelLayout, panelStates,
-  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, panelDensity, portMacMap, shortVersion,
+  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, loopByDescription, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
 import { readPurpose } from "./purpose.js";
@@ -855,12 +855,7 @@ export default function GrismStudio() {
          disabled ones, which is where they are turned back on. */
       const names = dataPortNames(cfg, { includeLoop: true, enabledOnly: true });
       setDevicePorts(names.length ? names : null);
-      const descs = {};
-      ifaces.flatMap((i) => i.ports ?? []).forEach((p) => {
-        const d = String(p.description ?? "").trim();
-        if (p.name && d) descs[p.name] = d;
-      });
-      setPortDescs(descs);
+      setPortDescs(portDescriptions(cfg));
       // ports belonging to a LOOP-type interface: traffic sent out returns on the
       // same port. Tracked separately so the panel can list & animate them.
       const loops = ifaces.filter((i) => (i.type || "").toUpperCase() === "LOOP")
@@ -3417,6 +3412,12 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
     } catch (e) { warnFetch("interface settings", e); setPortsBase([]); setPorts([]); }
   }, []);
   React.useEffect(() => { if (loggedIn && section === "ports" && !ports) loadPorts(); }, [loggedIn, section, ports, loadPorts]);
+  const [loopWord, setLoopWord] = React.useState(false);   // this engine needs the LOOP ports' description as it is
+  React.useEffect(() => {
+    if (!loggedIn || section !== "ports") return;
+    fetch("/grism/task/get_service_versions", { credentials: "include" }).then((r) => (r.ok ? r.json() : null))
+      .then((v) => setLoopWord(loopByDescription(v?.grism))).catch((e) => warnFetch("service versions", e));
+  }, [loggedIn, section]);
 
   // System + packet-handling settings all come out of get_config's <args> and
   // <filters>; the timezone list and SNMP community have endpoints of their own.
@@ -4750,6 +4751,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                       <tr key={p.name} className={p.enable ? "" : "port-off"}>
                         <td className="tf-num mono">{p.ifidx ?? "—"}</td>
                         <td className="tf-name">{p.name}
+                          {p.type.toUpperCase() === "LOOP" && <span className="tf-side loop" title={tr("tf.loopTip")}>LOOP</span>}
                           {bypassPairOf[p.name] !== undefined &&
                             bypass[bypassPairOf[p.name]] !== undefined && (() => {
                             const pair = bypassHw.pairs.find((x) => x.n === bypassPairOf[p.name]);
@@ -4775,6 +4777,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                         <td className="mono">{p.speed ? fmtSpeed(p.speed) : "—"}</td>
                         <td>
                           <input className="port-desc" value={p.description}
+                            {...(loopWord && p.type.toUpperCase() === "LOOP" && (portsBase?.[i]?.description ?? "") === "LOOP" ? { disabled: true, title: tr("set.loopDescTip") } : {})}
                             placeholder={tr("common.optional")}
                             onChange={(e) => setPorts((list) => list.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
                         </td>
@@ -7605,16 +7608,17 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       const res = await fetch("/grism/task/get_config", { credentials: "include" });
       if (!res.ok) return;
       const json = await res.json();
-      const map = {}, off = new Set();
+      const map = {}, off = new Set(), loopSet = loopPortSet(json);
       (json.interfaces || []).forEach((grp) => (grp.ports || []).forEach((p) => {
         if (!p.name) return;
-        map[p.name] = p.description || "";
+        const d = String(p.description ?? "").trim();
+        map[p.name] = loopSet.has(p.name) && d === "LOOP" ? "" : d;   // the tag beside the name says so
         if (p.enable === false) off.add(p.name);
       }));
       setDescs(map);
       setDisabled(off);
       setSides(portSides(json));
-      setLoops(loopPortSet(json));
+      setLoops(loopSet);
       setDevModel(String((json.args ?? {}).model ?? ""));
       setHasSwitch((json.args ?? {}).cpss === true);
       setHb(parseHeartbeat(json));

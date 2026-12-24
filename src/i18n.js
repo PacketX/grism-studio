@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.460.0";
+export const STUDIO_VERSION = "2.461.0";
 
 export const I18N = {
   en: {
@@ -897,6 +897,7 @@ export const I18N = {
     "tf.desc": "Description", "tf.showAll": "show all", "tf.showLess": "show less", "tf.flowV4": "IPv4 flow", "tf.flowV6": "IPv6 flow",
     "tf.total": "Total", "tf.concurrent": "Concurrent",
     "tf.vports": "Virtual ports", "tf.showPhys": "show physical ports", "tf.physPorts": "Physical ports",
+    "set.loopDescTip": "This firmware knows a LOOP port by this description, and its packet engine would not start without it. It can be changed after a firmware update.",
     "tf.loopTip": "A LOOP port, inside the device: what is sent to it comes back in on it.",
     "tf.sideWanTip": "Faces the outside (WAN), as set under Settings > Interfaces.", "tf.sideLanTip": "Faces this site's own network (LAN), as set under Settings > Interfaces.",
     "tf.noneShown": "No ports selected to show.", "tf.onlyUp": "Only ports with a link", "tf.noneUp": "No port has a link.",
@@ -2367,6 +2368,7 @@ export const I18N = {
     "tf.desc": "描述", "tf.showAll": "顯示全部", "tf.showLess": "收合", "tf.flowV4": "IPv4 flow", "tf.flowV6": "IPv6 flow",
     "tf.total": "總數", "tf.concurrent": "在線數",
     "tf.vports": "虛擬埠", "tf.showPhys": "顯示實體埠", "tf.physPorts": "實體埠",
+    "set.loopDescTip": "這個版本的韌體靠這個描述認得 LOOP 埠,改掉的話封包引擎會無法啟動。更新韌體後就可以修改。",
     "tf.loopTip": "LOOP 埠:在設備內部,送到這個埠的封包會再從這個埠進來。",
     "tf.sideWanTip": "WAN 端:面向外部(在「設定 › 介面」指定)。", "tf.sideLanTip": "LAN 端:面向本站自己的網路(在「設定 › 介面」指定)。",
     "tf.noneShown": "未選擇要顯示的埠。", "tf.onlyUp": "只看連線中", "tf.noneUp": "目前沒有連線中的埠。",
