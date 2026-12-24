@@ -1708,6 +1708,9 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
    the header starts 24px lower than it lands once it sticks, and the whole
    thing visibly jumps on the first scroll. */
 .set-page { padding-top: 0; }
+/* a module's page in the pipeline has no such block: it keeps the padding every page has (2.467.2) */
+.set-page.mod-tab { padding-top: 24px; }
+@media (max-width: 700px) { .set-page.mod-tab { padding-top: 16px; } }
 .set-page .set-sticky { position: sticky; top: 0; z-index: 4; background: var(--bg);
   padding-top: 24px; }
 .set-page .set-sticky .sys-head { margin-bottom: 0; padding-bottom: 6px; }

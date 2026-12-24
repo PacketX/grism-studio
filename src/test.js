@@ -5306,6 +5306,8 @@ group("settings sticky header");
   check("the block rests where it sticks",
     /top: 0;/.test(block) && /padding-top: 24px/.test(block) &&
     /\.set-page \{ padding-top: 0; \}/.test(css));
+  // a page of that look without the block would start against the bar (the user, 2026-12-24: MEC 裡面卡片太靠上面)
+  check("a module's page keeps the padding", /\.set-page\.mod-tab \{ padding-top: 24px; \}/.test(css));
   // two sticky elements one inside the other leave the chips floating
   check("the index does not stick separately inside the block",
     /\.set-page \.set-sticky \.card-jump \{ position: static/.test(css));
