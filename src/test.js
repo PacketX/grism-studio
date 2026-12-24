@@ -1807,15 +1807,19 @@ group("heartbeat");
   check("descriptions escaped", C.buildHeartbeatConfigSet({ ...hb,
     targets: [{ ...hb.targets[0], description: "a&b" }] }).includes("a&amp;b"));
 
-  // the first field is the position among ENABLED targets, not the target id
-  const st = C.parseHeartbeatStatus({ heartbeat_status: [[0, true], [1, false]] });
+  // the first field is the position in the whole list, not the target id
+  const st = C.parseHeartbeatStatus({ heartbeat_status: [[0, true], [2, false]] });
   check("status rows keep their order", st.length === 2 && st[0].index === 0 && st[0].up === true);
   check("missing status payload tolerated", C.parseHeartbeatStatus(undefined).length === 0);
   const lined = C.heartbeatStatusRows([{ id: 3, enable: true, description: "a", sendPort: "P1", receivePort: "P1" },
     { id: 2, enable: false, description: "b" },
     { id: 7, enable: true, description: "c", sendPort: "P2", receivePort: "P2" }], st);
-  check("position 0 is the first enabled target", lined[0].id === 3);
-  check("disabled targets are skipped when counting", lined[1].id === 7);
+  check("position 0 is the first target", lined[0].id === 3);
+  check("a switched-off target keeps its place in the count", lined[1].id === 7);
+  // a T4G12 with ids 1 and 5 off and id 6 there twice: id 2 had no state, id 6 was "down" while it answered
+  const t4 = [[1, 0], [2, 1], [3, 1], [6, 1], [5, 0], [6, 0]].map(([id, on]) => ({ id, enable: !!on, sendPort: "P" + 2 * id, receivePort: "P" + (2 * id + 1) }));
+  const got = C.heartbeatStatusRows(t4, C.parseHeartbeatStatus({ heartbeat_status: [[1, false], [2, false], [3, true]] }));
+  check("with the first target off every state is its own target's", got.map((r) => `${r.id}${r.up ? "+" : "-"}`).join() === "2-,3-,6+", got);
   check("labels come from the target", lined[0].description === "a" && lined[0].sendPort === "P1");
   check("status beyond the target list is tolerated",
     C.heartbeatStatusRows([], [{ index: 5, up: true }])[0].id === null);

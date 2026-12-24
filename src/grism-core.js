@@ -5046,19 +5046,21 @@ export function buildHeartbeatConfigSet(hb) {
     `  </heartbeat>\n</configSet>`;
 }
 
-/* get_heartbeat_status returns [[n, up], …] where n is the position among the
-   *enabled* targets, not the target's own id. Keep the raw rows in order. */
+/* get_heartbeat_status returns [[n, up], …], a row for each enabled target,
+   where n is the target's position in the whole list -- the switched-off ones
+   counted -- and not its id. Keep the raw rows in order. */
 export function parseHeartbeatStatus(payload) {
   return (payload?.heartbeat_status ?? [])
     .filter((row) => Array.isArray(row) && row.length >= 2)
     .map((row) => ({ index: Number(row[0]), up: row[1] === true }));
 }
 
-/* Line the status rows up with the enabled targets so each one can be labelled. */
+/* Line the status rows up with their targets so each one can be labelled. Up
+   to 2.461.1 the position was read as one among the enabled targets, so with
+   the first target off every state sat one target too low and one had none. */
 export function heartbeatStatusRows(targets, status) {
-  const enabled = (targets ?? []).filter((t) => t.enable);
   return (status ?? []).map((s) => {
-    const t = enabled[s.index];
+    const t = targets?.[s.index];
     return { ...s, id: t?.id ?? null, description: t?.description ?? "",
       sendPort: t?.sendPort ?? "", receivePort: t?.receivePort ?? "" };
   });

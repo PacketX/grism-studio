@@ -3665,7 +3665,6 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       setHbBase(parsed); setHb(parsed);
     } catch (e) { warnFetch("heartbeat settings", e); }
   }, []);
-  // A snapshot is enough here — the live view lives on the Traffic → Sessions page.
   const loadHbStatus = React.useCallback(async (targets) => {
     try {
       const res = await fetch("/grism/task/get_heartbeat_status", { credentials: "include" });
@@ -3681,7 +3680,12 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
      hbBase only changes when the settings are loaded or applied. */
   React.useEffect(() => {
     if (!loggedIn || section !== "packet" || !hbBase) return;
-    loadHbStatus(hbBase.targets);
+    /* read again while the card is open: a target just switched on has no
+       state until the device has reloaded, and one read left it that way */
+    const read = () => loadHbStatus(hbBase.targets);
+    read();
+    const id = setInterval(read, 5000);
+    return () => clearInterval(id);
   }, [loggedIn, section, hbBase, loadHbStatus]);
 
   const loadLogging = React.useCallback(async () => {
@@ -5441,7 +5445,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                     <div className="hb-target" key={i}>
                       <div className="hb-target-head">
                         {(() => {
-                          const row = hbRows.find((r) => r.id === t.id);
+                          const row = hbRows.find((r) => r.index === i);   // ids may repeat, places do not
                           return row === undefined
                             ? <span className="hb-state dim">{tr("set.hbUnknown")}</span>
                             : <span className={"hb-state " + (row.up ? "up" : "down")}>
