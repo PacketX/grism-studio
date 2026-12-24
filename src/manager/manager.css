@@ -20,6 +20,10 @@
 .mgr-ok{color:var(--match);}
 .mgr-bad{color:var(--notmatch);}
 .mgr-main{flex:1 1 auto; min-height:0; overflow:auto; padding:16px 20px 32px; box-sizing:border-box;}
+/* every page is as wide as a plugin's (.nf), in the middle of a wide screen; GRISM-A's 1400 would leave three of their tables
+   to be scrolled sideways (2.467.1; the user, 2026-12-24:
+   可以統一兩邊留白 這樣也跟GRISM/GRISM-A一致) */
+.mgr-main > .mgr-pane, .mgr-main > .mgr-split{max-width:1468px; margin-left:auto; margin-right:auto;}
 .mgr-center{flex:1 1 auto; display:flex; align-items:center; justify-content:center; padding:24px; overflow:auto;}
 .mgr-login{width:min(380px,100%); display:flex; flex-direction:column; gap:14px; background:var(--panel);
   border:1px solid var(--line); border-radius:14px; padding:26px 24px; box-shadow:0 24px 60px -30px rgba(0,0,0,.45);}
@@ -183,7 +187,7 @@
 }
 /* the jump row over the settings' cards: it carries the page's top padding, so that it rests where it sticks */
 .mgr-main.has-jump{padding-top:0;}
-.mgr-jump.card-jump{top:0; z-index:4; margin:0 -20px 4px; padding:14px 20px 10px;}
+.mgr-jump.card-jump{top:0; z-index:4; margin:0 -20px 4px; padding:14px calc(20px + max(0px, (100% - 1468px) / 2)) 10px;}
 @media (max-width: 900px){ .mgr-jump.card-jump{margin:0 -12px 4px; padding:10px 12px 8px;} }
 
 /* this host */
