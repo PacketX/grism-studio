@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.458.2";
+export const STUDIO_VERSION = "2.458.3";
 
 export const I18N = {
   en: {
@@ -1642,7 +1642,7 @@ export const I18N = {
     "svc.loading": "正在讀取流量服務表…",
     "svc.none": "未回報任何服務。",
     "svc.note": "服務是依流量使用的埠號辨識。點選任一列可看到其背後的主機——依流量排序的前 100 名,每次更新都是最新資料。「公開」是與網際網路往來的流量,「私有」則是留在內部網路的流量。",
-    "ctry.title": "各國流量", "ctry.country": "國家", "ctry.packets": "封包數",
+    "ctry.title": "國別流量", "ctry.country": "國家", "ctry.packets": "封包數",
     "ctry.bytes": "位元組", "ctry.share": "佔比", "ctry.none": "未回報國家資料。",
     "ctry.flows": "連線數", "ctry.flowsInOut": "連線數 進 / 出", "ctry.in": "進向", "ctry.out": "出向",
     "ctry.local": "本地對本地", "ctry.unknown": "國別不明", "ctry.undirected": "無法判定內外",
@@ -2093,13 +2093,13 @@ export const I18N = {
     "set.flowSizeNote": "這兩個數字都不是連線數。IPv4 連線表每筆可容納 {n} 條連線,實際容量是上面的數字 × {n};IPv6 每筆一條。",
     "set.flowSizeNoteR": "這兩個數字都不是連線數。IPv4 連線表每筆可容納 {n} 條連線,而兩張表都是每個封包核心各一份(此機為 {cores} 個),所以實際容量是上面的數字 × {n} × {cores}(IPv4)與 × {cores}(IPv6)。",
     "set.flowNote": "裝置會把封包歸納成連線,讓篩選與紀錄輸出能以連線為單位運作而非逐封包。表格大小決定同時能追蹤多少條連線。",
-    "set.ctryLocal": "各國流量:本地端",
-    "set.ctryLocalNote": "屬於本站自己的 IPv4、IPv6 位址或網段,公網位址也算;內部主機用公網 IPv6 位址時,請把本站的 IPv6 網段填進來。只要這裡填了任一筆,或在「介面」為某個埠指定了 WAN/LAN 端,各國流量頁就改為每條連線只計一次、歸在遠端的國家,並區分進向與出向。私有位址一律視為本地。留空則照舊計入兩端。",
+    "set.ctryLocal": "國別流量:本地端",
+    "set.ctryLocalNote": "屬於本站自己的 IPv4、IPv6 位址或網段,公網位址也算;內部主機用公網 IPv6 位址時,請把本站的 IPv6 網段填進來。只要這裡填了任一筆,或在「介面」為某個埠指定了 WAN/LAN 端,國別流量頁就改為每條連線只計一次、歸在遠端的國家,並區分進向與出向。私有位址一律視為本地。留空則照舊計入兩端。",
     "set.ctryLocalNets": "本地網段",
-    "set.ctryPorts": "各國流量:要統計的連接埠",
+    "set.ctryPorts": "國別流量:要統計的連接埠",
     "set.ctryPortsLabel": "連接埠", "set.ctryPortsAll": "全部連接埠",
     "set.ctryPortsAllNote": "未選取任何埠時,從每個埠進來的流量都會統計。同一份流量如果從多個埠進來(例如同一條線路有兩份鏡像,或鏈結把封包轉進 LOOP 埠),每個埠都會各算一次,這時請選取要作準的埠。",
-    "set.ctryPortsSomeNote": "只統計從選取的埠進來的流量。串接時兩個埠各走一個方向,要雙向就兩個都選。變更後,各國流量會從零重新累計。",
+    "set.ctryPortsSomeNote": "只統計從選取的埠進來的流量。串接時兩個埠各走一個方向,要雙向就兩個都選。變更後,國別流量會從零重新累計。",
     "set.ctryV6Old": "裝置的封包引擎還不統計 IPv6 連線的國別,這裡填的 IPv6 網段會被略過,需要 2.11.63(MIPS)或 2.9.78(ARM64)以上。",
     "set.ctryPortsOld": "裝置的封包引擎還不支援指定連接埠,需要 2.11.58(MIPS)或 2.9.72(ARM64)以上。",
     "set.flowTimeouts": "連線逾時",
