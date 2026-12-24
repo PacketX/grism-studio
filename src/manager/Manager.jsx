@@ -3266,6 +3266,9 @@ function FeedCard({ t, call }) {
       {v.threats !== undefined && <>
         <label className="mgr-check"><input id="feed-threats" type="checkbox" disabled={busy || !v.enabled} checked={v.threats} onChange={(e) => setThreats(e.target.checked)} /> {t("feed.threats")}</label>
         <p className="set-hint dim">{t("feed.threats.hint")}</p>
+        {v.threats && <>
+          <label className="mgr-check"><input id="feed-threat-urls" type="checkbox" disabled={busy} checked={v.threat_skip_urls} onChange={(e) => put({ threat_skip_urls: e.target.checked }, t("common.saved"))} /> {t("feed.threats.urls")}</label>
+          <p className="set-hint dim">{t("feed.threats.urlsHint")}</p></>}
         {v.threats && <label className="ml"><span>{t("feed.threats.age")}</span>
           <select id="feed-threat-days" disabled={busy} value={v.threat_days} onChange={(e) => put({ threat_days: Number(e.target.value) }, t("common.saved"))}>
             {[1, 7, 14, 30].map((d) => <option key={d} value={d}>{t("feed.threats.days").replace("{n}", d)}</option>)}</select></label>}

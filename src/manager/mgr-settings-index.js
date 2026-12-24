@@ -11,7 +11,7 @@ export const MGR_SETTINGS = [
   { s: "settings", t: "host.syslog", need: "admin", n: ["host.syslogHint"], w: "log collector 紀錄 日誌", f: ["host.server", "host.port", "host.proto"] },
   { s: "settings", t: "host.access", need: "admin", n: ["host.accessHint"], w: "whitelist firewall ssh https 白名單 來源限制 防火牆", f: ["host.src", "host.sport", "host.dport"] },
   { s: "settings", t: "auth.title", need: "admin", w: "tacacs tacacs+ radius ldap 登入伺服器 認證 驗證", f: ["auth.server", "host.port", ["auth.secret", "shared key 金鑰"], "auth.timeout", "auth.defaultPriv", "auth.localHosts", "auth.try"] },
-  { s: "settings", t: "feed.title", need: "admin", w: "api key threat intelligence 情資 金鑰", f: ["feed.host", ["feed.key", "api key"]] },
+  { s: "settings", t: "feed.title", need: "admin", w: "api key threat intelligence 情資 金鑰", f: ["feed.host", ["feed.key", "api key"], ["feed.threats", "threat lists 威脅名單"], ["feed.threats.urls", "url 網址 不計算"]] },
   { s: "settings", t: "set.policy", n: ["set.policyLead", "set.lockoutNote"], w: "password 密碼 複雜度 鎖定", f: ["set.minLength", "set.minClasses", ["set.maxAge", "expire 到期"], "set.notUsername"] },
   { s: "settings", t: "set.about", n: ["set.aboutBody"], w: "version 版本" },
   { s: "settings", t: "fr.title", need: "admin", n: ["fr.lead"], w: "factory reset default 出廠 清除 重設", f: ["fr.admin", "fr.pw"] },
