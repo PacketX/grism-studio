@@ -3290,6 +3290,64 @@ function FeedCard({ t, call }) {
   );
 }
 
+/* The manager's own questions to the network's hosts (manager 0.32.0, probe.py): off by default, and only the networks named here. */
+function ProbeCard({ t, call }) {
+  const [v, setV] = useState(null);
+  const [form, setForm] = useState(null);         // {certs, nets, skip} as typed; null: as saved
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [gone, setGone] = useState(false);
+  const load = useCallback(async () => {
+    try { setV(await call("/api/v1/settings/probe")); }
+    catch (e) { if (e.status === 404) setGone(true); else setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const running = !!(v && v.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const i = setInterval(load, 1500);
+    return () => clearInterval(i);
+  }, [running, load]);
+  if (gone) return null;
+  if (!v) return <div className="sys-card" id="sec-probe"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
+  const f = form || { certs: v.certs, nets: v.nets.join("\n"), skip: v.skip.join("\n") };
+  const set = (x) => { setForm({ ...f, ...x }); setMsg(""); setErr(""); };
+  const edit = M.probeEdit(v, f);
+  const act = async (path, method, body, done) => {
+    setBusy(true); setErr(""); setMsg("");
+    try { setV(await call(path, { method, body })); if (method === "PUT") setForm(null); setMsg(done); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const say = (x) => { const e = M.probeError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
+  const l = v.last || {}, here = v.here.filter((n) => !edit.nets.includes(n));
+  return (
+    <div className="sys-card" id="sec-probe">
+      <h3 className="sys-card-title">{t("probe.title")}</h3>
+      <p className="set-hint">{t("probe.lead")}</p>
+      <label className="mgr-check"><input id="probe-certs" type="checkbox" disabled={busy} checked={f.certs} onChange={(e) => set({ certs: e.target.checked })} /> {t("probe.certs")}</label>
+      <p className="set-hint dim">{t("probe.certsHint")}</p>
+      {f.certs && !v.ready && <p className="set-hint warn">{t("probe.needsSyslog")}</p>}
+      <label className="ml"><span>{t("probe.nets")}</span>
+        <textarea id="probe-nets" rows={3} spellCheck="false" value={f.nets} placeholder="192.168.1.0/24" onChange={(e) => set({ nets: e.target.value })} /></label>
+      {here.length > 0 && <p className="set-hint dim">{t("probe.here")} {here.map((n) => <button key={n} type="button" className="copy-btn" disabled={busy} onClick={() => set({ nets: [...edit.nets, n].join("\n") })}>+ {n}</button>)}</p>}
+      <label className="ml"><span>{t("probe.skip")}</span>
+        <textarea id="probe-skip" rows={2} spellCheck="false" value={f.skip} placeholder="192.168.1.13" onChange={(e) => set({ skip: e.target.value })} /></label>
+      <p className="set-hint dim">{t("probe.never")}</p>
+      {edit.needsNets && <p className="set-hint warn">{t("probe.e.nets")}</p>}
+      <div className="mgr-buttons left">
+        <button id="probe-save" className="sys-refresh" disabled={busy || !edit.body} onClick={() => act("/api/v1/settings/probe", "PUT", edit.body, t("common.saved"))}>{t("probe.save")}</button>
+        {v.certs && <button id="probe-run" className="copy-btn" disabled={busy || running || !v.ready} onClick={() => act("/api/v1/settings/probe/run", "POST", {}, "")}>{running ? t("probe.running").replace("{a}", v.done).replace("{b}", v.total) : t("probe.run")}</button>}
+        {msg && <span className="mgr-ok">{msg}</span>}
+      </div>
+      {err && <p className="set-hint err" title={err}>{say(err)}</p>}
+      {v.certs && !!l.at && <dl className="mgr-kv"><dt>{t("probe.last")}</dt><dd>{M.fmtTime(l.at)}</dd>
+        <dt>{t("probe.result")}</dt><dd>{t("probe.resultVal").replace("{a}", l.asked).replace("{r}", l.read).replace("{f}", l.failed)}</dd></dl>}
+      {v.certs && !!l.at && <p className="set-hint dim">{t("probe.where")}</p>}
+    </div>
+  );
+}
+
 /* The host's own settings, one card each: network (management interfaces and the
    cards' NAT), time, syslog, management access. The manager writes them, root
    applies them (grism-host-apply). Each card saves its own part, and a save
@@ -3612,6 +3670,7 @@ function SettingsView({ t, call, me }) {
       {admin && <HostSettingsCards t={t} call={call} />}
       {admin && <SignInServerCard t={t} call={call} />}
       {admin && <FeedCard t={t} call={call} />}
+      {admin && <ProbeCard t={t} call={call} />}
       <div className="sys-card mgr-span2">
         <h3 className="sys-card-title">{t("set.policy")}</h3>
         <p className="set-hint">{t("set.policyLead")}</p>

@@ -6262,6 +6262,15 @@ group("manager: formatting and forms");
     check("feed: what is wrong with a host", MG.feedError("x.tw is no PacketX Feed: HTTP 404").key === "feed.e.notFeed" && MG.feedError("the certificate of 10.0.0.5 is not trusted: x").key === "feed.e.cert"
       && MG.feedError("another host needs its API key typed again").key === "feed.keyAgain" && MG.feedError("that is not a host name or an address").key === "feed.e.host");
   }
+  {
+    const v = { certs: false, nets: ["192.168.1.0/24"], skip: [] }, e = (f) => MG.probeEdit(v, { certs: false, nets: "192.168.1.0/24", skip: "", ...f });
+    check("active queries: nothing changed, nothing to save", e({}).body === null && e({ nets: " 192.168.1.0/24\n\n" }).body === null);
+    check("active queries: on takes a network", e({ certs: true, nets: " \n" }).needsNets && e({ certs: true, nets: "" }).body === null && !e({ nets: "" }).needsNets);
+    check("active queries: one to a line, commas and spaces too, each once", JSON.stringify(e({ certs: true, nets: "10.0.0.0/8, 10.1.0.5\n10.0.0.0/8", skip: "10.2.0.0/16;10.3.0.1" }).body)
+      === '{"certs":true,"nets":["10.0.0.0/8","10.1.0.5"],"skip":["10.2.0.0/16","10.3.0.1"]}');
+    check("active queries: the manager's words", MG.probeError("nas: not an address or a network").x === "nas" && MG.probeError("0.0.0.0/0: too large a network").key === "probe.e.large"
+      && MG.probeError("name at least one network to ask").key === "probe.e.nets" && MG.probeError("at most 100 networks").key === "probe.e.many" && MG.probeError("boom") === null);
+  }
   check("ago", MG.fmtAgo(100, 130) === "30 s" && MG.fmtAgo(100, 100 + 3600 * 2) === "2 h" && MG.fmtAgo(0, 5) === ""
     && MG.fmtAgo(200, 100) === "0 s");
   check("time stamp", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(MG.fmtTime(1794464400)) && MG.fmtTime(0) === "");

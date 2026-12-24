@@ -201,6 +201,20 @@ export function feedEdit(v, f) {
   return { needsKey, body: { ...(moved ? { host } : {}), ...(check !== v.verify ? { verify: check } : {}), ...(key ? { key, enabled: true } : {}) } };
 }
 
+/** What the active queries' card would save: the networks one to a line (commas and spaces too), or no body when nothing changed. */
+export function probeEdit(v, f) {
+  const list = (x) => [...new Set(String(x || "").split(/[\s,;]+/).filter(Boolean))];
+  const nets = list(f.nets), skip = list(f.skip), needsNets = !!f.certs && !nets.length;
+  const same = f.certs === v.certs && nets.join() === v.nets.join() && skip.join() === v.skip.join();
+  return { nets, skip, needsNets, body: same || needsNets ? null : { certs: !!f.certs, nets, skip } };
+}
+
+/** The manager's words on such settings, as a text key and what goes into it; null for anything else. */
+export function probeError(text) {
+  const x = String(text || ""), one = /^(.+): (not an address or a|too large a) network$/.exec(x);
+  return one ? { key: one[2].startsWith("not") ? "probe.e.form" : "probe.e.large", x: one[1] } : /at least one network/.test(x) ? { key: "probe.e.nets" } : /^at most (\d+) networks/.test(x) ? { key: "probe.e.many" } : null;
+}
+
 /** The manager's words on a Feed that failed, as a text key and what goes into it; null for anything else. */
 export function feedError(text) {
   const x = String(text || "");
