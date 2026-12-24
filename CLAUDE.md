@@ -373,6 +373,12 @@ interfaces, the device itself (`grismSystem`: CPU, memory, disks, fans, power su
 sub-agent that answers come with one image. `/data/release-tools/snmpexamples.mjs BOX` asks the box every OID the page lists
 (`EMPTY=.2.1.6.6.1.2` on a Q8, which has no power supplies to read).
 
+## A port's WAN / LAN side shows on the interface traffic page (2.459.0, 2026-12-24)
+
+The user: 如果有指定LAN/WAN的介面 可以顯示在介面流量上. A tag right after the port's name (`.tf-side`, WAN filled, LAN outlined),
+before the marks that come and go so that it stands still; `portSides(cfg)` out of the get_config the page reads anyway; a
+port with no side has none. `/data/release-tools/tfside.mjs BASE` checks it with the sides put into the answer in the browser.
+
 ## The settings have a search (2.458.0, 2026-12-23)
 
 The user: GRISM系統 設定 新增搜尋功能. 搜尋設定 stands beside the page's title (Ctrl+K there too); 2.458.0 had it in the

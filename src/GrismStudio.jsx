@@ -76,7 +76,7 @@ import {
   parseVports, vportProblems, buildVportConfigSet,
   nextVport,
   t12sPanelLayout, panelStates,
-  hasFrontPanel, panelPortState, unsentVports, panelDensity, portMacMap, shortVersion,
+  hasFrontPanel, panelPortState, unsentVports, portSides, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
 import { readPurpose } from "./purpose.js";
@@ -7544,6 +7544,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   React.useEffect(() => { writePref("tfOnlyUp", onlyUp); }, [onlyUp]);
   // ports switched off in the configuration (interfaces > ports > enable)
   const [disabled, setDisabled] = React.useState(new Set());
+  const [sides, setSides] = React.useState({});         // { portName: "wan" | "lan" }: Settings > Interfaces says which way it faces
   /* Which ports sit behind a closed bypass relay. Read once when the page opens
      and not again: a relay only moves when somebody moves it, so polling it
      alongside the counters would be several ssh round trips a second on a T12S
@@ -7611,6 +7612,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       }));
       setDescs(map);
       setDisabled(off);
+      setSides(portSides(json));
       setDevModel(String((json.args ?? {}).model ?? ""));
       setHasSwitch((json.args ?? {}).cpss === true);
       setHb(parseHeartbeat(json));
@@ -7758,6 +7760,9 @@ function TrafficTab({ loggedIn, t, model = "" }) {
                     <tr className={"tf-row" + (open ? " open" : "") + (off ? " off" : "")} onClick={() => setExpanded(open ? null : r.idx)}>
                       <td className="tf-expander"><span className="tf-caret" aria-hidden="true">{open ? "▾" : "▸"}</span></td>
                       <td className="tf-name">{r.name}
+                        {/* right after the name, so the marks that come and go do not move it */}
+                        {sides[r.name] &&
+                          <span className={"tf-side " + sides[r.name]} title={tr(sides[r.name] === "wan" ? "tf.sideWanTip" : "tf.sideLanTip")}>{sides[r.name].toUpperCase()}</span>}
                         {moved[r.name] &&
                           <span className={"tf-live" + (beat % 2 ? " a" : " b")} title={tr("tf.movingTip")}
                             aria-label={tr("tf.movingTip")} />}

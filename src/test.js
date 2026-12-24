@@ -4146,6 +4146,8 @@ group("front panel");
   check("a V port sent to with its link down is named, and only that",
     JSON.stringify(uns) === JSON.stringify([{ name: "V2", pps: 62 }, { name: "V10", pps: 7 }]));
   check("a box without a switch has none", C.unsentVports([], vrows, false).length === 0);
+  check("the ports given a side, and only those", JSON.stringify(Object.entries(C.portSides({ interfaces: [{ ports: [{ name: "P0", side: "wan" }, { name: "P1", side: " LAN " }, { name: "P2", side: "" }, { name: "P3" }, { name: "P4", side: "dmz" }] },
+    { ports: [{ name: "V1", side: "lan" }] }] })).sort()) === '[["P0","wan"],["P1","lan"],["V1","lan"]]' && Object.keys(C.portSides({})).length === 0 && Object.keys(C.portSides(null)).length === 0);
   check("it stays while the link is down, through a poll with no packet",
     C.unsentVports(uns, [{ name: "V2", linkStatus: 0, outPps: 0 }], true)[0]?.pps === 62);
   check("it goes with the link back", C.unsentVports(uns, [{ name: "V2", linkStatus: 1, outPps: 62 }], true).length === 0);

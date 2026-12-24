@@ -1624,6 +1624,10 @@ a.copy-btn{display:inline-block; text-decoration:none; line-height:1.7;}
 .tf-hb{margin-left:8px; font-family:var(--mono); font-size:10px; line-height:1;
   letter-spacing:.06em; color:var(--txt-dim); vertical-align:middle; cursor:default;}
 .tf-hb.miss{color:var(--warn);}
+/* which way the port faces: WAN filled, LAN outlined -- a fact about the port, so none of the colours that mean a state */
+.tf-side{margin-left:8px; display:inline-block; font-family:var(--mono); font-size:10px; font-weight:700; line-height:1; padding:1px 5px; border-radius:4px;
+  border:1px solid var(--accent); color:var(--accent); vertical-align:1px;}
+.tf-side.wan{background:var(--accent); color:var(--accent-ink);}
 
 /* a bypass-capable port whose relay is currently open: worth labelling, not
    worth the amber that means "traffic is going around the device right now" */
