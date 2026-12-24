@@ -1109,9 +1109,11 @@ export default function GrismStudio() {
         </button>
         {/* The bar is two rows and neither of them moves (2.453.0; the user, 2026-12-23: 依你建議做): the workspaces, the bell and
             the account above, the workspace's pages below, always in view. Until then a workspace's pages slid out beside
-            its button and folded away again: the other buttons moved by up to 650 px and the bar grew a second row. */}
+            its button and folded away again: the other buttons moved by up to 650 px and the bar grew a second row.
+            As GRISM-A's since 2.467.0 (幫我都改成GRISM-A): no frame around them, and the overview is one of them, so one is
+            always lit; it has no pages, its second row is the document's tools. */}
         <nav className="ws-switch" aria-label={t("nav.workspaces")}>
-          {WORKSPACES.filter((w) => w.id !== "overview").map((w) => (
+          {WORKSPACES.map((w) => (
             <button key={w.id} className={"ws-btn" + (workspace === w.id ? " on" : "")} aria-current={workspace === w.id ? "true" : undefined}
               onClick={() => gotoWorkspace(w.id)}>{t("ws." + w.id)}</button>
           ))}
@@ -1184,7 +1186,6 @@ export default function GrismStudio() {
       </header>
       <div className="subbar">
         <nav className="tabs ws-tabs" aria-label={t("nav.pages")}>
-          {workspace === "overview" && <button className="tab on" aria-current="page" onClick={() => setTab("overview")}>{t("ws.overview")}</button>}
           {workspace === "pipeline" && (() => {
             const counts = { inputs: doc.inputs?.length ?? 0, outputs: doc.outputs?.length ?? 0, actions: doc.actions?.length ?? 0 };
             // a tab shows a dot when its section differs from the loaded config

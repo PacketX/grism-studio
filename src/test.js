@@ -746,6 +746,8 @@ group("pickers offer only the ports that work");
       top.length > 500 && !/className=\{?"tab[" ]|ws-tabs|load-btn|health-wrap|topbar-undo|ws-caret/.test(top) && /AlertBell/.test(top) && /acct-wrap/.test(top));
     check("bar: inputs, outputs and actions are plain pages of the pipeline",
       /editorKeys = \["chain", "filters", "inputs", "outputs", "actions", "simulate", "export"\]/.test(bar) && !/advOpen|navOpen/.test(bar));
+    check("bar: every workspace is in the first row, the overview too, and the row has no frame", /\{WORKSPACES\.map\(\(w\) =>/.test(top) && !/workspace === "overview" && <button className="tab/.test(bar)
+      && !/border:|background/.test(readFileSync(new URL("./GrismStudio.css", import.meta.url), "utf8").match(/\n\.ws-switch\{[^}]*\}/)[0]));
     check("bar: a workspace opens on the page it was left on", /lastTab\.current\[wid\]/.test(bar));
   }
 
@@ -6266,8 +6268,9 @@ group("manager: formatting and forms");
     const v = { certs: false, nets: ["192.168.1.0/24"], skip: [] }, e = (f) => MG.probeEdit(v, { certs: false, nets: "192.168.1.0/24", skip: "", ...f });
     check("active queries: nothing changed, nothing to save", e({}).body === null && e({ nets: " 192.168.1.0/24\n\n" }).body === null);
     check("active queries: on takes a network", e({ certs: true, nets: " \n" }).needsNets && e({ certs: true, nets: "" }).body === null && !e({ nets: "" }).needsNets);
+    check("active queries: MAC addresses alone", e({ macs: true }).body.macs === true && !e({ macs: true }).body.certs && e({ macs: true, nets: "" }).needsNets && MG.probeEdit({ ...v, macs: true }, { certs: false, macs: true, nets: "192.168.1.0/24", skip: "" }).body === null);
     check("active queries: one to a line, commas and spaces too, each once", JSON.stringify(e({ certs: true, nets: "10.0.0.0/8, 10.1.0.5\n10.0.0.0/8", skip: "10.2.0.0/16;10.3.0.1" }).body)
-      === '{"certs":true,"nets":["10.0.0.0/8","10.1.0.5"],"skip":["10.2.0.0/16","10.3.0.1"]}');
+      === '{"certs":true,"macs":false,"nets":["10.0.0.0/8","10.1.0.5"],"skip":["10.2.0.0/16","10.3.0.1"]}');
     check("active queries: the manager's words", MG.probeError("nas: not an address or a network").x === "nas" && MG.probeError("0.0.0.0/0: too large a network").key === "probe.e.large"
       && MG.probeError("name at least one network to ask").key === "probe.e.nets" && MG.probeError("at most 100 networks").key === "probe.e.many" && MG.probeError("boom") === null);
   }

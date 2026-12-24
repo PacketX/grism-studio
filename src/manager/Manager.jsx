@@ -3301,7 +3301,7 @@ function FeedCard({ t, call }) {
 /* The manager's own questions to the network's hosts (manager 0.32.0, probe.py): off by default, and only the networks named here. */
 function ProbeCard({ t, call }) {
   const [v, setV] = useState(null);
-  const [form, setForm] = useState(null);         // {certs, nets, skip} as typed; null: as saved
+  const [form, setForm] = useState(null);         // {certs, macs, nets, skip} as typed; null: as saved
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -3319,7 +3319,7 @@ function ProbeCard({ t, call }) {
   }, [running, load]);
   if (gone) return null;
   if (!v) return <div className="sys-card" id="sec-probe"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
-  const f = form || { certs: v.certs, nets: v.nets.join("\n"), skip: v.skip.join("\n") };
+  const f = form || { certs: v.certs, macs: !!v.macs, nets: v.nets.join("\n"), skip: v.skip.join("\n") };
   const set = (x) => { setForm({ ...f, ...x }); setMsg(""); setErr(""); };
   const edit = M.probeEdit(v, f);
   const act = async (path, method, body, done) => {
@@ -3328,7 +3328,7 @@ function ProbeCard({ t, call }) {
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const say = (x) => { const e = M.probeError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
-  const l = v.last || {}, here = v.here.filter((n) => !edit.nets.includes(n));
+  const l = v.last || {}, lm = v.last_macs || {}, here = v.here.filter((n) => !edit.nets.includes(n));
   return (
     <div className="sys-card" id="sec-probe">
       <h3 className="sys-card-title">{t("probe.title")}</h3>
@@ -3336,6 +3336,10 @@ function ProbeCard({ t, call }) {
       <label className="mgr-check"><input id="probe-certs" type="checkbox" disabled={busy} checked={f.certs} onChange={(e) => set({ certs: e.target.checked })} /> {t("probe.certs")}</label>
       <p className="set-hint dim">{t("probe.certsHint")}</p>
       {f.certs && !v.ready && <p className="set-hint warn">{t("probe.needsSyslog")}</p>}
+      <label className="mgr-check"><input id="probe-macs" type="checkbox" disabled={busy} checked={f.macs} onChange={(e) => set({ macs: e.target.checked })} /> {t("probe.macs")}</label>
+      <p className="set-hint dim">{t("probe.macsHint")}</p>
+      {f.macs && !v.macs_ready && <p className="set-hint warn">{t("probe.needsNetflow")}</p>}
+      {v.macs && !form && !v.near && <p className="set-hint warn">{t("probe.notNear")}</p>}
       <label className="ml"><span>{t("probe.nets")}</span>
         <textarea id="probe-nets" rows={3} spellCheck="false" value={f.nets} placeholder="192.168.1.0/24" onChange={(e) => set({ nets: e.target.value })} /></label>
       {here.length > 0 && <p className="set-hint dim">{t("probe.here")} {here.map((n) => <button key={n} type="button" className="copy-btn" disabled={busy} onClick={() => set({ nets: [...edit.nets, n].join("\n") })}>+ {n}</button>)}</p>}
@@ -3345,13 +3349,13 @@ function ProbeCard({ t, call }) {
       {edit.needsNets && <p className="set-hint warn">{t("probe.e.nets")}</p>}
       <div className="mgr-buttons left">
         <button id="probe-save" className="sys-refresh" disabled={busy || !edit.body} onClick={() => act("/api/v1/settings/probe", "PUT", edit.body, t("common.saved"))}>{t("probe.save")}</button>
-        {v.certs && <button id="probe-run" className="copy-btn" disabled={busy || running || !v.ready} onClick={() => act("/api/v1/settings/probe/run", "POST", {}, "")}>{running ? t("probe.running").replace("{a}", v.done).replace("{b}", v.total) : t("probe.run")}</button>}
+        {(v.certs || v.macs) && <button id="probe-run" className="copy-btn" disabled={busy || running || !((v.certs && v.ready) || (v.macs && v.macs_ready))} onClick={() => act("/api/v1/settings/probe/run", "POST", {}, "")}>{running ? t("probe.running").replace("{a}", v.done).replace("{b}", v.total) : t("probe.run")}</button>}
         {msg && <span className="mgr-ok">{msg}</span>}
       </div>
       {err && <p className="set-hint err" title={err}>{say(err)}</p>}
-      {v.certs && !!l.at && <dl className="mgr-kv"><dt>{t("probe.last")}</dt><dd>{M.fmtTime(l.at)}</dd>
-        <dt>{t("probe.result")}</dt><dd>{t("probe.resultVal").replace("{a}", l.asked).replace("{r}", l.read).replace("{f}", l.failed)}</dd></dl>}
-      {v.certs && !!l.at && <p className="set-hint dim">{t("probe.where")}</p>}
+      {((v.certs && !!l.at) || (v.macs && !!lm.at)) && <dl className="mgr-kv probe-last">
+        {v.certs && !!l.at && <><dt>{t("probe.kCerts")}</dt><dd>{t("probe.resultVal").replace("{a}", l.asked).replace("{r}", l.read).replace("{f}", l.failed)} <span className="mgr-dim">{M.fmtTime(l.at)}</span><div className="mgr-dim">{t("probe.where")}</div></dd></>}
+        {v.macs && !!lm.at && <><dt>{t("probe.kMacs")}</dt><dd>{t("probe.macsVal").replace("{a}", lm.asked).replace("{r}", lm.read)} <span className="mgr-dim">{M.fmtTime(lm.at)}</span><div className="mgr-dim">{t("probe.macsWhere")}</div></dd></>}</dl>}
     </div>
   );
 }

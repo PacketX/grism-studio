@@ -10,11 +10,11 @@
   font-weight:600; padding:5px 14px; border-radius:999px; cursor:pointer;}
 .mgr-subnav button:hover{color:var(--txt);}
 .mgr-subnav button.on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink);}
-/* the bar's first row: GRISM's own (.top-main, .ws-switch); the plugins' pages keep a frame of their own in it, no title, no fold */
+/* the bar's first row: GRISM's own (.top-main, .ws-switch); the plugins' pages have a frame in it, the only one, no title, no fold */
 .mgr-navgroup{display:flex; align-items:center; gap:2px; height:32px; box-sizing:border-box; border:1px solid var(--line); border-radius:8px; padding:0 2px;}
 .mgr-navgroup .ws-btn{height:26px; padding:0 12px; border-radius:5px;}
 @media (max-width:1240px){ .mgr-switch{gap:2px;} .mgr-switch .ws-btn{padding:0 9px;} }
-@media (max-width:1080px){ .mgr-top:has(.mgr-switch){flex-wrap:wrap;} .mgr-switch{flex-wrap:wrap; height:auto; min-height:38px; padding:3px;} }      /* nothing scrolled out of sight */
+@media (max-width:1080px){ .mgr-top:has(.mgr-switch){flex-wrap:wrap;} .mgr-switch{flex-wrap:wrap; height:auto; min-height:38px;} }      /* nothing scrolled out of sight */
 .mgr-spacer{flex:1 1 auto;}
 .mgr-dim{color:var(--txt-dim);}
 .mgr-ok{color:var(--match);}
