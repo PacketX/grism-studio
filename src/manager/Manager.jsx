@@ -3301,7 +3301,7 @@ function FeedCard({ t, call }) {
 /* The manager's own questions to the network's hosts (manager 0.32.0, probe.py): off by default, and only the networks named here. */
 function ProbeCard({ t, call }) {
   const [v, setV] = useState(null);
-  const [form, setForm] = useState(null);         // {certs, tls, macs, names, nets, skip, dns} as typed; null: as saved
+  const [form, setForm] = useState(null);         // {certs, tls, ssh, macs, names, nets, skip, dns} as typed; null: as saved
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -3328,7 +3328,7 @@ function ProbeCard({ t, call }) {
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const say = (x) => { const e = M.probeError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
-  const here = v.here.filter((n) => !edit.nets.includes(n)), ready = { certs: v.ready, tls: v.tls_ready, macs: v.macs_ready, names: v.macs_ready, vms: v.platforms.length > 0 };
+  const here = v.here.filter((n) => !edit.nets.includes(n)), ready = { certs: v.ready, tls: v.tls_ready, ssh: v.ssh_ready, macs: v.macs_ready, names: v.macs_ready, vms: v.platforms.length > 0 };
   const fill = (key, o) => Object.entries(o).reduce((x, [k, n]) => x.replace(`{${k}}`, n), t(key));
   const row = (id, hint, warn) => <>
     <label className="mgr-check"><input id={"probe-" + id} type="checkbox" disabled={busy} checked={f[id]} onChange={(e) => set({ [id]: e.target.checked })} /> {t("probe." + id)}</label>
@@ -3338,6 +3338,7 @@ function ProbeCard({ t, call }) {
   const last = [
     ["certs", v.last, "probe.kCerts", (l) => fill("probe.resultVal", { a: l.asked, r: l.read, f: l.failed }), "probe.where"],
     ["tls", v.last_tls, "probe.kTls", (l) => fill("probe.tlsVal", { a: l.asked, r: l.read, f: l.failed }), "probe.tlsWhere"],
+    ["ssh", v.last_ssh, "probe.kSsh", (l) => fill("probe.tlsVal", { a: l.asked, r: l.read, f: l.failed }), "probe.sshWhere"],
     ["macs", v.last_macs, "probe.kMacs", (l) => fill("probe.macsVal", { a: l.asked, r: l.read }), "probe.macsWhere"],
     ["names", v.last_names, "probe.kNames", (l) => fill("probe.namesVal", { a: l.asked, r: l.read, d: l.by.dns, n: l.by.netbios, m: l.by.mdns }), "probe.namesWhere"],
   ].filter(([k, l]) => v[k] && l && l.at);
@@ -3347,6 +3348,7 @@ function ProbeCard({ t, call }) {
       <p className="set-hint">{t("probe.lead")}</p>
       {row("certs", "probe.certsHint", f.certs && !v.ready && <p className="set-hint warn">{t("probe.needsSyslog")}</p>)}
       {row("tls", "probe.tlsHint", f.tls && !v.tls_ready && <p className="set-hint warn">{t("probe.needsSyslogTls")}</p>)}
+      {row("ssh", "probe.sshHint", f.ssh && !v.ssh_ready && <p className="set-hint warn">{t("probe.needsNetflowSsh")}</p>)}
       {row("macs", "probe.macsHint", <>
         {f.macs && !v.macs_ready && <p className="set-hint warn">{t("probe.needsNetflow")}</p>}
         {v.macs && !form && !v.near && <p className="set-hint warn">{t("probe.notNear")}</p>}</>)}

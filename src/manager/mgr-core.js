@@ -202,7 +202,7 @@ export function feedEdit(v, f) {
 }
 
 /** What the active queries' card would save: the networks one to a line (commas and spaces too), or no body when nothing changed. */
-export const PROBE_KINDS = ["certs", "tls", "macs", "names"];      // what is asked of the networks named; a platform's machines are asked of the platform
+export const PROBE_KINDS = ["certs", "tls", "ssh", "macs", "names"];      // what is asked of the networks named; a platform's machines are asked of the platform
 export function probeEdit(v, f) {
   const list = (x) => [...new Set(String(x || "").split(/[\s,;]+/).filter(Boolean))];
   const nets = list(f.nets), skip = list(f.skip), dns = list(f.dns), on = Object.fromEntries(PROBE_KINDS.map((k) => [k, !!f[k]]));
