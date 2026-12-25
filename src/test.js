@@ -1710,6 +1710,11 @@ group("logging");
   check("dns settings read", L.dns.enable === true && L.dns.active_timeout === 30);
   check("dns target read", L.dns.targets[0].dip === "192.168.1.12" && L.dns.targets[0].interfaces === "P1,P14");
   check("tls fingerprints read", L.ssl.ja3 === false && L.ssl.ja4 === true);
+  check("a file from before the option: it is neither shown nor sent", L.ssl.kex === null && !C.buildLoggingConfigSet(L).includes("kex"));
+  { const k = C.parseLogging({ ...cfg, dpissllog: { ...cfg.dpissllog, syslog: { ...cfg.dpissllog.syslog, kex: true } } });
+    check("the key exchange option is read and written", k.ssl.kex === true && C.buildLoggingConfigSet(k).includes("<ja4>True</ja4>\n      <kex>True</kex>")
+      && C.buildLoggingConfigSet({ ...k, ssl: { ...k.ssl, kex: false } }).includes("<kex>False</kex>")); }
+  check("the engines that have it", ["2.9.82", "2.9.100", "2.11.65"].every(C.logsKeyExchange) && !["2.9.81", "2.11.64", "2.10.99", "", null, undefined].some(C.logsKeyExchange));
   check("missing logging tolerated", C.parseLogging({}).netflow.targets.length === 0);
 
   const xml = C.buildLoggingConfigSet(L);

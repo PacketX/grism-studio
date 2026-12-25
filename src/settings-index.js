@@ -68,7 +68,7 @@ export const SETTINGS = [
       ["set.mlogBlockedOn", "matchedLogBlocked"], "set.lgAddSystem", "set.lgAddMatched", "set.lgCollector", "set.lgFilter"] },
   { s: "logging", t: "set.lgDns", n: ["set.lgDnsNote"], w: "dns query log syslog 查詢 日誌", f: ["set.lgEnable", "set.lgActive", "set.lgInactive", "set.lgResponseOnly", "set.lgNoErrorOnly", "set.lgCollector", "set.lgFilter"] },
   { s: "logging", t: "set.lgHttp", n: ["set.lgHttpNote"], w: "http url log syslog 日誌", f: ["set.lgEnable", "set.lgCollector", "set.lgFilter"] },
-  { s: "logging", t: "set.lgTls", n: ["set.lgTlsNote"], w: "ssl sni ja4 fingerprint log syslog 指紋 日誌", f: ["set.lgEnable", "set.lgCollector", "set.lgFilter"] },
+  { s: "logging", t: "set.lgTls", n: ["set.lgTlsNote"], w: "ssl sni ja4 fingerprint log syslog 指紋 日誌", f: [["set.lgKex", "post-quantum pqc cbom ipsec ike 後量子"], "set.lgEnable", "set.lgCollector", "set.lgFilter"] },
 
   { s: "alerts", t: "set.alerts", n: ["set.alertsNote"], w: "alert threshold 警報 警告",
     f: ["set.alThreshold", "set.alClear", "set.alMinPps", "set.alSustain", "alert.r.cpu", "alert.r.memory", "alert.r.disk", ["alert.r.temperature", "overheat 過熱"], "alert.r.fan",

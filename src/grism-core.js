@@ -4357,6 +4357,9 @@ export const loopPortSet = (cfg) => new Set((cfg?.interfaces ?? []).filter(isLoo
 
 /* An ARM64 engine up to 2.9.80 knows a LOOP port by its description being LOOP: with any other word there it does not
    start again after its next stop. (On MIPS, 2.11 and up, the hardware says which they are.) */
+/* The engine that writes the key exchange into the TLS log (2.9.82 / 2.11.65). An ARM64 box updated in place keeps showing its old
+   config.json until the next change or reboot, so the missing key alone does not say that the engine cannot. */
+export const logsKeyExchange = (engine) => { const m = /^2\.(9|11)\.(\d+)/.exec(String(engine ?? "")); return !!m && Number(m[2]) >= (m[1] === "9" ? 82 : 65); };
 export const loopByDescription = (engine) => { const m = /^2\.9\.(\d+)/.exec(String(engine ?? "")); return !!m && Number(m[1]) < 81; };
 
 /* The ports that have been given a side, by name: {P0: "wan", P1: "lan"}. */
@@ -5238,7 +5241,7 @@ export function parseLogging(cfg) {
         active_timeout: n_(s.active_timeout, 30), inactive_timeout: n_(s.inactive_timeout, 10),
         response_only: s.response_only === true, noerror_only: s.noerror_only === true,
       } : {}),
-      ...(key === "dpissllog" ? { ja3: s.ja3 === true, ja4: s.ja4 === true } : {}),
+      ...(key === "dpissllog" ? { ja3: s.ja3 === true, ja4: s.ja4 === true, kex: "kex" in s ? s.kex === true : null } : {}),   // null: not in this device's file
     };
   };
   return {
@@ -5405,7 +5408,8 @@ export function buildLoggingConfigSet(log) {
       `      <noerror_only>${bool_(log.dns.noerror_only)}</noerror_only>\n`) + "\n" +
     dpiBlock("dpihttplog", log.http) + "\n" +
     dpiBlock("dpissllog", log.ssl,
-      `      <ja3>${bool_(log.ssl.ja3)}</ja3>\n      <ja4>${bool_(log.ssl.ja4)}</ja4>\n`) +
+      `      <ja3>${bool_(log.ssl.ja3)}</ja3>\n      <ja4>${bool_(log.ssl.ja4)}</ja4>\n` +
+      (typeof log.ssl.kex === "boolean" ? `      <kex>${bool_(log.ssl.kex)}</kex>\n` : "")) +
     `\n</configSet>`;
 }
 

@@ -76,7 +76,7 @@ import {
   parseVports, vportProblems, buildVportConfigSet,
   nextVport,
   t12sPanelLayout, panelStates,
-  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, loopByDescription, panelDensity, portMacMap, shortVersion,
+  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, loopByDescription, logsKeyExchange, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
 import { readPurpose } from "./purpose.js";
@@ -3701,6 +3701,17 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
     // the packet page shows the flow timeouts, which are stored inside <netflow>
     if (loggedIn && (section === "logging" || section === "packet") && !lg) loadLogging();
   }, [loggedIn, section, lg, loadLogging]);
+  const lgAskKex = section === "logging" && lgBase?.ssl.kex === null;
+  React.useEffect(() => {
+    if (!lgAskKex) return;
+    let alive = true;
+    fetch("/grism/task/get_service_versions", { credentials: "include" }).then((r) => r.ok ? r.json() : null).then((v) => {
+      if (!alive || !logsKeyExchange(v?.grism)) return;
+      const has = (o) => o && o.ssl.kex === null ? { ...o, ssl: { ...o.ssl, kex: false } } : o;
+      setLgBase(has); setLg(has);
+    }).catch(() => { /* the option stays away */ });
+    return () => { alive = false; };
+  }, [lgAskKex]);
   const lgDirty = lg && lgBase && JSON.stringify(lg) !== JSON.stringify(lgBase);
   // every exporter keeps its targets the same way heartbeat does: adding reuses the
   // first disabled slot, removing switches a slot off
@@ -6154,6 +6165,8 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                     onChange={(e) => setLg((o) => ({ ...o, ssl: { ...o.ssl, ja3: e.target.checked } }))} /> JA3</label>
                   <label className="set-check"><input type="checkbox" checked={lg.ssl.ja4}
                     onChange={(e) => setLg((o) => ({ ...o, ssl: { ...o.ssl, ja4: e.target.checked } }))} /> JA4</label>
+                  {lg.ssl.kex !== null && <label className="set-check" title={tr("set.lgKexTip")}><input type="checkbox" checked={lg.ssl.kex}
+                    onChange={(e) => setLg((o) => ({ ...o, ssl: { ...o.ssl, kex: e.target.checked } }))} /> {tr("set.lgKex")}</label>}
                 </div>
               ))}
 
