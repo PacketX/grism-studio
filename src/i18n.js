@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.470.0";
+export const STUDIO_VERSION = "2.471.0";
 
 export const I18N = {
   en: {
@@ -259,7 +259,9 @@ export const I18N = {
     "set.lgSyslogNote": "System events and per-packet match records sent as syslog. Each target chooses which fields it carries.",
     "set.lgDns": "DNS log", "set.lgDnsNote": "Log DNS queries and responses seen in the traffic.",
     "set.lgHttp": "HTTP log", "set.lgHttpNote": "Log HTTP request metadata seen in the traffic.",
-    "set.lgKex": "Key exchange and IPsec", "set.lgKexTip": "Adds the key exchange groups to the TLS log (is it post-quantum?) and a line for each first IKE exchange of an IPsec tunnel, on UDP 500 and 4500. A current browser's hello takes two TCP segments: it is only read with TCP segment reassembly on, under Packet processing.",
+    "set.lgKex": "Key exchange and IPsec", "set.lgKexTip": "Adds the key exchange groups to the TLS log (is it post-quantum?) and a line for each first IKE exchange of an IPsec tunnel, on UDP 500 and 4500. A current browser's hello takes two TCP segments: it is only read with TCP segment reassembly on.",
+    "set.lgReasm": "Recommended with the TLS log. While these are off, the connections below are missing from it altogether:",
+    "set.lgReasm.tcp": "current browsers: their ClientHello takes two TCP segments", "set.lgReasm.quic": "HTTP/3: its ClientHello has to be decrypted first",
     "set.lgTls": "TLS log", "set.lgTlsNote": "Log TLS handshake metadata, optionally with JA3/JA4 fingerprints.",
     "set.lgPort": "Source port", "set.lgCollector": "Collector IP", "set.lgInterfaces": "Interfaces",
     "set.lgFilter": "Filter", "set.lgVersion": "Version",
@@ -1731,7 +1733,9 @@ export const I18N = {
     "set.lgSyslogNote": "以 syslog 送出系統事件與封包命中紀錄,每個目標可各自決定攜帶哪些欄位。",
     "set.lgDns": "DNS 紀錄", "set.lgDnsNote": "記錄流量中的 DNS 查詢與回應。",
     "set.lgHttp": "HTTP 紀錄", "set.lgHttpNote": "記錄流量中的 HTTP 請求後設資料。",
-    "set.lgKex": "金鑰交換和 IPsec", "set.lgKexTip": "在 TLS 紀錄加上金鑰交換群組(可看出是不是後量子),並記錄 IPsec 通道的第一次 IKE 交換(UDP 500 和 4500)。新版瀏覽器的 ClientHello 會分成兩個 TCP 封包,要在「封包處理」開啟 TCP 分段重組才讀得到。",
+    "set.lgKex": "金鑰交換和 IPsec", "set.lgKexTip": "在 TLS 紀錄加上金鑰交換群組(可看出是不是後量子),並記錄 IPsec 通道的第一次 IKE 交換(UDP 500 和 4500)。新版瀏覽器的 ClientHello 會分成兩個 TCP 封包,要開啟 TCP 分段重組才讀得到。",
+    "set.lgReasm": "建議和 TLS 紀錄一起開啟。沒有開啟時,下列連線完全不會出現在紀錄裡:",
+    "set.lgReasm.tcp": "新版瀏覽器:ClientHello 會分成兩個 TCP 封包", "set.lgReasm.quic": "HTTP/3 連線:ClientHello 要先解密才讀得到",
     "set.lgTls": "TLS 紀錄", "set.lgTlsNote": "記錄 TLS 交握後設資料,可加上 JA3/JA4 指紋。",
     "set.lgPort": "送出埠", "set.lgCollector": "收集器 IP", "set.lgInterfaces": "介面",
     "set.lgFilter": "篩選器", "set.lgVersion": "版本",

@@ -5273,28 +5273,41 @@ export function parseLogging(cfg) {
       interval: cfg?.args?.matchedLogInterval === undefined || cfg?.args?.matchedLogInterval === null ? "" : String(cfg.args.matchedLogInterval),
       blocked: cfg?.args?.matchedLogBlocked === true,
     },
+    /* The two reassembly switches the TLS log depends on, <args> too: they are
+       set under Packet processing, and offered beside the TLS log while off. */
+    reasm: { tcp: cfg?.args?.tcpSegmentDataReassemble === true, quic: cfg?.args?.quicInitialReassemble === true },
   };
 }
+
+/* The reassembly switches worth suggesting beside the TLS log: while the log is
+   on, the ones the device has off (`base`), so a line stays put once ticked. */
+export const tlsLogAdvice = (log, base) =>
+  !log?.ssl?.enable ? [] : [["tcp", "set.tcpSeg"], ["quic", "set.quicInit"]].filter(([k]) => base?.reasm?.[k] === false);
 
 /* The matched-log options as their own <args> configSet; an empty interval is
    left out (an emptied element changes nothing on the device anyway), so the
    switches can be applied on a box whose file has no interval yet. */
-export function buildMatchedLogArgsConfigSet(m) {
+const matchedLogArgs = (m) => {
   const iv = String(m?.interval ?? "").trim();
-  return buildArgsConfigSet({
+  return {
     matchedLogDedup: m?.dedup !== false,
     matchedLogBlocked: m?.blocked === true,
     ...(iv !== "" ? { matchedLogInterval: iv } : {}),
-  });
-}
+  };
+};
+export const buildMatchedLogArgsConfigSet = (m) => buildArgsConfigSet(matchedLogArgs(m));
 
-/* What the logging page's Apply sends: the <log> configSet, and the
-   matched-log <args> one only when those options changed -- an <args> change
-   is a full reload, the <log> one is not. */
+/* What the logging page's Apply sends: the <log> configSet, and one <args>
+   with the matched-log options and the reassembly switches only when those
+   changed -- an <args> change is a full reload, the <log> one is not. */
 export function loggingConfigSets(log, base) {
-  const out = [buildLoggingConfigSet(log)];
+  const out = [buildLoggingConfigSet(log)], args = {};
   if (JSON.stringify(log?.matched ?? {}) !== JSON.stringify(base?.matched ?? log?.matched ?? {}))
-    out.push(buildMatchedLogArgsConfigSet(log.matched));
+    Object.assign(args, matchedLogArgs(log.matched));
+  [["tcp", "tcpSegmentDataReassemble"], ["quic", "quicInitialReassemble"]].forEach(([k, arg]) => {
+    if (typeof log?.reasm?.[k] === "boolean" && log.reasm[k] !== (base?.reasm?.[k] ?? log.reasm[k])) args[arg] = log.reasm[k];
+  });
+  if (Object.keys(args).length) out.push(buildArgsConfigSet(args));
   return out;
 }
 

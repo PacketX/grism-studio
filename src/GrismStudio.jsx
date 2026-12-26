@@ -76,7 +76,7 @@ import {
   parseVports, vportProblems, buildVportConfigSet,
   nextVport,
   t12sPanelLayout, panelStates,
-  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, loopByDescription, logsKeyExchange, panelDensity, portMacMap, shortVersion,
+  hasFrontPanel, panelPortState, unsentVports, portSides, loopPortSet, loopByDescription, logsKeyExchange, tlsLogAdvice, panelDensity, portMacMap, shortVersion,
   panelLayout,
 } from "./grism-core.js";
 import { readPurpose } from "./purpose.js";
@@ -6156,7 +6156,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                 </div>
               ))}
 
-              {exporter("ssl", tr("set.lgTls"), tr("set.lgTlsNote"), (
+              {exporter("ssl", tr("set.lgTls"), tr("set.lgTlsNote"), (<>
                 <div className="set-grid">
                   <label className="ml" style={{ flex: "0 1 130px" }}><span>{tr("set.lgPort")}</span>
                     <PortSelect value={lg.ssl.port} options={srcPorts} descs={portDescs}
@@ -6168,7 +6168,17 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                   {lg.ssl.kex !== null && <label className="set-check" title={tr("set.lgKexTip")}><input type="checkbox" checked={lg.ssl.kex}
                     onChange={(e) => setLg((o) => ({ ...o, ssl: { ...o.ssl, kex: e.target.checked } }))} /> {tr("set.lgKex")}</label>}
                 </div>
-              ))}
+                {tlsLogAdvice(lg, lgBase).length > 0 && (
+                  <div className="lg-advice" id="sec-tlsreasm">
+                    <p className="set-hint warn">{tr("set.lgReasm")}</p>
+                    {tlsLogAdvice(lg, lgBase).map(([k, lbl]) => (
+                      <label className="set-check" key={k}><input type="checkbox" checked={lg.reasm[k]}
+                        onChange={(e) => setLg((o) => ({ ...o, reasm: { ...o.reasm, [k]: e.target.checked } }))} />
+                        <span><b>{tr(lbl)}</b> {tr(`set.lgReasm.${k}`)}</span></label>
+                    ))}
+                  </div>
+                )}
+              </>))}
 
               {loggingProblems(lg).length > 0 && (
                 <ul className="problem-list">

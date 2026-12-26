@@ -1714,6 +1714,17 @@ group("logging");
   { const k = C.parseLogging({ ...cfg, dpissllog: { ...cfg.dpissllog, syslog: { ...cfg.dpissllog.syslog, kex: true } } });
     check("the key exchange option is read and written", k.ssl.kex === true && C.buildLoggingConfigSet(k).includes("<ja4>True</ja4>\n      <kex>True</kex>")
       && C.buildLoggingConfigSet({ ...k, ssl: { ...k.ssl, kex: false } }).includes("<kex>False</kex>")); }
+  { const off = C.parseLogging({ ...cfg, args: { ...cfg.args, tcpSegmentDataReassemble: false } }), log = { ...off, ssl: { ...off.ssl, enable: true } };
+    const names = (l, b = off) => C.tlsLogAdvice(l, b).map(([k]) => k).join();
+    check("the TLS log suggests the reassembly the device has off", names(log) === "tcp,quic" && names({ ...log, ssl: { ...log.ssl, enable: false } }) === "" && C.tlsLogAdvice(null, null).length === 0);
+    const on = C.parseLogging({ args: { tcpSegmentDataReassemble: true, quicInitialReassemble: true }, dpissllog: { enable: true } });
+    check("nothing to suggest where both are on", names(on, on) === "");
+    const ticked = { ...log, reasm: { ...log.reasm, tcp: true } }, sets = C.loggingConfigSets(ticked, off);
+    check("ticked: the line stays, and Apply sends that one switch in an <args> of its own", names(ticked) === "tcp,quic" && sets.length === 2
+      && sets[1].includes("<tcpSegmentDataReassemble>True") && !sets[1].includes("quicInitial") && !sets[1].includes("matchedLog") && !sets[0].includes("Reassemble"));
+    check("not ticked: no <args>, so no full reload", C.loggingConfigSets(log, off).length === 1 && C.loggingConfigSets(log, undefined).length === 1);
+    const both = C.loggingConfigSets({ ...ticked, matched: { ...ticked.matched, blocked: !ticked.matched.blocked } }, off);
+    check("with a matched-log option changed too: one <args>, one reload", both.length === 2 && both[1].includes("matchedLogBlocked") && both[1].includes("<tcpSegmentDataReassemble>True")); }
   check("the engines that have it", ["2.9.82", "2.9.100", "2.11.65"].every(C.logsKeyExchange) && !["2.9.81", "2.11.64", "2.10.99", "", null, undefined].some(C.logsKeyExchange));
   check("missing logging tolerated", C.parseLogging({}).netflow.targets.length === 0);
 

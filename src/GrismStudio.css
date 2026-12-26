@@ -1308,6 +1308,8 @@ tr.ctry-extra .ctry-name{color:var(--txt-faint); font-style:italic;}
 .priv-help td.num{white-space:nowrap; font-family:var(--mono); color:var(--txt);}
 .priv-help p{margin:6px 0 0;}
 .set-check{display:flex; align-items:center; gap:8px; padding:5px 0; font-size:13px; color:var(--txt); cursor:pointer;}
+.lg-advice{margin:4px 0 14px;}
+.lg-advice .set-hint{margin:0 0 4px;}
 .set-checks{display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:2px 18px;}
 .set-forms .set-actions{margin-top:14px; padding-top:12px; border-top:1px solid var(--line);}
 
