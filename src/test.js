@@ -6301,6 +6301,22 @@ group("manager: formatting and forms");
     check("active queries: the manager's words", MG.probeError("nas: not an address or a network").x === "nas" && MG.probeError("0.0.0.0/0: too large a network").key === "probe.e.large"
       && MG.probeError("name at least one network to ask").key === "probe.e.nets" && MG.probeError("at most 100 networks").key === "probe.e.many" && MG.probeError("boom") === null);
   }
+  {
+    const x = MG.mcpSetup("https://192.168.1.151/mcp", "gmcp_x"), j = JSON.parse(x.json).mcpServers["grism-manager"];
+    check("mcp: what a tool is told", x.claude === 'claude mcp add --scope user --transport http grism-manager https://192.168.1.151/mcp --header "Authorization: Bearer gmcp_x"'
+      && j.url === "https://192.168.1.151/mcp" && j.headers.Authorization === "Bearer gmcp_x");
+    const c = (names, more) => ({ names, self_signed: true, ours: true, ...more });
+    const r = (cert, host) => Object.entries(MG.mcpCertificate(cert, host)).filter(([, on]) => on).map(([k]) => k).join();
+    check("mcp: what stands in a tool's way", r(c(["192.168.1.151"]), "192.168.1.151") === "trust" && r(c(["192.168.1.150", "grism-manager"]), "192.168.1.151") === "trust,name,renew"
+      && r(c(["192.168.1.150"], { ours: false }), "192.168.1.151") === "trust,name" && r(c(["*.example.tw"], { self_signed: false }), "GM.example.tw") === "" && r(c(["*.example.tw"]), "a.b.example.tw") === "trust,name,renew"
+      && r(c(["fe80::1"]), "[fe80::1]") === "trust" && r(null, "x") === "");
+    check("mcp: the manager's words", [["a name first, 40 characters at most", "mcp.e.name"], ["there is a token of that name already", "mcp.e.twice"], ["at most 20 tokens", "mcp.e.many"], ["at most 20 addresses or networks", "mcp.e.hosts"],
+      ["nas: not an address or a network", "probe.e.form"], ["the certificate is not one this manager made: it is left alone", "mcp.e.cert"]].every(([w, k]) => MG.mcpError(w)?.key === k) && MG.mcpError("boom") === null);
+    const zh = makeMT("zh-TW"), en = makeMT("en"), py = "/data/grism-manager/grism_manager/mcptools.py";
+    const names = existsSync(py) ? [...readFileSync(py, "utf8").matchAll(/^ {4}Tool\("([a-z_]+)"/gm)].map((m) => m[1]) : [];
+    check("mcp: every question has its name in both languages", names.every((n) => zh("mcp.t." + n) !== "mcp.t." + n && en("mcp.t." + n) !== "mcp.t." + n), names.length);
+    check("mcp: how long a token lasts", MG.MCP_DAYS.every((d) => zh("mcp.d" + d) !== "mcp.d" + d && en("mcp.d" + d) !== "mcp.d" + d));
+  }
   check("ago", MG.fmtAgo(100, 130) === "30 s" && MG.fmtAgo(100, 100 + 3600 * 2) === "2 h" && MG.fmtAgo(0, 5) === ""
     && MG.fmtAgo(200, 100) === "0 s");
   check("time stamp", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(MG.fmtTime(1794464400)) && MG.fmtTime(0) === "");
@@ -7820,8 +7836,8 @@ group("GRISM-A Studio through GRISM Manager");
   check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.installed,pl.available" && row("accounts", true) === "" && row("nodes", true) === "");
   check("manager settings: the jump row is only what the account has", row("settings", false) === "set.policy,set.about" && row("files", false) === "" && row("firmware", false) === "" && row("notices", false, true).includes("nt.mutes"));
   const own = fn("SettingsView"), at = (x) => own.indexOf(x);
-  check("manager settings: the jump row is in the page's order", (() => { const o = ["<HostSettingsCards", "<SignInServerCard", "<FeedCard", "<ProbeCard", 't("set.policy")', 't("set.about")', "<FactoryResetCard"].map(at); return o.every((x, i) => x > 0 && (!i || x > o[i - 1]))
-    && row("settings", true) === "set.network,host.ntp,host.syslog,host.access,auth.title,feed.title,probe.title,vmp.title,set.policy,set.about,fr.title"; })());
+  check("manager settings: the jump row is in the page's order", (() => { const o = ["<HostSettingsCards", "<SignInServerCard", "<FeedCard", "<ProbeCard", "<McpCard", 't("set.policy")', 't("set.about")', "<FactoryResetCard"].map(at); return o.every((x, i) => x > 0 && (!i || x > o[i - 1]))
+    && row("settings", true) === "set.network,host.ntp,host.syslog,host.access,auth.title,feed.title,probe.title,vmp.title,mcp.title,set.policy,set.about,fr.title"; })());
   const q = (s, needs = { admin: true, config: true }) => searchSettings(s, zh, en, needs, MGR_SETTINGS, MGR_SECTIONS), top = (s, n) => q(s, n)[0]?.t;
   check("manager settings search: finds", top("校時") === "host.ntp" && top("tacacs") === "auth.title" && top("備份時間") === "bk.daily" && top("出廠") === "fr.title" && top("password") !== undefined && q("風扇")[0].s === "notices" && q("風扇")[0].fields.some((f) => f.key === "nt.r.fan"),
     ["校時", "tacacs", "備份時間", "出廠", "風扇"].map((x) => top(x)));

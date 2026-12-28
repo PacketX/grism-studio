@@ -804,3 +804,31 @@ export function bellState(v) {
   const unread = Number(v?.unread) || 0, active = Number(v?.active_n) || 0, cap = (n) => (n > 99 ? "99+" : String(n));
   return unread ? { tone: v.worst === "critical" ? " hot" : " warm", count: cap(unread) } : active ? { tone: "", count: cap(active) } : { tone: "", count: "" };
 }
+
+/** What an AI tool is told to reach this manager (the MCP card, manager 0.38.0): the command of Claude Code, and the entry most other tools take. */
+export const MCP_DAYS = ["30", "90", "365", ""];                 // "": without an end
+export function mcpSetup(url, token) {
+  const bearer = `Bearer ${token}`;
+  return {
+    claude: `claude mcp add --scope user --transport http grism-manager ${url} --header "Authorization: ${bearer}"`,
+    json: JSON.stringify({ mcpServers: { "grism-manager": { type: "http", url, headers: { Authorization: bearer } } } }, null, 2),
+  };
+}
+
+/** What stands between a tool and this manager's certificate: {trust: it is signed by itself, so the tool has to be told; name: it is not made for the
+    address this page was opened with; renew: this manager made it and can make it again}. `host` as in location.hostname. */
+export function mcpCertificate(c, host) {
+  if (!c) return { trust: false, name: false, renew: false };
+  const h = String(host || "").replace(/^\[|\]$/g, "").toLowerCase();
+  const covers = c.names.some((n) => { const x = n.toLowerCase(); return x === h || (x.startsWith("*.") && h.split(".").slice(1).join(".") === x.slice(2)); });
+  return { trust: !!c.self_signed, name: !covers, renew: !covers && !!c.ours };
+}
+
+/** The manager's words on a token, as a text key and what goes into it; null for anything else. */
+export function mcpError(text) {
+  const x = String(text || ""), m = /^(.+): not an address or a network$/.exec(x);
+  if (m) return { key: "probe.e.form", x: m[1] };
+  for (const [re, key] of [[/^a name first/, "mcp.e.name"], [/of that name already/, "mcp.e.twice"], [/^at most \d+ tokens/, "mcp.e.many"], [/^at most \d+ addresses/, "mcp.e.hosts"], [/left alone/, "mcp.e.cert"]])
+    if (re.test(x)) return { key };
+  return null;
+}

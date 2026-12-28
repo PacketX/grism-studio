@@ -1940,7 +1940,7 @@ function AccountsView({ t, call, me }) {
 /* Searched on the manager like the events (0.14.0), a page of 200 at a time, and kept for as many days as the
    card under the toolbar says (365 by default, 0 = every row; the rows past it go at once and then every ten
    minutes). */
-const AUDIT_ACTIONS = ["", "login", "node.", "plugin.", "settings", "account", "backup", "host.", "capture.", "cli", "audit."];
+const AUDIT_ACTIONS = ["", "login", "node.", "plugin.", "settings", "account", "backup", "host.", "capture.", "mcp.", "cli", "audit."];
 
 function AuditView({ t, call }) {
   const [rows, setRows] = useState(null);         // newest first
@@ -3434,6 +3434,95 @@ function VmPlatformCard({ t, call, v, setV, say, running }) {
   );
 }
 
+/* AI tools that may ask this manager over MCP (manager 0.38.0, mcp.py): off by default, reading only, each with a token of its own. */
+function McpCard({ t, call }) {
+  const [v, setV] = useState(null);
+  const [gone, setGone] = useState(false);
+  const [form, setForm] = useState(null);         // the token being made, null: none
+  const [made, setMade] = useState(null);         // {name, token}: shown this once
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [copied, setCopied] = useState("");
+  const load = useCallback(async () => {
+    try { setV(await call("/api/v1/settings/mcp")); }
+    catch (e) { if (e.status === 404) setGone(true); else setErr(e.message); }
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  if (gone) return null;
+  if (!v) return <div className="sys-card" id="sec-mcp"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
+  const fill = (key, o) => Object.entries(o).reduce((x, [k, n]) => x.replace(`{${k}}`, n), t(key));
+  const say = (x) => { const e = M.mcpError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
+  const act = async (path, method, body) => {
+    setBusy(true); setErr(""); setMsg("");
+    try { const r = await call(path, { method, body }); if (r.tokens) setV(r); return r; }
+    catch (e) { setErr(e.message); return null; } finally { setBusy(false); }
+  };
+  const make = async () => {
+    const r = await act("/api/v1/settings/mcp/tokens", "POST", { name: form.name, days: form.days ? Number(form.days) : null, hosts: form.hosts.split(/[\s,;]+/).filter(Boolean) });
+    if (r) { setMade({ name: form.name.trim(), token: r.token }); setForm(null); }
+  };
+  const renew = async () => {
+    if (window.confirm(t("mcp.renewAsk")) && await act("/api/v1/settings/mcp/certificate", "POST", { name: window.location.hostname })) setMsg(t("mcp.renewed"));
+  };
+  const copy = async (what, text) => {
+    try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(""), 1600); } catch { /* the text can be selected */ }
+  };
+  const url = window.location.origin + v.path, cert = M.mcpCertificate(v.certificate, window.location.hostname);
+  const setup = M.mcpSetup(url, made ? made.token : "");
+  const block = (id, label, text) => <div className="mcp-block"><div><span className="mgr-dim">{label}</span><button type="button" className="copy-btn" onClick={() => copy(id, text)}>{t(copied === id ? "mcp.copied" : "mcp.copy")}</button></div>
+    <pre id={"mcp-" + id} tabIndex={0}>{text}</pre></div>;
+  return (
+    <div className="sys-card" id="sec-mcp">
+      <h3 className="sys-card-title">{t("mcp.title")}</h3>
+      <p className="set-hint">{t("mcp.lead")}</p>
+      <p className="set-hint warn">{t("mcp.vendor")}</p>
+      <label className="mgr-check"><input id="mcp-on" type="checkbox" disabled={busy} checked={v.on} onChange={(e) => act("/api/v1/settings/mcp", "PUT", { on: e.target.checked })} /> {t("mcp.on")}</label>
+      {(v.on || v.tokens.length > 0 || form || made) && <>
+        {!v.on && v.tokens.length > 0 && <p className="set-hint warn">{t("mcp.offHasTokens")}</p>}
+        <dl className="mgr-kv mcp-url"><dt>{t("mcp.url")}</dt><dd><span className="mono" id="mcp-url">{url}</span></dd></dl>
+        {cert.name && <p className="set-hint warn" id="mcp-cert-name">{fill("mcp.name", { names: v.certificate.names.join("、") || "–", host: window.location.hostname })}</p>}
+        {cert.renew && <div className="mgr-buttons left"><button id="mcp-renew" type="button" className="copy-btn" disabled={busy} onClick={renew}>{t("mcp.renew")}</button></div>}
+        {v.certificate?.error && <p className="set-hint err">{t("mcp.renewFailed").replace("{x}", v.certificate.error)}</p>}
+        {msg && <p className="set-hint"><span className="mgr-ok">{msg}</span></p>}
+        {cert.trust && <p className="set-hint dim">{t("mcp.trust")}</p>}
+        {cert.trust && <div className="mgr-buttons left"><a id="mcp-pem" className="copy-btn" href="/api/v1/settings/mcp/certificate" download="grism-manager.pem">{t("mcp.pem")}</a></div>}
+        <h4 className="mcp-h">{t("mcp.tokens")}</h4>
+        <p className="set-hint dim">{t("mcp.tokenNote")}</p>
+        {v.tokens.length > 0 && <ul className="vmp-list" id="mcp-tokens">{v.tokens.map((k) => <li key={k.id}>
+          <div><b>{k.name}</b><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("mcp.dropAsk").replace("{x}", k.name))) { act(`/api/v1/settings/mcp/tokens/${k.id}`, "DELETE"); setMade(null); } }}>{t("mcp.drop")}</button></div>
+          <div className="mgr-dim"><span className="mono">…{k.hint}</span> · <span className={k.expired ? "mcp-over" : undefined}>{k.expires ? fill(k.expired ? "mcp.over" : "mcp.until", { d: M.fmtTime(k.expires).slice(0, 10) }) : t("mcp.noEnd")}</span>{k.hosts.length > 0 && <> · {t("mcp.from").replace("{x}", k.hosts.join("、"))}</>}</div>
+          <div className="mgr-dim">{k.last_used ? fill("mcp.used", { n: Number(k.calls || 0).toLocaleString(), at: M.fmtTime(k.last_used), ip: k.last_ip }) : t("mcp.unused")}{k.client && <> · {k.client}</>}</div></li>)}</ul>}
+        {made && <div className="mcp-made" id="mcp-made" role="status">
+          <p className="set-hint"><b>{t("mcp.made").replace("{name}", made.name)}</b></p>
+          {block("token", t("mcp.tokens"), made.token)}
+          {block("claude", t("mcp.claude"), setup.claude)}
+          {block("json", t("mcp.json"), setup.json)}
+          <div className="mgr-buttons left"><button type="button" className="copy-btn" onClick={() => setMade(null)}>{t("mcp.done")}</button></div>
+        </div>}
+        {!form && !made && <div className="mgr-buttons left"><button id="mcp-new" className="copy-btn" disabled={busy || v.tokens.length >= v.max_tokens} onClick={() => { setForm({ name: "", days: "90", hosts: "" }); setErr(""); }}>{t("mcp.new")}</button></div>}
+        {form && <form className="mgr-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (form.name.trim() && !busy) make(); }}>
+          <div className="mgr-row2">
+            <label className="ml"><span>{t("mcp.tokenName")}</span><input id="mcp-name" type="text" maxLength={40} value={form.name} disabled={busy} placeholder="Claude Code" onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label className="ml"><span>{t("mcp.days")}</span><select id="mcp-days" value={form.days} disabled={busy} onChange={(e) => setForm({ ...form, days: e.target.value })}>
+              {M.MCP_DAYS.map((d) => <option key={d} value={d}>{t("mcp.d" + d)}</option>)}</select></label>
+          </div>
+          <label className="ml"><span>{t("mcp.hosts")}</span><input id="mcp-hosts" type="text" value={form.hosts} disabled={busy} spellCheck="false" placeholder="192.168.1.50" onChange={(e) => setForm({ ...form, hosts: e.target.value })} /></label>
+          <p className="set-hint dim">{t("mcp.hostsHint")}</p>
+          <div className="mgr-buttons left">
+            <button id="mcp-make" type="submit" className="sys-refresh" disabled={busy || !form.name.trim()}>{t("mcp.make")}</button>
+            <button type="button" className="copy-btn" disabled={busy} onClick={() => { setForm(null); setErr(""); }}>{t("common.cancel")}</button>
+          </div>
+        </form>}
+        <details className="mcp-tools"><summary>{t("mcp.tools").replace("{n}", v.tools.length)}</summary>
+          <p>{v.tools.map((x) => { const k = "mcp.t." + x.name, s = t(k); return s === k ? x.title : s; }).join("、")}</p>
+          {!v.tools.some((x) => x.needs === "netflow") && <p className="set-hint dim">{t("mcp.morePlugins")}</p>}</details>
+      </>}
+      {err && <p className="set-hint err" title={err}>{say(err)}</p>}
+    </div>
+  );
+}
+
 /* The host's own settings, one card each: network (management interfaces and the
    cards' NAT), time, syslog, management access. The manager writes them, root
    applies them (grism-host-apply). Each card saves its own part, and a save
@@ -3757,6 +3846,7 @@ function SettingsView({ t, call, me }) {
       {admin && <SignInServerCard t={t} call={call} />}
       {admin && <FeedCard t={t} call={call} />}
       {admin && <ProbeCard t={t} call={call} />}
+      {admin && <McpCard t={t} call={call} />}
       <div className="sys-card mgr-span2">
         <h3 className="sys-card-title">{t("set.policy")}</h3>
         <p className="set-hint">{t("set.policyLead")}</p>

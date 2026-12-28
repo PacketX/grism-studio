@@ -402,6 +402,12 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .nt-mutes li{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; border-top:1px solid var(--line);}
 .nt-mutes li span{min-width:0; overflow-wrap:anywhere;}
 /* the platforms whose virtual machines are read: a block each, the card is a third of the page wide */
+.mcp-h{margin:16px 0 2px; font-size:13px; font-weight:600;} .mcp-url{margin:8px 0 12px;} .mcp-url dd{overflow-wrap:anywhere; user-select:all;} .mcp-over{color:var(--notmatch);}
+#sec-mcp a.copy-btn{display:inline-block; text-decoration:none; color:var(--txt-dim);}
+.mcp-made{margin:4px 0 14px; padding:12px 14px; border:1px solid var(--line); border-radius:8px;} .mcp-made > p{margin-top:0;}
+.mcp-block{margin:0 0 10px;} .mcp-block > div{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:4px; font-size:12.5px;}
+.mcp-block pre{margin:0; padding:8px 10px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:12px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere;}
+.mcp-tools{margin-top:12px; font-size:13px;} .mcp-tools summary{cursor:pointer; color:var(--txt-dim);} .mcp-tools p{margin:8px 0 0; line-height:1.7;}
 .vmp-list{list-style:none; margin:4px 0 12px; padding:0; font-size:13px;}
 .vmp-list li{padding:9px 0; border-top:1px solid var(--line); overflow-wrap:anywhere;} .vmp-list li:last-child{border-bottom:1px solid var(--line);}
 .vmp-list li > div:first-child{display:flex; gap:10px; align-items:flex-start; justify-content:space-between;} .vmp-list .del{flex:none; white-space:nowrap;}
