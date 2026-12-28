@@ -226,7 +226,8 @@ export function probeError(text) {
 }
 
 /** What the manager says of a plugin that failed, as a text key; null for anything else. */
-export const pluginError = (text) => (/ClickHouse needs a CPU with AVX2/.test(String(text || "")) ? { key: "pl.e.avx2" } : null);
+export const pluginError = (text) => (/ClickHouse needs a CPU with AVX2/.test(String(text || "")) ? { key: "pl.e.avx2" }
+  : /does not reach packages\.clickhouse\.com/.test(String(text || "")) ? { key: "pl.e.noNet" } : null);
 
 /** The manager's words on a Feed that failed, as a text key and what goes into it; null for anything else. */
 export function feedError(text) {
