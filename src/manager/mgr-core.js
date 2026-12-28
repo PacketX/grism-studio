@@ -4,6 +4,7 @@
 
 /* What a node's status means on the page. "unknown" is a node nobody has
    asked yet since the manager started; everything but online is a problem. */
+import { deviceMsg } from "../grism-core.js";
 export const NODE_STATUSES = ["online", "unknown", "offline", "auth", "cert", "error"];
 
 export function statusTone(status) {
@@ -739,6 +740,7 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
   if (k.startsWith("work.")) {
     const what = has("nt.w." + k.slice(5));
     if (!what) return own;
+    if (k === "work.ai") return { title: fill(t(d.state === "holding" ? "nt.w.ai.keep" : d.what === "capture" ? "nt.w.ai.cap" : "nt.w.ai"), { node, who: d.who || "" }), detail: "" };
     const more = k === "work.firmware" && d.to ? `${d.from || "?"} → ${d.to}` : k.startsWith("work.login") ? (d.who ? fill(t("nt.w.who"), { who: d.who }) : "") : k === "work.config" ? d.what || "" : d.why || "";
     return { title: fill(what, { node: node || d.plugin || "", ip: d.ip || "", who: d.who || "", plugin: d.plugin || "" }).trim(), detail: more };
   }
@@ -749,7 +751,7 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
 export const NOTICE_GROUPS = [
   { id: "node", items: ["node.offline", "node.error", "node.auth", "node.cert", ...["cpu", "memory", "disk", "temperature", "fan", "psu", "service_down", "grism_zombie", "in_drops", "out_drops", "rx_queue",
     "port_errors", "link_down", "optics", "flow_table", "mec_table", "list_load", "icmp", "certificate", "other"].map((r) => "alert." + r)] },
-  { id: "work", items: ["work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
+  { id: "work", items: ["work.ai", "work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
   { id: "host", items: ["disk", "space", "memory", "temp", "hw", "service", "time", "card"].map((x) => "host." + x) },
   { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "other"].map((x) => "netflow." + x) },
   { id: "threat", needs: ["netflow", "syslog"], items: ["threat.out"], level: "threat" },
@@ -770,6 +772,7 @@ export function noticeGo(n, running, priv = 15) {
   if (n.source === "node") return { tab: "nodes", node: n.node_id };
   if (n.source === "host") return { tab: "host" };
   if (n.source === "work") {
+    if (n.kind === "work.ai") return { tab: priv >= 5 ? "proposals" : "events" };
     const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.login.manager": "audit" }[n.kind];
     return page ? { tab: priv >= 15 ? page : "events" } : n.node_id ? { tab: "nodes", node: n.node_id } : { tab: "events" };
   }
@@ -831,4 +834,63 @@ export function mcpError(text) {
   for (const [re, key] of [[/^a name first/, "mcp.e.name"], [/of that name already/, "mcp.e.twice"], [/^at most \d+ tokens/, "mcp.e.many"], [/^at most \d+ addresses/, "mcp.e.hosts"], [/left alone/, "mcp.e.cert"]])
     if (re.test(x)) return { key };
   return null;
+}
+
+/* ---- what an AI tool proposed (Proposals.jsx, manager 0.39.0) ---- */
+export const PROPOSAL_HOLDS = [60, 180, 600, 1800];
+export const proposalTone = (state) => ({ waiting: "wait", applying: "wait", holding: "trial", running: "trial", done: "ok", failed: "bad", reverted: "off", stopped: "off" })[state] || "off";
+/** Time left, m:ss; hours for what waits longer than one. */
+export function fmtLeft(s) {
+  const n = Math.max(0, Math.ceil(Number(s) || 0)), p = (x) => String(x).padStart(2, "0");
+  return n >= 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor((n % 3600) / 60))}:${p(n % 60)}` : `${Math.floor(n / 60)}:${p(n % 60)}`;
+}
+export const countOf = (lines, mark) => (lines || []).filter((x) => x[0] === mark).length;
+/** What a change does, from the manager's own comparison: [{text, bad}]. */
+export function proposalDoes(c, t) {
+  const out = [], say = (key, o, bad) => out.push({ text: fill(t(key), o), bad: !!bad }), sep = "、";
+  if (!c) return out;
+  if (c.lost_ports?.length) say("pp.d.lost", { x: c.lost_ports.join(sep) }, true);
+  for (const [k, pre] of [["filters", "F"], ["outputs", "O"]])
+    for (const what of ["added", "removed", "changed"]) if (c[k]?.[what]?.length) say(`pp.d.${k}.${what}`, { x: c[k][what].map((i) => pre + i).join(sep) }, what === "removed");
+  const a = [...(c.chains?.added || [])], r = [...(c.chains?.removed || [])], both = a.filter((p) => { const i = r.indexOf(p); if (i < 0) return false; r.splice(i, 1); return true; });
+  const left = [...a]; for (const p of both) left.splice(left.indexOf(p), 1);
+  if (both.length) say("pp.d.chains.changed", { x: both.join(sep) });
+  if (left.length) say("pp.d.chains.added", { x: left.join(sep) });
+  if (r.length) say("pp.d.chains.removed", { x: r.join(sep) }, true);
+  for (const k of ["inputs", "actions"]) if (c[k]?.added || c[k]?.removed) say(`pp.d.${k}`, { a: c[k].added, r: c[k].removed });
+  if (!out.length) say("pp.d.none", {});
+  return out;
+}
+/** Which packets a capture takes. */
+export function captureWhat(s, t) {
+  if (s.filter) return fill(t("pp.c.filter"), { x: s.filter });
+  const x = [s.ip && s.peer ? fill(t("pp.c.between"), { a: s.ip, b: s.peer }) : s.ip ? fill(t("pp.c.ip"), { x: s.ip }) : "", s.l4port ? fill(t("pp.c.port"), { x: s.l4port }) : ""].filter(Boolean);
+  return x.length ? x.join(" · ") : t("pp.c.all");
+}
+/* The manager's words on a proposal, in the page's language; a node's own words in them by the Studio's table (deviceMsg). */
+const PROPOSAL_ZH = [
+  [/^nobody decided in time$/, () => "時限內沒有人處理"], [/^nobody kept it in time$/, () => "時限內沒有人按保留"],
+  [/^kept on the node itself(?: by (.+))?$/, (m) => (m[1] ? `由 ${m[1]} 在設備上保留` : "已在設備上保留")],
+  [/^taken back by (.+)$/, (m) => `由 ${m[1]} 還原`], [/^taken back on the node itself$/, () => "已在設備上還原"], [/^rolled back on request by (.+)$/, (m) => `由 ${m[1]} 在設備上還原`],
+  [/^the node runs the file from before again$/, () => "設備執行的是原本的設定"], [/^it did not reach the node \((.*)\)$/, (m) => `沒有送達設備(${m[1]})`],
+  [/^(\S+) on (.+) is neither the old one nor the proposed one: somebody changed it meanwhile$/, (m) => `${m[2]} 的 ${m[1]} 既不是原本的,也不是提議的內容:期間有人改過`],
+  [/^(\S+) on (.+) was changed after this was proposed: the AI tool has to look at it again$/, (m) => `${m[2]} 的 ${m[1]} 在提議之後被改過,沒有套用。請讓 AI 重新查看後再提議`],
+  [/^the packet engine did not load it: (.*)$/s, (m, dev) => `封包引擎無法載入:${dev(m[1])}`],
+  [/^stopped by GRISM Manager at ([\d,]+) MB, before (\S+) is full$/, (m) => `到 ${m[1]} MB 時自動停止,避免 ${m[2]} 寫滿`], [/^stopped by (.+)$/, (m) => `由 ${m[1]} 停止`],
+  [/^the node refused it: (.*)$/s, (m, dev) => `設備拒絕:${dev(m[1])}`], [/^the node took it without holding it: an older web API\. Look at its configuration$/, () => "設備的網頁版本較舊,直接套用了而沒有保留還原的機會。請查看它的設定"],
+  [/^(\S+) on (.+) is not there any more$/, (m) => `${m[2]} 上已經沒有 ${m[1]}`], [/^(\S+) on (.+) has room for only ([\d,]+) MB now: make room first$/, (m) => `${m[2]} 的 ${m[1]} 目前只能再寫 ${m[3]} MB,請先清出空間`],
+  [/^the node has not answered since \((.*)\): look at it$/, (m) => `設備之後就沒有回應(${m[1]}),請查看設備`],
+  [/^this proposal is (\w+)(?: already|: there is nothing to keep or take back)$/, (m, dev, t) => `這個提議目前是「${t("pp.s." + m[1])}」,不能再做這個動作`], [/^this capture is not running$/, () => "側錄已經不在進行"],
+  [/^proposal (\d+) is still going on on (.+): finish that first$/, (m) => `${m[2]} 還有另一個提議正在進行,請先處理完`],
+  [/^on (.+) another change \((.+)\) still waits to be kept or taken back: finish that first$/, (m) => `${m[1]} 有另一個變更(${m[2]})等待保留或還原,請先處理完`],
+  [/^(.+) is being worked on \((.+)\): try again afterwards$/, (m) => `${m[1]} 正在作業中(${m[2]}),請稍後再試`], [/^(.+) is (offline|error|auth)$/, (m) => `${m[1]} 目前無法使用(${m[2] === "offline" ? "離線" : "異常"})`],
+  [/^there is no such node any more$/, () => "這個節點已經移除"], [/^no such proposal$/, () => "找不到這個提議"],
+  [/^(.*); it takes the change back by itself when the time is up$/s, (m) => `${m[1]};時限到時設備會自動還原`], [/^(.*); whether the capture started is not known$/s, (m) => `${m[1]};無法確認側錄是否已開始`],
+  [/^already so before the change: (.*)$/s, (m, dev) => `變更前就有:${dev(m[1])}`],
+];
+export function proposalWhy(text, t, lang) {
+  const x = String(text || "");
+  if (lang !== "zh-TW") return x;
+  for (const [re, f] of PROPOSAL_ZH) { const m = re.exec(x); if (m) return f(m, (y) => deviceMsg(y, lang), t); }
+  return deviceMsg(x, lang);
 }

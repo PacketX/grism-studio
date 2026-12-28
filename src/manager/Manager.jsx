@@ -10,6 +10,7 @@ import { makeMT } from "./manager-i18n.js";
 import { PageFooter } from "../PageFooter.jsx";
 import * as M from "./mgr-core.js";
 import { NoticeBell, NoticesView } from "./Notices.jsx";
+import { ProposalsView } from "./Proposals.jsx";
 import { FIELD, SettingsSearch, seekSetting } from "../SettingsSearch.jsx";
 import { settingText } from "../settings-index.js";
 import { cardsOf, MGR_SECTIONS, MGR_SETTINGS } from "./mgr-settings-index.js";
@@ -84,6 +85,16 @@ export default function Manager() {
     const h = setInterval(() => { if (!document.hidden) loadUpdates(); }, 60000);
     return () => clearInterval(h);
   }, [isAdmin, loadUpdates]);
+  // what AI tools proposed (manager 0.39.0): the page is there while one may propose or something is still open, with how many wait for somebody
+  const [ai, setAi] = useState({ on: false, waiting: 0 });
+  const canDecide = !!me && !me.must_change && me.priv >= 5;
+  const loadAi = useCallback(() => api("/api/v1/proposals?brief=1", { background: true }).then((r) => setAi({ on: !!r.on, waiting: Number(r.waiting) || 0 })).catch(() => {}), []);
+  useEffect(() => {
+    if (!canDecide) { setAi({ on: false, waiting: 0 }); return undefined; }
+    loadAi();
+    const h = setInterval(() => { if (!document.hidden) loadAi(); }, 10000);
+    return () => clearInterval(h);
+  }, [canDecide, loadAi]);
   const logout = useCallback(async () => {
     try { await api("/api/v1/logout", { method: "POST" }); } catch { /* signed out either way */ }
     setMe(null); setNotice(t("login.signedOut")); setTab("nodes");
@@ -98,7 +109,7 @@ export default function Manager() {
   const pluginTabs = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1))
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
-  const TABS_AFTER = [["host", 1], ["events", 1], ["audit", 15], ["settings", 1]];
+  const TABS_AFTER = [["host", 1], ["events", 1], ...(canDecide && (ai.on || ai.waiting > 0 || tab === "proposals") ? [["proposals", 5]] : []), ["audit", 15], ["settings", 1]];
   const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
@@ -129,7 +140,8 @@ export default function Manager() {
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} aria-current={tab === id || (id === "settings" && inSettings) ? "true" : undefined}
       onClick={() => { if (id !== "settings") setTab(id); else if (!inSettings) setTab(lastSet.current); }}>
       {label ? (label[L] || label.en) : t("tab." + id)}
-      {id === "settings" && updates > 0 && <i className="mgr-newdot" title={t("fw.newTip").replace("{n}", updates)} />}</button>
+      {id === "settings" && updates > 0 && <i className="mgr-newdot" title={t("fw.newTip").replace("{n}", updates)} />}
+      {id === "proposals" && ai.waiting > 0 && <span className="tab-badge" title={t("pp.tip").replace("{n}", ai.waiting)}>{ai.waiting}</span>}</button>
   );
 
   return (
@@ -194,12 +206,13 @@ export default function Manager() {
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
               {tab === "files" && <FilesView t={t} call={call} me={me} />}
+              {tab === "proposals" && canDecide && <ProposalsView t={t} lang={lang} call={call} onChange={loadAi} />}
               {tab === "events" && <EventsView t={t} call={call} />}
               {tab === "firmware" && admin && <FirmwareView t={t} call={call} onChange={loadUpdates} />}
               {tab === "backups" && admin && <BackupsView t={t} call={call} />}
               {tab === "accounts" && admin && <AccountsView t={t} call={call} me={me} />}
               {tab === "audit" && admin && <AuditView t={t} call={call} />}
-              {tab === "settings" && <SettingsView t={t} call={call} me={me} />}
+              {tab === "settings" && <SettingsView t={t} call={call} me={me} onAi={loadAi} />}
               {!tab.startsWith("px:") && <PageFooter lang={lang} product={(ver?.manager ? "GRISM Manager " + ver.manager + " · " : "") + "GRISM Studio " + STUDIO_VERSION} />}
             </main>
           </>
@@ -3435,7 +3448,7 @@ function VmPlatformCard({ t, call, v, setV, say, running }) {
 }
 
 /* AI tools that may ask this manager over MCP (manager 0.38.0, mcp.py): off by default, reading only, each with a token of its own. */
-function McpCard({ t, call }) {
+function McpCard({ t, call, onAi }) {
   const [v, setV] = useState(null);
   const [gone, setGone] = useState(false);
   const [form, setForm] = useState(null);         // the token being made, null: none
@@ -3452,14 +3465,15 @@ function McpCard({ t, call }) {
   if (gone) return null;
   if (!v) return <div className="sys-card" id="sec-mcp"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
   const fill = (key, o) => Object.entries(o).reduce((x, [k, n]) => x.replace(`{${k}}`, n), t(key));
+  const toolName = (x) => { const k = "mcp.t." + x.name, s = t(k); return s === k ? x.title : s; };
   const say = (x) => { const e = M.mcpError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
   const act = async (path, method, body) => {
     setBusy(true); setErr(""); setMsg("");
-    try { const r = await call(path, { method, body }); if (r.tokens) setV(r); return r; }
+    try { const r = await call(path, { method, body }); if (r.tokens) { setV(r); onAi?.(); } return r; }
     catch (e) { setErr(e.message); return null; } finally { setBusy(false); }
   };
   const make = async () => {
-    const r = await act("/api/v1/settings/mcp/tokens", "POST", { name: form.name, days: form.days ? Number(form.days) : null, hosts: form.hosts.split(/[\s,;]+/).filter(Boolean), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "" });
+    const r = await act("/api/v1/settings/mcp/tokens", "POST", { name: form.name, days: form.days ? Number(form.days) : null, hosts: form.hosts.split(/[\s,;]+/).filter(Boolean), propose: form.propose, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "" });
     if (r) { setMade({ name: form.name.trim(), token: r.token }); setForm(null); }
   };
   const renew = async () => {
@@ -3490,7 +3504,7 @@ function McpCard({ t, call }) {
         <h4 className="mcp-h">{t("mcp.tokens")}</h4>
         <p className="set-hint dim">{t("mcp.tokenNote")}</p>
         {v.tokens.length > 0 && <ul className="vmp-list" id="mcp-tokens">{v.tokens.map((k) => <li key={k.id}>
-          <div><b>{k.name}</b><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("mcp.dropAsk").replace("{x}", k.name))) { act(`/api/v1/settings/mcp/tokens/${k.id}`, "DELETE"); setMade(null); } }}>{t("mcp.drop")}</button></div>
+          <div><b>{k.name}</b>{k.propose && <span className="mgr-badge mcp-may">{t("mcp.may")}</span>}<button className="del" disabled={busy} onClick={() => { if (window.confirm(t("mcp.dropAsk").replace("{x}", k.name))) { act(`/api/v1/settings/mcp/tokens/${k.id}`, "DELETE"); setMade(null); } }}>{t("mcp.drop")}</button></div>
           <div className="mgr-dim"><span className="mono">…{k.hint}</span> · <span className={k.expired ? "mcp-over" : undefined}>{k.expires ? fill(k.expired ? "mcp.over" : "mcp.until", { d: M.fmtTime(k.expires).slice(0, 10) }) : t("mcp.noEnd")}</span>{k.tz && <> · {t("mcp.tz").replace("{x}", k.tz)}</>}{k.hosts.length > 0 && <> · {t("mcp.from").replace("{x}", k.hosts.join("、"))}</>}</div>
           <div className="mgr-dim">{k.last_used ? fill("mcp.used", { n: Number(k.calls || 0).toLocaleString(), at: M.fmtTime(k.last_used), ip: k.last_ip }) : t("mcp.unused")}{k.client && <> · {k.client}</>}</div></li>)}</ul>}
         {made && <div className="mcp-made" id="mcp-made" role="status">
@@ -3500,7 +3514,7 @@ function McpCard({ t, call }) {
           {block("json", t("mcp.json"), setup.json)}
           <div className="mgr-buttons left"><button type="button" className="copy-btn" onClick={() => setMade(null)}>{t("mcp.done")}</button></div>
         </div>}
-        {!form && !made && <div className="mgr-buttons left"><button id="mcp-new" className="copy-btn" disabled={busy || v.tokens.length >= v.max_tokens} onClick={() => { setForm({ name: "", days: "90", hosts: "" }); setErr(""); }}>{t("mcp.new")}</button></div>}
+        {!form && !made && <div className="mgr-buttons left"><button id="mcp-new" className="copy-btn" disabled={busy || v.tokens.length >= v.max_tokens} onClick={() => { setForm({ name: "", days: "90", hosts: "", propose: false }); setErr(""); }}>{t("mcp.new")}</button></div>}
         {form && <form className="mgr-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (form.name.trim() && !busy) make(); }}>
           <div className="mgr-row2">
             <label className="ml"><span>{t("mcp.tokenName")}</span><input id="mcp-name" type="text" maxLength={40} value={form.name} disabled={busy} placeholder="Claude Code" onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
@@ -3509,13 +3523,16 @@ function McpCard({ t, call }) {
           </div>
           <label className="ml"><span>{t("mcp.hosts")}</span><input id="mcp-hosts" type="text" value={form.hosts} disabled={busy} spellCheck="false" placeholder="192.168.1.50" onChange={(e) => setForm({ ...form, hosts: e.target.value })} /></label>
           <p className="set-hint dim">{t("mcp.hostsHint")}</p>
+          <label className="mgr-check"><input id="mcp-propose" type="checkbox" checked={form.propose} disabled={busy} onChange={(e) => setForm({ ...form, propose: e.target.checked })} /> {t("mcp.propose")}</label>
+          <p className="set-hint dim">{t("mcp.proposeHint")}</p>
           <div className="mgr-buttons left">
             <button id="mcp-make" type="submit" className="sys-refresh" disabled={busy || !form.name.trim()}>{t("mcp.make")}</button>
             <button type="button" className="copy-btn" disabled={busy} onClick={() => { setForm(null); setErr(""); }}>{t("common.cancel")}</button>
           </div>
         </form>}
-        <details className="mcp-tools"><summary>{t("mcp.tools").replace("{n}", v.tools.length)}</summary>
-          <p>{v.tools.map((x) => { const k = "mcp.t." + x.name, s = t(k); return s === k ? x.title : s; }).join("、")}</p>
+        <details className="mcp-tools"><summary>{t("mcp.tools").replace("{n}", v.tools.filter((x) => !x.proposes).length)}</summary>
+          <p>{v.tools.filter((x) => !x.proposes).map(toolName).join("、")}</p>
+          <p>{t("mcp.proposeOnly")}{v.tools.filter((x) => x.proposes).map(toolName).join("、")}</p>
           {!v.tools.some((x) => x.needs === "netflow") && <p className="set-hint dim">{t("mcp.morePlugins")}</p>}</details>
       </>}
       {err && <p className="set-hint err" title={err}>{say(err)}</p>}
@@ -3821,7 +3838,7 @@ function FactoryResetCard({ t, call, me }) {
   );
 }
 
-function SettingsView({ t, call, me }) {
+function SettingsView({ t, call, me, onAi }) {
   const [p, setP] = useState(null);
   const [ver, setVer] = useState("");
   const [msg, setMsg] = useState("");
@@ -3846,7 +3863,7 @@ function SettingsView({ t, call, me }) {
       {admin && <SignInServerCard t={t} call={call} />}
       {admin && <FeedCard t={t} call={call} />}
       {admin && <ProbeCard t={t} call={call} />}
-      {admin && <McpCard t={t} call={call} />}
+      {admin && <McpCard t={t} call={call} onAi={onAi} />}
       <div className="sys-card mgr-span2">
         <h3 className="sys-card-title">{t("set.policy")}</h3>
         <p className="set-hint">{t("set.policyLead")}</p>

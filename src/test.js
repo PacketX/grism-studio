@@ -6317,6 +6317,33 @@ group("manager: formatting and forms");
     check("mcp: every question has its name in both languages", names.every((n) => zh("mcp.t." + n) !== "mcp.t." + n && en("mcp.t." + n) !== "mcp.t." + n), names.length);
     check("mcp: how long a token lasts", MG.MCP_DAYS.every((d) => zh("mcp.d" + d) !== "mcp.d" + d && en("mcp.d" + d) !== "mcp.d" + d));
   }
+  {
+    const zh = makeMT("zh-TW"), en = makeMT("en"), py = "/data/grism-manager/grism_manager/proposals.py";
+    const c = { filters: { added: ["101"], removed: ["7"], changed: [] }, outputs: { added: [], removed: [], changed: ["2"] }, inputs: { added: 0, removed: 0 }, actions: { added: 1, removed: 0 },
+      chains: { added: ["P0", "P0", "P3"], removed: ["P0", "P2"] }, lost_ports: ["P2"], new_ports: ["P3"] };
+    const d = MG.proposalDoes(c, zh);
+    check("proposals: what a change does, a lost ingress first", d.map((x) => x.text).join(" | ") === "這個檔案裡不再有 P2 的鏈結:從這裡進來的封包會被丟棄 | 新增篩選器:F101 | 移除篩選器:F7 | 修改輸出:O2 | 修改鏈結(入口):P0 | 新增鏈結(入口):P0、P3 | 移除鏈結(入口):P2 | 埠動作:新增 1、移除 0"
+      && d.filter((x) => x.bad).length === 3, d.map((x) => x.text).join(" | "));
+    check("proposals: only comments changed", MG.proposalDoes({ filters: {}, outputs: {}, chains: {}, inputs: {}, actions: {} }, zh)[0].text === "只有註解、空白或順序不同" && MG.proposalDoes(null, zh).length === 0);
+    check("proposals: which packets", MG.captureWhat({ ip: "10.0.0.1", peer: "10.0.0.2", l4port: 443 }, zh) === "10.0.0.1 與 10.0.0.2 之間 · TCP 或 UDP 埠 443" && MG.captureWhat({}, zh) === "全部" && MG.captureWhat({ filter: "F9" }, en).includes("F9"));
+    check("proposals: time left", MG.fmtLeft(0) === "0:00" && MG.fmtLeft(59.2) === "1:00" && MG.fmtLeft(7199) === "1:59:59" && MG.fmtLeft(-4) === "0:00");
+    const src = existsSync(py) ? readFileSync(py, "utf8") : "", W = (x) => MG.proposalWhy(x, zh, "zh-TW");
+    // what the manager can say to the person who decides: every one of them has its Chinese
+    const said = ["nobody decided in time", "nobody kept it in time", "kept on the node itself", "kept on the node itself by packetx", "taken back by admin", "taken back on the node itself", "rolled back on request by packetx", "the node runs the file from before again",
+      "it did not reach the node (timed out)", "run.xml on Q8 is neither the old one nor the proposed one: somebody changed it meanwhile", "run.xml on Q8 was changed after this was proposed: the AI tool has to look at it again",
+      "the packet engine did not load it: filter `F7` not exist", "stopped by GRISM Manager at 1,234 MB, before H1 is full", "stopped by admin", "the node refused it: HTTP 400", "the node took it without holding it: an older web API. Look at its configuration",
+      "H1 on Q8 is not there any more", "H1 on Q8 has room for only 12 MB now: make room first", "the node has not answered since (timed out): look at it", "this proposal is refused already", "this proposal is done: there is nothing to keep or take back",
+      "this capture is not running", "proposal 4 is still going on on Q8: finish that first", "on Q8 another change (run.xml) still waits to be kept or taken back: finish that first", "Q8 is being worked on (firmware): try again afterwards", "Q8 is offline",
+      "there is no such node any more", "no such proposal", "timed out; it takes the change back by itself when the time is up", "timed out; whether the capture started is not known", "already so before the change: chain 1: x"];
+    check("proposals: the manager's words in Chinese", said.every((x) => /[\u4e00-\u9fff]/.test(W(x)) && MG.proposalWhy(x, en, "en") === x), said.filter((x) => !/[\u4e00-\u9fff]/.test(W(x))).join(" | "));
+    check("proposals: ... and they are the manager's words", !src || ["nobody decided in time", "nobody kept it in time", "kept on the node itself", "from before again", "is neither the old one nor the proposed one", "was changed after this was proposed: the AI tool has to look at it again",
+      "the packet engine did not load it: ", "before {s['storage']} is full", "the node took it without holding it", "is not there any more", "has room for only", "has not answered since", "there is nothing to keep or take back", "this capture is not running",
+      "is still going on on", "still waits to be kept or taken back: finish that first", "is being worked on", "no such node any more", "when the time is up", "whether the capture started is not known", "already so before the change: "].every((x) => src.includes(x)));
+    check("proposals: what the node refuses, in Chinese too", W("the node refused it: chain 1 (P0): refers to a filter that is not defined: F9").includes("F9") && !W("the node refused it: chain 1 (P0): refers to a filter that is not defined: F9").includes("refers"));
+    check("proposals: every state has its word", ["waiting", "applying", "holding", "running", "done", "reverted", "refused", "withdrawn", "expired", "stale", "stopped", "failed"].every((x) => zh("pp.s." + x) !== "pp.s." + x && en("pp.s." + x) !== "pp.s." + x) && MG.PROPOSAL_HOLDS.every((x) => zh("pp.h" + x) !== "pp.h" + x));
+    check("proposals: the bell leads there", MG.noticeGo({ source: "work", kind: "work.ai", node_id: 2 }, () => false, 5).tab === "proposals" && MG.noticeGo({ source: "work", kind: "work.ai" }, () => false, 1).tab === "events"
+      && MG.noticeWords({ kind: "work.ai", source: "work", node: "Q8", data: { who: "claude", what: "config", state: "holding" } }, zh).title === "Q8:變更試行中,等待保留");
+  }
   check("ago", MG.fmtAgo(100, 130) === "30 s" && MG.fmtAgo(100, 100 + 3600 * 2) === "2 h" && MG.fmtAgo(0, 5) === ""
     && MG.fmtAgo(200, 100) === "0 s");
   check("time stamp", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(MG.fmtTime(1794464400)) && MG.fmtTime(0) === "");
