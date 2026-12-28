@@ -6270,6 +6270,7 @@ group("manager: formatting and forms");
   check("feed: what a sync is at", JSON.stringify(MG.feedStep("count 12/2558")) === '{"what":"count","n":"12/2558"}' && MG.feedStep("domains").what === "domains" && MG.feedStep("") === null && MG.feedStep("threats 812/2177").n === "812/2177");
   check("feed: what the threat lists cost", MG.feedThreatPoints({}) === 2500 && MG.feedThreatPoints({ threat_rows: 2174826, threat_lists: [] }) === 2502
     && MG.feedThreatPoints({ threat_rows: 9, threat_lists: [{ points: 1907 }, { points: 564 }] }) === 2471 && MG.feedError("the threat lists need 1 GB of free disk space on this host").key === "feed.e.disk");
+  check("plugins: a CPU without AVX2 is said in the page's words", MG.pluginError("the host install step failed: ClickHouse needs a CPU with AVX2, and this host shows none").key === "pl.e.avx2" && MG.pluginError("x") === null);
   check("feed: the manager's words", MG.feedError("the Feed refused this key").key === "feed.e.key" && MG.feedError("the Feed refused the API key").key === "feed.e.key"
     && MG.feedError("the Feed's points are used up until 2026-12-17 08:00").until === "2026-12-17 08:00" && MG.feedError("https://x is not answering: timeout").key === "feed.e.down"
     && MG.feedError("boom") === null);

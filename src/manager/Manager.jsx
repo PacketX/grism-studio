@@ -3977,12 +3977,14 @@ function PluginsView({ t, call, lang, onChange }) {
                     : p.running ? <span className="mgr-badge">{t("pl.running")}</span>
                       : p.enabled ? <span className="mgr-badge warn">{t("pl.notRunning")}</span> : <span className="mgr-badge">{t("pl.disabled")}</span>}
                   {hostState(p)}
-                  {p.error && <div className="mgr-bad mgr-plugin-err">{p.error}</div>}
+                  {p.error && <div className="mgr-bad mgr-plugin-err">{M.pluginError(p.error) ? t(M.pluginError(p.error).key) : p.error}</div>}
                 </td>
                 <td className="mgr-plugin-actions">
                   {!p.removing && (p.enabled
                     ? <button className="ws-btn" disabled={!!busy} onClick={() => act("disable", () => call(`/api/v1/plugins/${p.name}/disable`, { method: "POST" }))}>{t("pl.disable")}</button>
                     : <button className="ws-btn" disabled={!!busy} onClick={() => act("enable", () => call(`/api/v1/plugins/${p.name}/enable`, { method: "POST" }))}>{t("pl.enable")}</button>)}
+                  {!p.removing && p.enabled && p.host && p.host.action === "install" && p.host.state === "failed" && <button className="ws-btn" disabled={!!busy}
+                    onClick={() => act("enable", () => call(`/api/v1/plugins/${p.name}/enable`, { method: "POST" }))}>{t("pl.again")}</button>}
                   {!p.removing && <button className="ws-btn" disabled={!!busy} onClick={() => { setRemoving(p); setPurge(false); setForce(false); }}>{t("pl.remove")}</button>}
                   {p.host_steps && p.host_steps.length > 0 && <button className="ws-btn" onClick={() => showLog(p.name)}>{t("pl.hostLog")}</button>}
                 </td>
