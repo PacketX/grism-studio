@@ -202,20 +202,23 @@ export function feedEdit(v, f) {
 }
 
 /** What the active queries' card would save: the networks one to a line (commas and spaces too), or no body when nothing changed. */
-export const PROBE_KINDS = ["certs", "tls", "ssh", "macs", "names"];      // what is asked of the networks named; a platform's machines are asked of the platform
+export const PROBE_KINDS = ["certs", "tls", "ssh", "macs", "names", "snmp"];      // what is asked of the networks named; a platform's machines are asked of the platform
 export function probeEdit(v, f) {
   const list = (x) => [...new Set(String(x || "").split(/[\s,;]+/).filter(Boolean))];
   const nets = list(f.nets), skip = list(f.skip), dns = list(f.dns), on = Object.fromEntries(PROBE_KINDS.map((k) => [k, !!f[k]]));
   const needsNets = PROBE_KINDS.some((k) => on[k]) && !nets.length;
   const same = PROBE_KINDS.every((k) => on[k] === !!v[k]) && nets.join() === v.nets.join() && skip.join() === v.skip.join() && dns.join() === (v.dns || []).join();
-  return { nets, skip, dns, needsNets, body: same || needsNets ? null : { ...on, nets, skip, dns } };
+  // the communities saved are never shown: a line typed here takes the place of all of them (a community may hold a space or a comma)
+  const communities = [...new Set(String(f.communities || "").split("\n").map((x) => x.trim()).filter(Boolean))];
+  const needsCommunity = on.snmp && !communities.length && !v.communities_set;
+  return { nets, skip, dns, needsNets, needsCommunity, body: (same && !communities.length) || needsNets || needsCommunity ? null : { ...on, nets, skip, dns, ...(communities.length ? { communities } : {}) } };
 }
 
 /** The manager's words on such settings, as a text key and what goes into it; null for anything else. */
 export function probeError(text) {
   const x = String(text || ""), one = /^(.+): (not an address or a|too large a) network$/.exec(x), m = (re) => (re.exec(x) || [])[1];
   if (one) return { key: one[2].startsWith("not") ? "probe.e.form" : "probe.e.large", x: one[1] };
-  for (const [re, key] of [[/at least one network/, "probe.e.nets"], [/^at most \d+ networks/, "probe.e.many"], [/^at most \d+ DNS servers/, "probe.e.dnsMany"], [/refused this account/, "vmp.e.login"], [/may not read the virtual machines/, "vmp.e.perm"],
+  for (const [re, key] of [[/at least one network/, "probe.e.nets"], [/^at most \d+ networks/, "probe.e.many"], [/^at most \d+ DNS servers/, "probe.e.dnsMany"], [/^an SNMP community first/, "probe.e.community"], [/^at most \d+ SNMP communities/, "probe.e.communityMany"], [/^an SNMP community has at most/, "probe.e.communityLong"], [/refused this account/, "vmp.e.login"], [/may not read the virtual machines/, "vmp.e.perm"],
     [/is no VMware ESXi or vCenter/, "vmp.e.notVmware"], [/is no Proxmox VE/, "vmp.e.notProxmox"], [/in the list already/, "vmp.e.twice"], [/takes an API token/, "vmp.e.token"], [/an account and its password/, "vmp.e.account"], [/^at most \d+ platforms/, "vmp.e.many"]]) if (re.test(x)) return { key };
   for (const [re, key] of [[/^(.+): not the address of a DNS server$/, "probe.e.dns"], [/^(.+): not a host name or an address$/, "vmp.e.address"], [/^(.+) shows another certificate/, "vmp.e.cert"], [/^(.+) is not answering in time$/, "vmp.e.down"], [/^cannot reach (\S+?):? /, "vmp.e.down"]]) if (m(re) !== undefined) return { key, x: m(re) };
   return null;

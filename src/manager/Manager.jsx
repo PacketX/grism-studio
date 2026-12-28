@@ -3301,7 +3301,7 @@ function FeedCard({ t, call }) {
 /* The manager's own questions to the network's hosts (manager 0.32.0, probe.py): off by default, and only the networks named here. */
 function ProbeCard({ t, call }) {
   const [v, setV] = useState(null);
-  const [form, setForm] = useState(null);         // {certs, tls, ssh, macs, names, nets, skip, dns} as typed; null: as saved
+  const [form, setForm] = useState(null);         // {certs, tls, ssh, macs, names, snmp, nets, skip, dns, communities} as typed; null: as saved
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -3319,7 +3319,7 @@ function ProbeCard({ t, call }) {
   }, [running, load]);
   if (gone) return null;
   if (!v) return <div className="sys-card" id="sec-probe"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
-  const f = form || { ...Object.fromEntries(M.PROBE_KINDS.map((k) => [k, !!v[k]])), nets: v.nets.join("\n"), skip: v.skip.join("\n"), dns: (v.dns || []).join("\n") };
+  const f = form || { ...Object.fromEntries(M.PROBE_KINDS.map((k) => [k, !!v[k]])), nets: v.nets.join("\n"), skip: v.skip.join("\n"), dns: (v.dns || []).join("\n"), communities: "" };
   const set = (x) => { setForm({ ...f, ...x }); setMsg(""); setErr(""); };
   const edit = M.probeEdit(v, f);
   const act = async (path, method, body, done) => {
@@ -3328,7 +3328,7 @@ function ProbeCard({ t, call }) {
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   const say = (x) => { const e = M.probeError(x); return e ? t(e.key).replace("{x}", e.x || "") : x; };
-  const here = v.here.filter((n) => !edit.nets.includes(n)), ready = { certs: v.ready, tls: v.tls_ready, ssh: v.ssh_ready, macs: v.macs_ready, names: v.macs_ready, vms: v.platforms.length > 0 };
+  const here = v.here.filter((n) => !edit.nets.includes(n)), ready = { certs: v.ready, tls: v.tls_ready, ssh: v.ssh_ready, macs: v.macs_ready, names: v.macs_ready, snmp: v.macs_ready, vms: v.platforms.length > 0 };
   const fill = (key, o) => Object.entries(o).reduce((x, [k, n]) => x.replace(`{${k}}`, n), t(key));
   const row = (id, hint, warn) => <>
     <label className="mgr-check"><input id={"probe-" + id} type="checkbox" disabled={busy} checked={f[id]} onChange={(e) => set({ [id]: e.target.checked })} /> {t("probe." + id)}</label>
@@ -3341,6 +3341,7 @@ function ProbeCard({ t, call }) {
     ["ssh", v.last_ssh, "probe.kSsh", (l) => fill("probe.tlsVal", { a: l.asked, r: l.read, f: l.failed }), "probe.sshWhere"],
     ["macs", v.last_macs, "probe.kMacs", (l) => fill("probe.macsVal", { a: l.asked, r: l.read }), "probe.macsWhere"],
     ["names", v.last_names, "probe.kNames", (l) => fill("probe.namesVal", { a: l.asked, r: l.read, d: l.by.dns, n: l.by.netbios, m: l.by.mdns }), "probe.namesWhere"],
+    ["snmp", v.last_snmp, "probe.kSnmp", (l) => fill("probe.snmpVal", { a: l.asked, r: l.read }), "probe.snmpWhere"],
   ].filter(([k, l]) => v[k] && l && l.at);
   return (<>
     <div className="sys-card" id="sec-probe">
@@ -3357,6 +3358,13 @@ function ProbeCard({ t, call }) {
         <label className="ml probe-dns"><span>{t("probe.dns")}</span>
           <textarea id="probe-dns" rows={2} spellCheck="false" value={f.dns} placeholder="192.168.1.10" onChange={(e) => set({ dns: e.target.value })} /></label>
         <p className="set-hint dim">{t("probe.dnsHint")}</p></>)}
+      {v.communities_set !== undefined && row("snmp", "probe.snmpHint", f.snmp && <>
+        {!v.macs_ready && <p className="set-hint warn">{t("probe.needsNetflowSnmp")}</p>}
+        <label className="ml probe-dns"><span>{t("probe.community")}</span>
+          <textarea id="probe-community" rows={2} spellCheck="false" autoComplete="off" value={f.communities} placeholder={v.communities_set ? t("probe.communityKept").replace("{n}", v.communities_set) : ""} onChange={(e) => set({ communities: e.target.value })} /></label>
+        <p className="set-hint dim">{t("probe.communityHint")}</p>
+        {edit.needsCommunity && <p className="set-hint warn">{t("probe.e.community")}</p>}</>)}
+      {!f.snmp && v.communities_set > 0 && <p className="set-hint"><button id="probe-community-clear" type="button" className="copy-btn" disabled={busy} onClick={() => act("/api/v1/settings/probe", "PUT", { snmp: false, communities: [] }, t("common.saved"))}>{t("probe.communityClear")}</button></p>}
       <label className="ml"><span>{t("probe.nets")}</span>
         <textarea id="probe-nets" rows={3} spellCheck="false" value={f.nets} placeholder="192.168.1.0/24" onChange={(e) => set({ nets: e.target.value })} /></label>
       {here.length > 0 && <p className="set-hint dim">{t("probe.here")} {here.map((n) => <button key={n} type="button" className="copy-btn" disabled={busy} onClick={() => set({ nets: [...edit.nets, n].join("\n") })}>+ {n}</button>)}</p>}
