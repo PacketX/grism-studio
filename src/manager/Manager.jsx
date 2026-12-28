@@ -3459,7 +3459,7 @@ function McpCard({ t, call }) {
     catch (e) { setErr(e.message); return null; } finally { setBusy(false); }
   };
   const make = async () => {
-    const r = await act("/api/v1/settings/mcp/tokens", "POST", { name: form.name, days: form.days ? Number(form.days) : null, hosts: form.hosts.split(/[\s,;]+/).filter(Boolean) });
+    const r = await act("/api/v1/settings/mcp/tokens", "POST", { name: form.name, days: form.days ? Number(form.days) : null, hosts: form.hosts.split(/[\s,;]+/).filter(Boolean), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "" });
     if (r) { setMade({ name: form.name.trim(), token: r.token }); setForm(null); }
   };
   const renew = async () => {
@@ -3491,7 +3491,7 @@ function McpCard({ t, call }) {
         <p className="set-hint dim">{t("mcp.tokenNote")}</p>
         {v.tokens.length > 0 && <ul className="vmp-list" id="mcp-tokens">{v.tokens.map((k) => <li key={k.id}>
           <div><b>{k.name}</b><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("mcp.dropAsk").replace("{x}", k.name))) { act(`/api/v1/settings/mcp/tokens/${k.id}`, "DELETE"); setMade(null); } }}>{t("mcp.drop")}</button></div>
-          <div className="mgr-dim"><span className="mono">…{k.hint}</span> · <span className={k.expired ? "mcp-over" : undefined}>{k.expires ? fill(k.expired ? "mcp.over" : "mcp.until", { d: M.fmtTime(k.expires).slice(0, 10) }) : t("mcp.noEnd")}</span>{k.hosts.length > 0 && <> · {t("mcp.from").replace("{x}", k.hosts.join("、"))}</>}</div>
+          <div className="mgr-dim"><span className="mono">…{k.hint}</span> · <span className={k.expired ? "mcp-over" : undefined}>{k.expires ? fill(k.expired ? "mcp.over" : "mcp.until", { d: M.fmtTime(k.expires).slice(0, 10) }) : t("mcp.noEnd")}</span>{k.tz && <> · {t("mcp.tz").replace("{x}", k.tz)}</>}{k.hosts.length > 0 && <> · {t("mcp.from").replace("{x}", k.hosts.join("、"))}</>}</div>
           <div className="mgr-dim">{k.last_used ? fill("mcp.used", { n: Number(k.calls || 0).toLocaleString(), at: M.fmtTime(k.last_used), ip: k.last_ip }) : t("mcp.unused")}{k.client && <> · {k.client}</>}</div></li>)}</ul>}
         {made && <div className="mcp-made" id="mcp-made" role="status">
           <p className="set-hint"><b>{t("mcp.made").replace("{name}", made.name)}</b></p>
