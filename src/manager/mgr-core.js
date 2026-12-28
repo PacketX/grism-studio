@@ -227,7 +227,8 @@ export function probeError(text) {
 
 /** What the manager says of a plugin that failed, as a text key; null for anything else. */
 export const pluginError = (text) => (/ClickHouse needs a CPU with AVX2/.test(String(text || "")) ? { key: "pl.e.avx2" }
-  : /does not reach packages\.clickhouse\.com/.test(String(text || "")) ? { key: "pl.e.noNet" } : null);
+  : /does not reach packages\.clickhouse\.com/.test(String(text || "")) ? { key: "pl.e.noNet" }
+    : /no licence, and this version of the plugin/.test(String(text || "")) ? { key: "pl.e.license" } : null);
 
 /** The manager's words on a Feed that failed, as a text key and what goes into it; null for anything else. */
 export function feedError(text) {
@@ -744,6 +745,7 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
   if (k.startsWith("work.")) {
     const what = has("nt.w." + k.slice(5));
     if (!what) return own;
+    if (k === "work.license") return { title: fill(t("nt.w.license" + (["trial", "grace", "expired"].includes(d.state) ? "." + d.state : "")), { plugin: PAID_NAMES[d.plugin] || d.plugin, n: d.days }), detail: "" };
     if (k === "work.ai") return { title: fill(t(d.state === "holding" ? "nt.w.ai.keep" : d.what === "capture" ? "nt.w.ai.cap" : "nt.w.ai"), { node, who: d.who || "" }), detail: "" };
     const more = k === "work.firmware" && d.to ? `${d.from || "?"} → ${d.to}` : k.startsWith("work.login") ? (d.who ? fill(t("nt.w.who"), { who: d.who }) : "") : k === "work.config" ? d.what || "" : d.why || "";
     return { title: fill(what, { node: node || d.plugin || "", ip: d.ip || "", who: d.who || "", plugin: d.plugin || "" }).trim(), detail: more };
@@ -755,7 +757,7 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
 export const NOTICE_GROUPS = [
   { id: "node", items: ["node.offline", "node.error", "node.auth", "node.cert", ...["cpu", "memory", "disk", "temperature", "fan", "psu", "service_down", "grism_zombie", "in_drops", "out_drops", "rx_queue",
     "port_errors", "link_down", "optics", "flow_table", "mec_table", "list_load", "icmp", "certificate", "other"].map((r) => "alert." + r)] },
-  { id: "work", items: ["work.ai", "work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
+  { id: "work", items: ["work.license", "work.ai", "work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
   { id: "host", items: ["disk", "space", "memory", "temp", "hw", "service", "time", "card"].map((x) => "host." + x) },
   { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "other"].map((x) => "netflow." + x) },
   { id: "threat", needs: ["netflow", "syslog"], items: ["threat.out"], level: "threat" },
@@ -769,6 +771,40 @@ export const noticeItemTag = (id) => (id.startsWith("alert.") && GRISMA_RULES.in
 /** A card's own tick: "all", "none" or "some" of its items. */
 export const noticeGroupState = (g, on) => { const n = g.items.filter((i) => on[i]).length; return n === 0 ? "none" : n === g.items.length ? "all" : "some"; };
 
+/* The paid plugins' licences (manager 0.40.0, license.py). `st` is a plugin's {state, days, until, was}. */
+export const PAID_NAMES = { netflow: "NetFlow", syslog: "Syslog" };
+const licDay = (ts) => { const d = new Date((ts - 1) * 1000), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+/** {key, x: {n, d}, tone} of a plugin's licence, for its row and its card; null for a free one. */
+export function licenseState(st) {
+  if (!st || st.state === "free") return null;
+  const x = { n: st.days, d: st.until ? licDay(st.until) : "" };
+  if (st.state === "licensed") return st.until ? { key: st.days <= 30 ? "lic.s.left" : "lic.s.until", x, tone: st.days <= 30 ? "warn" : "ok" } : { key: "lic.s.good", x, tone: "ok" };
+  if (st.state === "grace") return { key: "lic.s.grace", x, tone: "bad" };
+  if (st.state === "trial") return { key: st.until ? "lic.s.trial" : "lic.s.canTry", x, tone: st.until && st.days <= 7 ? "warn" : "" };
+  return { key: st.was === "trial" ? "lic.s.trialOver" : "lic.s.over", x, tone: "bad" };
+}
+/** What stands over a plugin's own page: only what somebody has to know now. */
+export function licenseStrip(st) {
+  if (!st) return null;
+  const x = { n: st.days, d: st.until ? licDay(st.ended || st.until) : "" };
+  if (st.state === "expired") return { key: st.was === "trial" ? "lic.strip.trialOver" : "lic.strip.over", x, tone: "bad" };
+  if (st.state === "grace") return { key: "lic.strip.grace", x, tone: "warn" };
+  if (st.days !== null && st.until && st.days <= 7) return { key: st.state === "trial" ? "lic.strip.trial" : "lic.strip.soon", x, tone: "warn" };
+  return null;
+}
+/** The manager's refusal of a licence, in the page's words; null for one it does not know. */
+export function licenseError(msg) {
+  const s = String(msg || ""), id = (s.match(/^licence (\S+) /) || [])[1] || "";
+  let m;
+  if ((m = s.match(/is for another host \((.+)\); this one is (\S+)$/))) return { key: "lic.e.host", x: { id, x: m[1], h: m[2] } };
+  if ((m = s.match(/ ended on (\S+)$/))) return { key: "lic.e.ended", x: { id, d: m[1] } };
+  if (/ is here already$/.test(s)) return { key: "lic.e.dup", x: { id } };
+  if (/to be pasted whole$/.test(s)) return { key: "lic.e.cut", x: {} };
+  if (/signature does not verify/.test(s)) return { key: "lic.e.sig", x: {} };
+  if (/does not know: update the manager$/.test(s)) return { key: "lic.e.newer", x: {} };
+  return /no licence in this text|too long|at most|not a licence/.test(s) ? { key: "lic.e.none", x: {} } : null;
+}
+
 /** Where a click on a notice leads: {tab, node} or a plugin's page with the place in it; the event log when that plugin is not there
     or the page is not this account's (`priv`). */
 export function noticeGo(n, running, priv = 15) {
@@ -777,7 +813,7 @@ export function noticeGo(n, running, priv = 15) {
   if (n.source === "host") return { tab: "host" };
   if (n.source === "work") {
     if (n.kind === "work.ai") return { tab: priv >= 5 ? "proposals" : "events" };
-    const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.login.manager": "audit" }[n.kind];
+    const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.license": "plugins", "work.login.manager": "audit" }[n.kind];
     return page ? { tab: priv >= 15 ? page : "events" } : n.node_id ? { tab: "nodes", node: n.node_id } : { tab: "events" };
   }
   if (n.source === "behaviour" && running("netflow")) return px("netflow", "behaviour", { host: n.subject });

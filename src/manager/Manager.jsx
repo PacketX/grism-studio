@@ -196,6 +196,7 @@ export default function Manager() {
                   {jumps.map((c) => <button key={c.t} type="button" className="cj-chip" onClick={() => { setSeekMiss(""); setSeek({ s: tab, t: c.t, smooth: true }); }}>{settingText(c.t, t)}</button>)}
                 </nav>
               )}
+              {tab.startsWith("px:") && <LicenseStrip t={t} L={L} plugin={plugins.find((p) => "px:" + p.name === tab)} admin={admin} onGo={() => { setTab("plugins"); setSeek({ s: "plugins", t: "lic.title" }); }} />}
               {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} />}
               {searchOpen && inSettings && <SettingsSearch t={t} lang={lang === "zh-TW" ? "zh-TW" : "en"} needs={needs} query={setQ} setQuery={setSetQ} other={makeMT} list={MGR_SETTINGS} sections={MGR_SECTIONS}
                 onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
@@ -3910,6 +3911,67 @@ function verCmp(a, b) {
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
   return 0;
 }
+/* The paid plugins' licences (manager 0.40.0; the user, 2026-12-28): this host's code, what is entered, and where one is entered */
+const fillX = (s, x) => Object.entries(x || {}).reduce((a, [k, v]) => a.replace(`{${k}}`, v), s);
+function LicenseCard({ t, call, onChange }) {
+  const [v, setV] = useState(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState("");
+  const [copied, setCopied] = useState(false);
+  const fileRef = useRef(null);
+  const load = useCallback(() => call("/api/v1/license", { background: true }).then(setV).catch((e) => setErr(e.message)), [call]);
+  useEffect(() => { load(); }, [load]);
+  if (!v) return <div className="sys-card" id="sec-license"><h3 className="sys-card-title">{t("lic.title")}</h3><p className="mgr-dim">{err || t("app.loading")}</p></div>;
+  const act = async (path, opts, done) => {
+    setBusy(true); setErr(""); setMsg("");
+    try { const r = await call(path, opts); setV(r); done?.(r); onChange(); }
+    catch (e) { const m = M.licenseError(e.message); setErr(m ? fillX(t(m.key), m.x) : e.message); }
+    finally { setBusy(false); }
+  };
+  const add = (s) => act("/api/v1/license", { method: "POST", body: { text: s.slice(0, 20000) } }, (r) => { setText(""); setMsg(t("lic.added").replace("{x}", r.added)); });
+  const pick = async (f) => { if (fileRef.current) fileRef.current.value = ""; add(await f.slice(0, 20000).text() || " "); };
+  const copy = async () => { try { await navigator.clipboard.writeText(v.host); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* it can be selected */ } };
+  return (
+    <div className="sys-card" id="sec-license">
+      <h3 className="sys-card-title">{t("lic.title")}</h3>
+      <p className="set-hint">{fillX(t("lic.lead"), { trial: v.trial_days, grace: v.grace_days })}</p>
+      <dl className="mgr-kv lic-kv">
+        {Object.entries(v.plugins).map(([n, st]) => { const s = M.licenseState(st); return s && <Fragment key={n}><dt>{M.PAID_NAMES[n] || n}</dt><dd className={"lic-state " + s.tone} data-plugin={n}>{fillX(t(s.key), s.x)}</dd></Fragment>; })}
+        <dt>{t("lic.host")}</dt><dd><span className="mono" id="lic-host">{v.host}</span> <button type="button" className="copy-btn" onClick={copy}>{t(copied ? "mcp.copied" : "mcp.copy")}</button></dd>
+      </dl>
+      <p className="set-hint dim">{t("lic.hostNote")}</p>
+      <h4 className="mcp-h">{t("lic.have")}</h4>
+      {v.licenses.length === 0 ? <p className="mgr-dim">{t("lic.none")}</p> : (
+        <ul className="vmp-list" id="lic-list">{v.licenses.map((l) => <li key={l.id}>
+          <div><b>{l.customer}</b><button className="del" disabled={busy} onClick={() => { if (window.confirm(t("lic.dropAsk").replace("{x}", l.id))) act(`/api/v1/license/${encodeURIComponent(l.id)}`, { method: "DELETE" }); }}>{t("lic.drop")}</button></div>
+          <div className="mgr-dim"><span className="mono">{l.id}</span> · {l.plugins.map((p) => M.PAID_NAMES[p] || p).join("、")} · <span className={l.ended ? "mcp-over" : undefined}>{l.until ? t(l.ended ? "lic.ended" : "lic.till").replace("{d}", l.until) : t("lic.good")}</span>{!l.here && <> · <span className="mcp-over">{t("lic.elsewhere")}</span></>}</div></li>)}</ul>)}
+      <form className="mgr-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !busy) add(text); }}>
+        <label className="ml"><span>{t("lic.paste")}</span><textarea id="lic-text" className="mono" rows={4} spellCheck="false" value={text} disabled={busy} placeholder="GML1.…" onChange={(e) => setText(e.target.value)} /></label>
+        <div className="mgr-buttons left">
+          <button id="lic-add" type="submit" className="sys-refresh" disabled={busy || !text.trim()}>{t("lic.add")}</button>
+          <button type="button" className="copy-btn" disabled={busy} onClick={() => fileRef.current?.click()}>{t("lic.file")}</button>
+          <input id="lic-file" ref={fileRef} type="file" accept=".lic,.txt,text/plain" hidden onChange={(e) => { const f = e.target.files[0]; if (f) pick(f); }} />
+        </div>
+      </form>
+      {msg && <p className="set-hint"><span className="mgr-ok" id="lic-msg">{msg}</span></p>}
+      {err && <p className="set-hint err" id="lic-err">{err}</p>}
+    </div>
+  );
+}
+function LicenseTag({ t, st }) {
+  const s = M.licenseState(st);
+  return s && <div className={"mgr-plugin-err lic-state " + s.tone}>{fillX(t(s.key), s.x)}</div>;
+}
+/* over a paid plugin's own page, when its licence is about to end or has */
+function LicenseStrip({ t, L, plugin, admin, onGo }) {
+  const s = M.licenseStrip(plugin?.license);
+  if (!s) return null;
+  return <div className={"lic-strip " + s.tone} role="status"><span>{fillX(t(s.key), { ...s.x, p: M.PAID_NAMES[plugin.name] || plugin.title?.[L] || plugin.name })}</span>
+    {admin ? <button type="button" className="copy-btn" onClick={onGo}>{t("lic.strip.go")}</button> : <span className="mgr-dim">{t("lic.strip.ask")}</span>}</div>;
+}
+
 function PluginsView({ t, call, lang, onChange }) {
   const L = lang === "zh-TW" ? "zh" : "en";
   const lbl = (o) => (o && (o[L] || o.en)) || "";
@@ -3959,6 +4021,7 @@ function PluginsView({ t, call, lang, onChange }) {
   const available = (data && data.available) || [];
   return (
     <section className="mgr-pane mgr-plugins-pane">
+      <div className="mgr-plugins-col">
       <div className="sys-card">
         <h3 className="sys-card-title">{t("pl.installed")}</h3>
         <p className="set-hint">{t("pl.lead")}</p>
@@ -3977,6 +4040,7 @@ function PluginsView({ t, call, lang, onChange }) {
                     : p.running ? <span className="mgr-badge">{t("pl.running")}</span>
                       : p.enabled ? <span className="mgr-badge warn">{t("pl.notRunning")}</span> : <span className="mgr-badge">{t("pl.disabled")}</span>}
                   {hostState(p)}
+                  <LicenseTag t={t} st={p.license} />
                   {p.error && <div className="mgr-bad mgr-plugin-err">{M.pluginError(p.error) ? t(M.pluginError(p.error).key) : p.error}</div>}
                 </td>
                 <td className="mgr-plugin-actions">
@@ -3992,6 +4056,8 @@ function PluginsView({ t, call, lang, onChange }) {
           </table></div>
         )}
       </div>
+      <LicenseCard t={t} call={call} onChange={() => { load(); onChange(); }} />
+      </div>
       <div className="sys-card">
         <h3 className="sys-card-title">{t("pl.available")}</h3>
         {data && available.length === 0 && <p className="mgr-dim">{t("pl.noneAvailable")}</p>}
@@ -4003,6 +4069,7 @@ function PluginsView({ t, call, lang, onChange }) {
                   <b>{lbl(a.title)}</b> <span className="mgr-dim">{a.version}</span>
                   {a.source === "upload" && <span className="mgr-tag">{t("pl.fromUpload")}</span>}
                   <div className="mgr-dim mgr-plugin-desc">{lbl(a.description)}</div>
+                  {!a.installed && <LicenseTag t={t} st={a.license} />}
                   {a.host_note && <div className="mgr-dim mgr-plugin-desc">{t("pl.hostNote")} {lbl(a.host_note)}</div>}
                 </div>
                 <span className="mgr-plugin-actions">

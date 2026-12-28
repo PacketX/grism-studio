@@ -6270,6 +6270,27 @@ group("manager: formatting and forms");
   check("feed: what a sync is at", JSON.stringify(MG.feedStep("count 12/2558")) === '{"what":"count","n":"12/2558"}' && MG.feedStep("domains").what === "domains" && MG.feedStep("") === null && MG.feedStep("threats 812/2177").n === "812/2177");
   check("feed: what the threat lists cost", MG.feedThreatPoints({}) === 2500 && MG.feedThreatPoints({ threat_rows: 2174826, threat_lists: [] }) === 2502
     && MG.feedThreatPoints({ threat_rows: 9, threat_lists: [{ points: 1907 }, { points: 564 }] }) === 2471 && MG.feedError("the threat lists need 1 GB of free disk space on this host").key === "feed.e.disk");
+  {
+    const now = Math.floor(new Date(2027, 0, 11).getTime() / 1000), say = (st) => { const r = MG.licenseState(st); return r && [r.key, r.x.n, r.x.d, r.tone].join(); };
+    check("licence: a free plugin says nothing", MG.licenseState({ state: "free" }) === null && MG.licenseState(undefined) === null && MG.licenseStrip({ state: "free", days: null }) === null);
+    check("licence: each state on its row", JSON.stringify([
+      { state: "licensed", days: null, until: null }, { state: "licensed", days: 200, until: now }, { state: "licensed", days: 30, until: now }, { state: "grace", days: 12, until: now },
+      { state: "trial", days: 30, until: null }, { state: "trial", days: 20, until: now }, { state: "trial", days: 7, until: now }, { state: "expired", days: 0, until: now, was: "trial" }, { state: "expired", days: 0, until: now, was: "license" },
+    ].map(say)) === JSON.stringify(["lic.s.good,,,ok", "lic.s.until,200,2027-01-10,ok", "lic.s.left,30,2027-01-10,warn", "lic.s.grace,12,2027-01-10,bad", "lic.s.canTry,30,,", "lic.s.trial,20,2027-01-10,", "lic.s.trial,7,2027-01-10,warn",
+      "lic.s.trialOver,0,2027-01-10,bad", "lic.s.over,0,2027-01-10,bad"]));
+    const strip = (st) => MG.licenseStrip(st)?.key;
+    check("licence: over the plugin's page only when it has to be known now", strip({ state: "trial", days: 8, until: now }) === undefined && strip({ state: "trial", days: 7, until: now }) === "lic.strip.trial"
+      && strip({ state: "trial", days: 30, until: null }) === undefined && strip({ state: "licensed", days: 5, until: now }) === "lic.strip.soon" && strip({ state: "licensed", days: null, until: null }) === undefined
+      && strip({ state: "expired", days: 0, until: now, was: "trial" }) === "lic.strip.trialOver" && MG.licenseStrip({ state: "grace", days: 3, until: now + 30 * 86400, ended: now }).x.d === "2027-01-10");
+    const zh = makeMT("zh-TW"), en = makeMT("en"), errs = [["licence PX-1 is for another host (A-B); this one is C-D", "lic.e.host"], ["licence PX-1 ended on 2027-01-10", "lic.e.ended"], ["licence PX-1 is here already", "lic.e.dup"], ["no licence in this text", "lic.e.none"],
+      ["no licence in this text: it begins with GML1 and is to be pasted whole", "lic.e.cut"], ["the licence's signature does not verify: a character of it is missing or changed", "lic.e.sig"], ["the licence is of a kind this manager does not know: update the manager", "lic.e.newer"]];
+    check("licence: the manager's refusals in the page's words", errs.every(([m, k]) => MG.licenseError(m)?.key === k && zh(k) !== k && en(k) !== k) && MG.licenseError("the database is locked") === null
+      && MG.licenseError(errs[0][0]).x.id === "PX-1" && MG.licenseError(errs[0][0]).x.h === "C-D");
+    const py = existsSync("/data/grism-manager/grism_manager/license.py") ? readFileSync("/data/grism-manager/grism_manager/license.py", "utf8") : "";
+    if (py) check("licence: those are the manager's own refusals", ["is for another host (", "; this one is ", " ended on ", " is here already", "is to be pasted whole", "signature does not verify", "does not know: update the manager", "no licence in this text", "too long"].every((x) => py.includes(x)));
+    check("licence: a notice about it", (() => { const n = (state, days) => MG.noticeWords({ source: "work", kind: "work.license", subject: "netflow", data: { plugin: "netflow", state, days } }, zh).title; return n("trial", 3) === "NetFlow:試用還剩 3 天" && n("licensed", 9) === "NetFlow:授權還剩 9 天" && n("expired", 0) === "NetFlow:沒有授權,已停止收集新資料"; })(),
+      MG.noticeWords({ source: "work", kind: "work.license", subject: "netflow", data: { plugin: "netflow", state: "trial", days: 3 } }, zh));
+  }
   check("plugins: a CPU without AVX2 is said in the page's words", MG.pluginError("the host install step failed: ClickHouse needs a CPU with AVX2, and this host shows none").key === "pl.e.avx2" && MG.pluginError("x") === null
     && MG.pluginError("the host install step failed: this host does not reach packages.clickhouse.com, where ClickHouse comes from").key === "pl.e.noNet");
   check("feed: the manager's words", MG.feedError("the Feed refused this key").key === "feed.e.key" && MG.feedError("the Feed refused the API key").key === "feed.e.key"
@@ -7856,13 +7877,13 @@ group("GRISM-A Studio through GRISM Manager");
   check("manager settings search: every name is a text in both languages", MGR_SETTINGS.flatMap(keysOf).concat(Object.values(MGR_SECTIONS)).every((k) => zh(k) !== k && en(k) !== k), MGR_SETTINGS.flatMap(keysOf).filter((k) => zh(k) === k || en(k) === k));
   // the pages' own source: a card that is not in the index cannot be found
   const src = readFileSync(new URL("./manager/Manager.jsx", import.meta.url), "utf8"), fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\nfunction ", a + 10)); };
-  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "ProbeCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], accounts: ["AccountsView"] };
+  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "ProbeCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView", "LicenseCard"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], accounts: ["AccountsView"] };
   const miss = Object.entries(pages).flatMap(([s, fs]) => fs.flatMap((f) => { const body = fn(f); return body.length < 100 ? [`${f}?`] : [...body.matchAll(/(?:sys-card-title|mgr-h3)"[^>]*>\{t\("([\w.]+)"\)/g)].map((m) => m[1]).filter((k) => !MGR_SETTINGS.some((c) => c.s === s && c.t === k)).map((k) => `${s}: ${k}`); }));
   check("manager settings search: every card of its pages is in the index", miss.length === 0, miss);
   check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS)));
   // the jump row over the cards is the same index
   const { cardsOf } = await import("./manager/mgr-settings-index.js"), row = (s, admin, config = admin) => cardsOf(s, { admin, config }).map((c) => c.t).join();
-  check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.installed,pl.available" && row("accounts", true) === "" && row("nodes", true) === "");
+  check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.installed,lic.title,pl.available" && row("accounts", true) === "" && row("nodes", true) === "");
   check("manager settings: the jump row is only what the account has", row("settings", false) === "set.policy,set.about" && row("files", false) === "" && row("firmware", false) === "" && row("notices", false, true).includes("nt.mutes"));
   const own = fn("SettingsView"), at = (x) => own.indexOf(x);
   check("manager settings: the jump row is in the page's order", (() => { const o = ["<HostSettingsCards", "<SignInServerCard", "<FeedCard", "<ProbeCard", "<McpCard", 't("set.policy")', 't("set.about")', "<FactoryResetCard"].map(at); return o.every((x, i) => x > 0 && (!i || x > o[i - 1]))

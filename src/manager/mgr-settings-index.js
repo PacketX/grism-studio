@@ -21,6 +21,7 @@ export const MGR_SETTINGS = [
   ...NOTICE_GROUPS.map((g) => ({ s: "notices", t: "nt.grp." + g.id, need: "config", n: [`nt.grp.${g.id}.note`], w: "notification bell 通知 鈴鐺 " + NOTICE_WORDS[g.id], f: g.items.length > 1 ? g.items.map(noticeItemKey) : [] })),
   { s: "notices", t: "nt.mutes", need: "config", n: ["nt.mutesLead"], w: "mute muted 靜音 恢復通知" },
   { s: "plugins", t: "pl.installed", need: "admin", n: ["pl.lead"], w: "plugin netflow syslog filterlist 套件 外掛", f: ["pl.update", "pl.disable", "pl.remove"] },
+  { s: "plugins", t: "lic.title", need: "admin", n: ["lic.lead"], w: "license licence serial key trial activate expire 序號 啟用 試用 到期 主機碼 續約 付費", f: ["lic.host", "lic.have", "lic.paste"] },
   { s: "plugins", t: "pl.available", need: "admin", w: "plugin install upload gmp 安裝 上傳 套件", f: ["pl.install", "pl.upload"] },
   { s: "firmware", t: "fw.host", need: "admin", n: ["fw.hostLead"], w: "manager upgrade update 平台升級 平台更新 更新平台 版本", f: ["fw.hostUpload"] },
   { s: "firmware", t: "fw.batch", need: "admin", n: ["fw.batchLead", "fw.imagesLead"], w: "firmware image upgrade 韌體 映像 升級", f: ["fw.images", "fw.upload"] },
