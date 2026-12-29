@@ -135,6 +135,12 @@ export default function Manager() {
     return seekSetting(mainRef.current, seek, t, () => setSeekMiss(settingText(seek.t, t)),
       { heads: ".sys-card .sys-card-title, .mgr-toolbar > .mgr-h3", card: ".sys-card, .mgr-pane", fields: FIELD + ", h4, .nt-item", smooth: seek.smooth });
   }, [seek, tab, t]);
+  // a feature's page asking for a card of the settings: {gm: "settings", s: the page, t: the card's title, key: a field of it}
+  useEffect(() => {
+    const on = (e) => { const x = M.settingsAsked(e, window.location.origin, MGR_SETTINGS); if (x) { setSeekMiss(""); setTab(x.s); setSeek(x); } };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [setTab]);
   useEffect(() => { if (!seekMiss) return undefined; const h = setTimeout(() => setSeekMiss(""), 6000); return () => clearTimeout(h); }, [seekMiss]);
   const navBtn = ([id, , label]) => (
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} aria-current={tab === id || (id === "settings" && inSettings) ? "true" : undefined}
@@ -3222,6 +3228,25 @@ function SignInServerCard({ t, call }) {
 
 /* The PacketX Feed (manager 0.24.0): the API key, and the copy of its application lists the NetFlow and syslog
    analysis name things by. The key goes one way: the manager only says whether it has one. */
+/* What the threat lists do not count, on top of the applications' own hosts and the CDNs (0.41.0; the user, 2026-12-29: Squarespace,
+   幫我讓名單可以設定): an application's name, an address, a network, a domain. Each change is saved at once, as the switches above. */
+function FeedExcept({ t, rows, busy, save, err }) {
+  const [text, setText] = useState("");
+  const all = rows.map((r) => r.v), add = M.splitEntries(text).filter((x) => !all.some((y) => y.toLowerCase() === x.toLowerCase()));
+  const go = async (e) => { e.preventDefault(); if (add.length && !busy && await save([...all, ...add])) setText(""); };
+  return (
+    <form className="ml feed-except" id="feed-except" onSubmit={go}>
+      <label htmlFor="feed-except-in"><span>{t("feed.except")}</span></label>
+      {rows.length > 0 && <ul className="feed-except-list">{rows.map((r) => <li key={r.v} className={r.known ? "" : "unknown"} title={r.known ? t("feed.except." + r.kind) : t("feed.except.unknown")}>
+        {r.v}<button type="button" disabled={busy} aria-label={t("feed.except.drop").replace("{x}", r.v)} onClick={() => save(all.filter((x) => x !== r.v))}>×</button></li>)}</ul>}
+      <div className="mgr-buttons left"><input id="feed-except-in" type="text" spellCheck="false" autoComplete="off" value={text} disabled={busy} placeholder={t("feed.except.ph")} onChange={(e) => setText(e.target.value)} />
+        <button type="submit" className="copy-btn" disabled={busy || !add.length}>{t("feed.except.add")}</button></div>
+      {err}
+      <p className="set-hint dim">{t("feed.except.hint")}</p>
+    </form>
+  );
+}
+
 function FeedCard({ t, call }) {
   const [v, setV] = useState(null);
   const [key, setKey] = useState("");
@@ -3229,6 +3254,7 @@ function FeedCard({ t, call }) {
   const [verify, setVerify] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errAt, setErrAt] = useState("");         // "except": the refusal is of the list's entry, "" of anything else
   const [msg, setMsg] = useState("");
   const [gone, setGone] = useState(false);
   const load = useCallback(async () => {
@@ -3244,10 +3270,10 @@ function FeedCard({ t, call }) {
   }, [running, load]);
   if (gone) return null;
   if (!v) return <div className="sys-card" id="sec-feed"><p className="mgr-dim">{err || t("app.loading")}</p></div>;
-  const put = async (body, done) => {
-    setBusy(true); setErr(""); setMsg("");
-    try { setV(await call("/api/v1/settings/feed", { method: "PUT", body })); setKey(""); setHost(null); setVerify(null); setMsg(done); }
-    catch (e) { setErr(e.message); load(); } finally { setBusy(false); }
+  const put = async (body, done, at = "") => {
+    setBusy(true); setErr(""); setErrAt(at); setMsg("");
+    try { setV(await call("/api/v1/settings/feed", { method: "PUT", body })); if (at) return true; setKey(""); setHost(null); setVerify(null); setMsg(done); return true; }
+    catch (e) { setErr(e.message); load(); return false; } finally { setBusy(false); }
   };
   const sync = async () => {
     if (v.threats && !window.confirm(t("feed.threats.syncConfirm").replace("{n}", pts))) return;
@@ -3263,7 +3289,8 @@ function FeedCard({ t, call }) {
     put({ threats: on }, t("common.saved"));
   };
   const step = M.feedStep(v.progress);
-  const say = (x) => { const e = M.feedError(x); return e ? t(e.key).replace("{until}", e.until || "") : x; };
+  const say = (x) => { const e = M.feedError(x); return e ? t(e.key).replace("{until}", e.until || "").replace("{x}", e.x || "").replace("{near}", e.near || "") : x; };
+  const said = err ? <p className="set-hint err" title={err}>{say(err)}</p> : null;          // beside what was asked for
   return (
     <div className="sys-card" id="sec-feed">
       <h3 className="sys-card-title">{t("feed.title")}</h3>
@@ -3279,7 +3306,7 @@ function FeedCard({ t, call }) {
         {v.key_set && <button className="copy-btn" disabled={busy || running} onClick={() => { if (window.confirm(t("feed.removeConfirm"))) put({ key: "" }, t("feed.removed")); }}>{t("feed.remove")}</button>}
         {msg && <span className="mgr-ok">{msg}</span>}
       </div>
-      {err && <p className="set-hint err" title={err}>{say(err)}</p>}
+      {!errAt && said}
       <label className="mgr-check"><input type="checkbox" disabled={busy || !v.key_set} checked={v.enabled}
         onChange={(e) => put({ enabled: e.target.checked }, t("common.saved"))} /> {t("feed.enable")}</label>
       <label className="mgr-check"><input type="checkbox" disabled={busy} checked={v.networks}
@@ -3291,6 +3318,7 @@ function FeedCard({ t, call }) {
         {v.threats && <>
           <label className="mgr-check"><input id="feed-threat-urls" type="checkbox" disabled={busy} checked={v.threat_skip_urls} onChange={(e) => put({ threat_skip_urls: e.target.checked }, t("common.saved"))} /> {t("feed.threats.urls")}</label>
           <p className="set-hint dim">{t("feed.threats.urlsHint")}</p></>}
+        {v.threats && v.threat_except && <FeedExcept t={t} rows={v.threat_except} busy={busy} save={(rows) => put({ threat_except: rows }, "", "except")} err={errAt === "except" && said} />}
         {v.threats && <label className="ml"><span>{t("feed.threats.age")}</span>
           <select id="feed-threat-days" disabled={busy} value={v.threat_days} onChange={(e) => put({ threat_days: Number(e.target.value) }, t("common.saved"))}>
             {[1, 7, 14, 30].map((d) => <option key={d} value={d}>{t("feed.threats.days").replace("{n}", d)}</option>)}</select></label>}
@@ -3900,17 +3928,11 @@ function SettingsView({ t, call, me, onAi }) {
   );
 }
 
-/* ---- plugins: a feature added from a signed package, with a tab of its own ---- */
+/* ---- the features with a tab of their own: NetFlow, Syslog, the filter lists (built in since 0.41.0) ---- */
 function PluginFrame({ name, lang, theme, go }) {
   return <iframe className="mgr-plugin-frame" title={name} src={M.pluginSrc(name, lang, theme, go)} />;
 }
 
-// "1.1.10" after "1.1.9": the parts as numbers, so a bundled package older than the installed one is not offered as an update
-function verCmp(a, b) {
-  const pa = String(a).split(".").map((x) => parseInt(x, 10) || 0), pb = String(b).split(".").map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
-  return 0;
-}
 /* The paid plugins' licences (manager 0.40.0; the user, 2026-12-28): this host's code, what is entered, and where one is entered */
 const fillX = (s, x) => Object.entries(x || {}).reduce((a, [k, v]) => a.replace(`{${k}}`, v), s);
 function LicenseCard({ t, call, onChange }) {
@@ -3972,143 +3994,82 @@ function LicenseStrip({ t, L, plugin, admin, onGo }) {
     {admin ? <button type="button" className="copy-btn" onClick={onGo}>{t("lic.strip.go")}</button> : <span className="mgr-dim">{t("lic.strip.ask")}</span>}</div>;
 }
 
+/* Every feature of this release, on or off (0.41.0; the user, 2026-12-29: 可安裝的套件拿掉 改成內建). Nothing is uploaded or updated here:
+   switching one on is all there is, and an updated manager brings them along. */
 function PluginsView({ t, call, lang, onChange }) {
   const L = lang === "zh-TW" ? "zh" : "en";
   const lbl = (o) => (o && (o[L] || o.en)) || "";
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
-  const [note, setNote] = useState("");             // what the last upload did
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState("");             // the feature being switched
   const [log, setLog] = useState(null);             // {name, text}
-  const [removing, setRemoving] = useState(null);   // the plugin whose removal is being confirmed
-  const [purge, setPurge] = useState(false);
+  const [dropping, setDropping] = useState(null);   // the feature whose data is about to be deleted
   const [force, setForce] = useState(false);
-  const fileRef = useRef(null);
   const load = useCallback(async () => {
     try { setData(await call("/api/v1/plugins", { background: true })); } catch (e) { setErr(e.message); }
   }, [call]);
   useEffect(() => { load(); const id = setInterval(load, 3000); return () => clearInterval(id); }, [load]);
-  const act = async (label, fn) => {
-    setBusy(label); setErr(""); setNote("");
+  const act = async (name, fn) => {
+    setBusy(name); setErr("");
     try { await fn(); } catch (e) { setErr(e.message); }
     finally { setBusy(""); await load(); onChange(); }
   };
-  const upload = (file) => act("upload", async () => {
-    // an upload is kept, not installed: it takes the earlier upload's place in the list below, and the row's
-    // Update / Install button is what installs it
-    const res = await fetch(`/api/v1/plugins/upload?filename=${encodeURIComponent(file.name)}`,
-      { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream" }, body: file });
-    const text = await res.text();
-    let body = null;
-    try { body = JSON.parse(text); } catch { body = { detail: text }; }
-    if (!res.ok) throw new ApiError(res.status, body);
-    if (fileRef.current) fileRef.current.value = "";
-    setNote(t("pl.uploaded"));
-  });
-  const showLog = async (name) => {
+  const turn = (p, on) => act(p.name, () => call(`/api/v1/plugins/${encodeURIComponent(p.name)}/${on ? "enable" : "disable"}`, { method: "POST" }));
+  const showLog = async (p) => {
     try {
-      const r = await fetch(`/api/v1/plugins/${encodeURIComponent(name)}/host-log`, { credentials: "same-origin" });
-      setLog({ name, text: await r.text() });
+      const r = await fetch(`/api/v1/plugins/${encodeURIComponent(p.name)}/host-log`, { credentials: "same-origin" });
+      setLog({ title: lbl(p.title), text: await r.text() });
     } catch (e) { setErr(e.message); }
   };
-  const hostState = (p) => {
-    const h = p.host;
-    if (!h) return null;
-    const s = h.state === "ok" ? t("pl.ok") : h.state === "failed" ? t("pl.failed") : h.state === "running" ? t("pl.stepRunning") : t("pl.pending");
-    return <span className={"mgr-badge" + (h.state === "failed" ? " bad" : h.state === "ok" ? "" : " warn")}>{t("pl.host")} {h.action}: {s}</span>;
-  };
-  const plugins = data ? data.plugins : [];
-  const available = (data && data.available) || [];
   return (
     <section className="mgr-pane mgr-plugins-pane">
-      <div className="mgr-plugins-col">
-      <div className="sys-card">
-        <h3 className="sys-card-title">{t("pl.installed")}</h3>
+      <div className="sys-card" id="sec-features">
+        <h3 className="sys-card-title">{t("pl.title")}</h3>
         <p className="set-hint">{t("pl.lead")}</p>
         {data && data.unsigned_allowed && <p className="set-hint mgr-bad">{t("pl.unsignedOk")}</p>}
-        {err && <p className="mgr-bad">{err}</p>}
-        {data && plugins.length === 0 && <p className="mgr-dim">{t("pl.none")}</p>}
-        {plugins.length > 0 && (
-          <div className="mgr-table-wrap"><table className="mgr-table mgr-plugins">
-            <thead><tr><th>{t("pl.col.plugin")}</th><th>{t("pl.col.version")}</th><th>{t("pl.col.state")}</th><th></th></tr></thead>
-            <tbody>{plugins.map((p) => (
-              <tr key={p.name}>
-                <td><b>{lbl(p.title)}</b><div className="mgr-dim mgr-plugin-desc">{lbl(p.description)}</div></td>
-                <td>{p.version}<div className="mgr-dim">{p.signed_by ? `${t("pl.signed")} ${p.signed_by}` : t("pl.unsigned")}</div></td>
-                <td>
-                  {p.removing ? <span className="mgr-badge warn">{t("pl.removing")}</span>
-                    : p.running ? <span className="mgr-badge">{t("pl.running")}</span>
-                      : p.enabled ? <span className="mgr-badge warn">{t("pl.notRunning")}</span> : <span className="mgr-badge">{t("pl.disabled")}</span>}
-                  {hostState(p)}
-                  <LicenseTag t={t} st={p.license} />
-                  {p.error && <div className="mgr-bad mgr-plugin-err">{M.pluginError(p.error) ? t(M.pluginError(p.error).key) : p.error}</div>}
-                </td>
-                <td className="mgr-plugin-actions">
-                  {!p.removing && (p.enabled
-                    ? <button className="ws-btn" disabled={!!busy} onClick={() => act("disable", () => call(`/api/v1/plugins/${p.name}/disable`, { method: "POST" }))}>{t("pl.disable")}</button>
-                    : <button className="ws-btn" disabled={!!busy} onClick={() => act("enable", () => call(`/api/v1/plugins/${p.name}/enable`, { method: "POST" }))}>{t("pl.enable")}</button>)}
-                  {!p.removing && p.enabled && p.host && p.host.action === "install" && p.host.state === "failed" && <button className="ws-btn" disabled={!!busy}
-                    onClick={() => act("enable", () => call(`/api/v1/plugins/${p.name}/enable`, { method: "POST" }))}>{t("pl.again")}</button>}
-                  {!p.removing && <button className="ws-btn" disabled={!!busy} onClick={() => { setRemoving(p); setPurge(false); setForce(false); }}>{t("pl.remove")}</button>}
-                  {p.host_steps && p.host_steps.length > 0 && <button className="ws-btn" onClick={() => showLog(p.name)}>{t("pl.hostLog")}</button>}
-                </td>
-              </tr>))}</tbody>
-          </table></div>
-        )}
+        {err && <p className="mgr-bad" id="pl-err">{err}</p>}
+        {!data && !err && <p className="mgr-dim">{t("app.loading")}</p>}
+        {((data && data.features) || []).map((p) => {
+          const st = M.featureState(p, busy), bad = M.pluginError(p.error);
+          return (
+            <div key={p.name} className="mgr-feature" data-feature={p.name} data-state={st}>
+              <div className="mgr-feature-h">
+                <b>{lbl(p.title)}</b><span className={"mgr-badge" + ({ failed: " bad", on: "", off: "", never: "" }[st] ?? " warn")}>{t("pl.s." + st)}</span>
+                <span className="mgr-dim mono">{p.version}</span>
+                {p.fix && <span className="mgr-tag" title={t("pl.fixHint")}>{t("pl.fix")}</span>}
+                <span className="mgr-plugin-actions">
+                  {p.enabled && p.host && p.host.action === "install" && p.host.state === "failed" && <button className="ws-btn" disabled={!!busy} onClick={() => turn(p, true)}>{t("pl.again")}</button>}
+                  {p.enabled ? <button className="ws-btn" disabled={!!busy} onClick={() => turn(p, false)}>{t("pl.disable")}</button>
+                    : <button className="ws-btn primary" disabled={!!busy || p.removing} onClick={() => turn(p, true)}>{t("pl.enable")}</button>}
+                </span>
+              </div>
+              <p className="mgr-dim mgr-plugin-desc">{lbl(p.description)}</p>
+              <LicenseTag t={t} st={p.license} />
+              {!p.installed && p.host_note && <p className="mgr-dim mgr-plugin-desc">{t("pl.first")}{lbl(p.host_note)}</p>}
+              {p.error && <div className="mgr-bad mgr-plugin-err">{bad ? t(bad.key) : p.error}</div>}
+              {p.installed && !p.removing && <div className="mgr-feature-more">
+                {p.host_steps.length > 0 && <button type="button" className="link-btn" onClick={() => showLog(p)}>{t("pl.hostLog")}</button>}
+                <button type="button" className="link-btn" disabled={!!busy} onClick={() => { setDropping(p); setForce(false); }}>{t("pl.drop")}</button>
+              </div>}
+            </div>);
+        })}
       </div>
       <LicenseCard t={t} call={call} onChange={() => { load(); onChange(); }} />
-      </div>
-      <div className="sys-card">
-        <h3 className="sys-card-title">{t("pl.available")}</h3>
-        {data && available.length === 0 && <p className="mgr-dim">{t("pl.noneAvailable")}</p>}
-        {available.map((a) => (
-          <div key={a.file} className="mgr-plugin-avail">
-            {a.error ? <span className="mgr-bad">{a.file}: {a.error}</span> : (
-              <>
-                <div>
-                  <b>{lbl(a.title)}</b> <span className="mgr-dim">{a.version}</span>
-                  {a.source === "upload" && <span className="mgr-tag">{t("pl.fromUpload")}</span>}
-                  <div className="mgr-dim mgr-plugin-desc">{lbl(a.description)}</div>
-                  {!a.installed && <LicenseTag t={t} st={a.license} />}
-                  {a.host_note && <div className="mgr-dim mgr-plugin-desc">{t("pl.hostNote")} {lbl(a.host_note)}</div>}
-                </div>
-                <span className="mgr-plugin-actions">
-                  <button className="ws-btn" disabled={!!busy}
-                    onClick={() => act("install", () => call("/api/v1/plugins/install-available", { method: "POST", body: { file: a.file, source: a.source || "" } }))}>
-                    {a.installed ? (a.installed === a.version ? t("pl.reinstall") : verCmp(a.version, a.installed) > 0 ? t("pl.update") : t("pl.older")) : t("pl.install")}</button>
-                  <button className="ws-btn" disabled={!!busy} title={a.source === "upload" ? "" : t("pl.deleteHint")}
-                    onClick={() => { if (a.source !== "upload" && !window.confirm(t("pl.deleteAsk").replace("{name}", `${lbl(a.title)} ${a.version}`))) return;
-                      act("discard", () => call(`/api/v1/plugins/${a.source === "upload" ? "uploads" : "bundled"}/${encodeURIComponent(a.file)}`, { method: "DELETE" })); }}>
-                    {t(a.source === "upload" ? "pl.discard" : "pl.delete")}</button>
-                </span>
-              </>)}
-          </div>))}
-        <div className="mgr-plugin-upload">
-          <input type="file" accept=".gmp" ref={fileRef} />
-          <button className="ws-btn" disabled={!!busy} onClick={() => { const f = fileRef.current && fileRef.current.files[0]; if (f) upload(f); }}>{t("pl.upload")}</button>
-          {busy && <span className="mgr-dim">{t("common.working")}</span>}
-        </div>
-        <p className="set-hint">{t("pl.uploadHint")}</p>
-        {note && <p className="mgr-dim">{note}</p>}
-      </div>
-      {removing && (
-        <Modal title={t("pl.remove") + ": " + lbl(removing.title)} onClose={() => setRemoving(null)} warn>
-          <p>{t("pl.removeAsk")}</p>
-          {removing.host_steps && removing.host_steps.includes("remove") && (
-            <>
-              <label className="mgr-check"><input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />{t("pl.purge")}</label>
-              <label className="mgr-check"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />{t("pl.force")}</label>
-            </>)}
+      {dropping && (
+        <Modal title={t("pl.drop") + ": " + lbl(dropping.title)} onClose={() => setDropping(null)} warn>
+          <p>{t("pl.dropAsk")}</p>
+          {dropping.host && dropping.host.action === "remove" && dropping.host.state === "failed" && (
+            <label className="mgr-check"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />{t("pl.force")}</label>)}
           <div className="mgr-plugin-actions mgr-plugin-confirm">
-            <button className="ws-btn" onClick={() => setRemoving(null)}>{t("common.cancel")}</button>
+            <button className="ws-btn" onClick={() => setDropping(null)}>{t("common.cancel")}</button>
             <button className="ws-btn mgr-danger" onClick={() => {
-              const p = removing; setRemoving(null);
-              act("remove", () => call(`/api/v1/plugins/${p.name}?purge=${purge ? 1 : 0}&force=${force ? 1 : 0}`, { method: "DELETE" }));
-            }}>{t("pl.remove")}</button>
+              const p = dropping; setDropping(null);
+              act(p.name, () => call(`/api/v1/plugins/${encodeURIComponent(p.name)}?purge=1&force=${force ? 1 : 0}`, { method: "DELETE" }));
+            }}>{t("pl.drop")}</button>
           </div>
         </Modal>)}
       {log && (
-        <Modal title={t("pl.hostLog") + ": " + log.name} onClose={() => setLog(null)}>
+        <Modal title={t("pl.hostLog") + ": " + log.title} onClose={() => setLog(null)}>
           <pre className="mgr-plugin-log">{log.text || t("pl.noLog")}</pre>
         </Modal>)}
     </section>

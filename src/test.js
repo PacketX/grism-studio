@@ -6291,6 +6291,18 @@ group("manager: formatting and forms");
     check("licence: a notice about it", (() => { const n = (state, days) => MG.noticeWords({ source: "work", kind: "work.license", subject: "netflow", data: { plugin: "netflow", state, days } }, zh).title; return n("trial", 3) === "NetFlow:試用還剩 3 天" && n("licensed", 9) === "NetFlow:授權還剩 9 天" && n("expired", 0) === "NetFlow:沒有授權,已停止收集新資料"; })(),
       MG.noticeWords({ source: "work", kind: "work.license", subject: "netflow", data: { plugin: "netflow", state: "trial", days: 3 } }, zh));
   }
+  {
+    const f = (x, busy) => MG.featureState({ name: "n", installed: 1, enabled: true, running: false, removing: false, error: "", host: null, ...x }, busy), h = (action, state) => ({ host: { action, state } });
+    const got = [f({ running: true, ...h("install", "ok") }), f({ enabled: false }), f({ installed: null, enabled: false }), f({ installed: null, enabled: false }, "n"), f(h("install", "pending")), f(h("install", "running")), f(h("install", "failed")),
+      f({ enabled: false, error: "x", ...h("remove", "failed") }), f({ removing: true, enabled: false }), f({ enabled: false, ...h("remove", "running") }), f({ error: "boom" })];
+    check("features: where each stands", got.join() === "on,off,never,installing,installing,installing,failed,failed,removing,removing,stopped", got);
+    const ask = (data, origin = "https://m") => MG.settingsAsked({ origin, data }, "https://m", [{ s: "settings", t: "feed.title", f: ["feed.host", ["feed.except", "x"]] }]);
+    check("a feature's page opens a card of the settings, and nothing else", ask({ gm: "settings", s: "settings", t: "feed.title" })?.t === "feed.title" && ask({ gm: "settings", s: "settings", t: "feed.title", key: "feed.except" }).key === "feed.except" && !("key" in ask({ gm: "settings", s: "settings", t: "feed.title", key: "x" })) && !ask({ gm: "settings", s: "settings", t: "x" }) && !ask({ gm: "settings", s: "settings", t: "feed.title" }, "https://x") && !ask("hi") && !ask(null));
+    check("the entries of one line", MG.splitEntries(" Squarespace, 1.2.3.0/24、example.com ;Amazon AWS,,Squarespace\n").join("|") === "Squarespace|1.2.3.0/24|example.com|Amazon AWS" && MG.splitEntries("  ").length === 0);
+    const e = (x) => MG.feedError(x);
+    check("an entry that is refused, in the page's words", e("no application is called 'Squarespce'").key === "feed.e.app" && e("no application is called 'Square'; there is: Squarespace, Squareup").near === "Squarespace, Squareup"
+      && e("0.0.0.0/0: that network is too wide").x === "0.0.0.0/0" && e("the application list is not here yet: an address, a network or a domain only").key === "feed.e.appsLater");
+  }
   check("plugins: a CPU without AVX2 is said in the page's words", MG.pluginError("the host install step failed: ClickHouse needs a CPU with AVX2, and this host shows none").key === "pl.e.avx2" && MG.pluginError("x") === null
     && MG.pluginError("the host install step failed: this host does not reach packages.clickhouse.com, where ClickHouse comes from").key === "pl.e.noNet");
   check("feed: the manager's words", MG.feedError("the Feed refused this key").key === "feed.e.key" && MG.feedError("the Feed refused the API key").key === "feed.e.key"
@@ -6595,7 +6607,7 @@ group("manager: the bell");
     [{ kind: "syslog.grism", data: { host: "HL1", what: "flows", v6: true, pct: 95 } }, "HL1: IPv6 流量表已使用 95% | "],
   ];
   cases.push([{ kind: "work.firmware.fail", node: "Q8", data: { why: "no answer" } }, "Q8 韌體更新失敗 | no answer"], [{ kind: "work.firmware", node: "Q8", data: { from: "7.6.1", to: "7.6.2" } }, "Q8 韌體版本變更 | 7.6.1 → 7.6.2"],
-    [{ kind: "work.config", node: "Q8", data: { who: "packetx", what: "submit run.xml" } }, "Q8 設定變更(packetx) | submit run.xml"], [{ kind: "work.plugin.fail", data: { plugin: "netflow", why: "apt" } }, "套件 netflow 安裝或移除失敗 | apt"],
+    [{ kind: "work.config", node: "Q8", data: { who: "packetx", what: "submit run.xml" } }, "Q8 設定變更(packetx) | submit run.xml"], [{ kind: "work.plugin.fail", data: { plugin: "netflow", why: "apt" } }, "netflow 安裝或刪除失敗 | apt"],
     [{ kind: "work.login.manager", subject: "10.0.0.9", data: { ip: "10.0.0.9", who: "" } }, "平台拒絕了 10.0.0.9 的登入 | "], [{ kind: "work.login.node", node: "Q8", data: { ip: "10.0.0.9", who: "root" } }, "Q8 拒絕了 10.0.0.9 的登入 | 帳號 root"]);
   for (const [n, want] of cases) check(`says: ${want}`, w(n) === want, w(n));
   check("and in English without a hole", cases.every(([n]) => !/[{}]|undefined|NaN|nt\./.test(w(n, "en"))), cases.map(([n]) => w(n, "en")).find((x) => /[{}]|undefined|NaN|nt\./.test(x)));
@@ -7883,7 +7895,7 @@ group("GRISM-A Studio through GRISM Manager");
   check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS)));
   // the jump row over the cards is the same index
   const { cardsOf } = await import("./manager/mgr-settings-index.js"), row = (s, admin, config = admin) => cardsOf(s, { admin, config }).map((c) => c.t).join();
-  check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.installed,lic.title,pl.available" && row("accounts", true) === "" && row("nodes", true) === "");
+  check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.title,lic.title" && row("accounts", true) === "" && row("nodes", true) === "");
   check("manager settings: the jump row is only what the account has", row("settings", false) === "set.policy,set.about" && row("files", false) === "" && row("firmware", false) === "" && row("notices", false, true).includes("nt.mutes"));
   const own = fn("SettingsView"), at = (x) => own.indexOf(x);
   check("manager settings: the jump row is in the page's order", (() => { const o = ["<HostSettingsCards", "<SignInServerCard", "<FeedCard", "<ProbeCard", "<McpCard", 't("set.policy")', 't("set.about")', "<FactoryResetCard"].map(at); return o.every((x, i) => x > 0 && (!i || x > o[i - 1]))

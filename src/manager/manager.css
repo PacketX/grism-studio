@@ -289,13 +289,22 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mgr-plugin-err{font-size:12px; white-space:normal; max-width:420px; margin-top:4px;}
 .mgr-plugin-actions{display:flex; gap:6px; flex-wrap:wrap; align-items:center;}
 .mgr-plugin-confirm{justify-content:flex-end; margin-top:12px;}
-.mgr-plugin-avail{display:flex; justify-content:space-between; gap:12px; align-items:center; padding:8px 0; border-top:1px solid var(--line);}
-.mgr-plugin-avail:first-of-type{border-top:0;}
-.mgr-plugin-upload{display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap;}
+.mgr-feature{padding:12px 0; border-top:1px solid var(--line);}
+.mgr-feature-h{display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
+.mgr-feature-h .mgr-plugin-actions{margin-left:auto;}
+.mgr-feature .mgr-plugin-desc,.mgr-feature .mgr-plugin-err{max-width:none; margin:6px 0 0;}
+.mgr-feature-more{display:flex; gap:16px; margin-top:8px; font-size:12px;}
+.mgr-feature-more .link-btn{border:0; background:none; padding:0; font:inherit; color:var(--txt-dim); cursor:pointer; text-decoration:underline;}
+.feed-except-list{display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:0; padding:0;}
+.feed-except-list li{display:inline-flex; align-items:center; gap:4px; max-width:100%; overflow-wrap:anywhere; padding:2px 4px 2px 9px; border:1px solid var(--line-2); border-radius:12px; font-size:12.5px;}
+.feed-except-list li.unknown{border-style:dashed; color:var(--txt-faint);}
+.feed-except-list button{border:0; background:none; color:var(--txt-faint); cursor:pointer; padding:0 5px; font-size:15px; line-height:1;}
+.feed-except-list button:hover{color:var(--bad, #d04a3a);}
+.feed-except .mgr-buttons input{flex:1 1 200px; min-width:0;}
 .mgr-plugin-log{max-height:60vh; overflow:auto; font:11px/1.4 var(--mono); white-space:pre-wrap; background:var(--code-bg); color:var(--code-txt); padding:8px; border-radius:6px; margin:0;}
 .mgr-danger{border-color:var(--notmatch) !important; color:var(--notmatch) !important;}
-.mgr-plugin-actions .ws-btn,.mgr-plugin-avail .ws-btn,.mgr-plugin-upload .ws-btn{height:26px; padding:0 10px; font-weight:500; border:1px solid var(--line-2); background:var(--panel);}
-.mgr-plugin-actions .ws-btn:hover,.mgr-plugin-avail .ws-btn:hover,.mgr-plugin-upload .ws-btn:hover{background:var(--hover);}
+.mgr-plugin-actions .ws-btn{height:26px; padding:0 10px; font-weight:500; border:1px solid var(--line-2); background:var(--panel);}
+.mgr-plugin-actions .ws-btn:hover{background:var(--hover);}
 .mgr-bk-note{font-size:11px;white-space:normal;max-width:260px;}
 
 /* 檔案管理: the directory lent to the cards */
@@ -429,7 +438,6 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .mcp-may{margin-left:8px;}
 
 /* the paid plugins' licences (2.475.0) */
-.mgr-plugins-col{display:grid; gap:14px; min-width:0; align-content:start;}
 .lic-state{color:var(--txt-dim); white-space:normal;}
 .lic-state.ok{color:var(--match);} .lic-state.warn{color:var(--warn);} .lic-state.bad{color:var(--notmatch);}
 .lic-kv{margin:8px 0;}

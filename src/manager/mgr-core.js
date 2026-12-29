@@ -230,10 +230,33 @@ export const pluginError = (text) => (/ClickHouse needs a CPU with AVX2/.test(St
   : /does not reach packages\.clickhouse\.com/.test(String(text || "")) ? { key: "pl.e.noNet" }
     : /no licence, and this version of the plugin/.test(String(text || "")) ? { key: "pl.e.license" } : null);
 
+/** Where a feature stands: on, off, never (not switched on here yet), installing, removing, failed, or stopped (it should run and does not). */
+export function featureState(p, busy = "") {
+  const h = p.host || {}, host = h.state === "pending" || h.state === "running" ? h.action : "";
+  if (p.removing || host === "remove") return "removing";
+  if (!p.enabled) return busy === p.name ? "installing" : p.error && h.state === "failed" ? "failed" : p.installed ? "off" : "never";
+  if (p.running) return "on";
+  return host === "install" ? "installing" : h.action === "install" && h.state === "failed" ? "failed" : "stopped";
+}
+
+/** The entries typed into one line: by commas, or line breaks; an application's name may hold spaces. */
+export const splitEntries = (text) => [...new Set(String(text || "").split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean))];
+
+/** A feature's page (an iframe of this origin) asking for one of the settings' cards; null for any other message. */
+export function settingsAsked(e, origin, list) {
+  const d = e && e.origin === origin && e.data;
+  const c = d && d.gm === "settings" && list.find((x) => x.s === d.s && x.t === d.t);
+  return c ? { s: c.s, t: c.t, ...((c.f || []).some((f) => [f].flat()[0] === d.key) ? { key: d.key } : {}) } : null;
+}
+
 /** The manager's words on a Feed that failed, as a text key and what goes into it; null for anything else. */
 export function feedError(text) {
   const x = String(text || "");
   const until = /points are used up until (.+)$/.exec(x);
+  const app = /no application is called '([^]*?)'(?:; there is: (.+))?$/.exec(x), wide = /^(\S+): that network is too wide/.exec(x);
+  if (app) return { key: app[2] ? "feed.e.appNear" : "feed.e.app", x: app[1], near: app[2] || "" };
+  if (wide) return { key: "feed.e.wide", x: wide[1] };
+  if (/application list is not here yet/.test(x)) return { key: "feed.e.appsLater" };
   return /refused (?:this|the API) key/.test(x) ? { key: "feed.e.key" } : /1 GB of free disk space/.test(x) ? { key: "feed.e.disk" } : until ? { key: "feed.e.points", until: until[1] }
     : /is not answering/.test(x) ? { key: "feed.e.down" } : /no application source/.test(x) ? { key: "feed.e.source" }
     : /not an API key/.test(x) ? { key: "feed.e.form" } : /is no PacketX Feed/.test(x) ? { key: "feed.e.notFeed" }
