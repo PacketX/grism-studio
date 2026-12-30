@@ -3787,7 +3787,7 @@ function PortCfgView({ ctx }) {
     setBusy(port.name + what); ps.setErr(""); setMsg("");
     try {
       const r = await ps.save({ port: port.name, ...body, base: running?.sha });
-      setMsg(r.commit ? (r.commit.nothing ? t("pc.nothing") : t("pc.committed", { port: port.name, rev: r.commit.rev })) : t("pc.speedSet", { port: port.name, speed: body.speed }));
+      setMsg(body.switch_admin ? t(body.switch_admin === "up" ? "pc.switchedOn" : "pc.switchedOff", { port: port.name }) : r.commit ? (r.commit.nothing ? t("pc.nothing") : t("pc.committed", { port: port.name, rev: r.commit.rev })) : t("pc.speedSet", { port: port.name, speed: body.speed }));
       ps.load(); if (r.commit) loadRunning();
     } catch (e) { ps.setErr(e.message); } finally { setBusy(""); }
   };
@@ -3809,7 +3809,12 @@ function PortCfgView({ ctx }) {
             <td><label className="ga-switch" title={p.management ? t("pc.mgmtTip") : ""}><input type="checkbox" checked={p.admin === "up"}
               disabled={!cfg || !!busy || !!running?.pending || (p.management && p.admin === "up")}
               onChange={(e) => change(p, { admin: e.target.checked ? "up" : "down" }, "a")} /> {p.admin === "up" ? t("pc.enabled") : t("pc.disabled")}</label>
-              {p.management && <span className="mgr-dim"> · {t("pc.mgmt")}</span>}</td>
+              {p.management && <span className="mgr-dim"> · {t("pc.mgmt")}</span>}
+              {/* switched on the switch alone (a GRISM's linkpairs through the RestAPI, an automatic action): not what the configuration says */}
+              {p.switch_admin && p.switch_admin !== p.admin && (
+                <div className="ga-offcfg"><span className="ga-state pending" title={t("pc.offCfgTip")}>{t(p.switch_admin === "down" ? "pc.nowOff" : "pc.nowOn")}</span>
+                  {cfg && <button className="copy-btn" disabled={!!busy} onClick={() => change(p, { switch_admin: p.admin }, "n")}>{t(p.admin === "up" ? "pc.turnOn" : "pc.turnOff")}</button>}</div>
+              )}</td>
             <td>{p.fec_capable ? <label className="ga-switch"><input type="checkbox" checked={p.fec} disabled={!cfg || !!busy || !!running?.pending}
               onChange={(e) => change(p, { fec: e.target.checked }, "f")} /> {p.fec ? t("pc.on") : t("pc.off")}</label> : <span className="mgr-dim">–</span>}</td>
           </tr>
