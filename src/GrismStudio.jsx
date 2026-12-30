@@ -8,6 +8,7 @@ import { SettingsSearch, seekSetting } from "./SettingsSearch.jsx";
 import { settingText } from "./settings-index.js";
 import { ChainRules } from "./AclModule.jsx";
 import SystemLogTab from "./SystemLog.jsx";
+import SwitchGrisma, { GrismaPlan } from "./SwitchGrisma.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
@@ -3190,6 +3191,10 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   // seconds left of the switch restart; the page is held while it counts down
   const [swWait, setSwWait] = React.useState(0);
   const [cpssSvc, setCpssSvc] = React.useState(null);   // systemctl show cpss
+  const [gaInfo, setGaInfo] = React.useState(null);     // the mode with a GRISM-A: {supported, active, trunks, ...}; false = not offered
+  const [gaOpen, setGaOpen] = React.useState(false);    // its form, chosen in the list and not applied yet
+  const [gaEngine, setGaEngine] = React.useState(false);   // the packet engine is loading its configuration after it
+  const [gaLeave, setGaLeave] = React.useState(null);   // what going back to the normal mode would do
 
   const [rawCfg, setRawCfg] = React.useState(null);   // for the port pickers
   /* Every list on this page that offers a port to pick carries what the
@@ -4334,6 +4339,14 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
      the switch does not read changes nothing. An older pywww names no file,
      and then the <args> record is all there is. */
   const liveMode = switchModeOfFile(cpssSvc?.config) || switchMode;
+  const loadGrisma = React.useCallback(async () => {
+    try {
+      const res = await fetch("/grism/task/get_switch_interface_grisma", { credentials: "include" });
+      const r = res.ok ? await res.json() : null;
+      setGaInfo(r?.supported ? r : false);
+    } catch { setGaInfo(false); }
+  }, []);
+  React.useEffect(() => { if (loggedIn && section === "switchif" && gaInfo === null) loadGrisma(); }, [loggedIn, section, gaInfo, loadGrisma]);
   React.useEffect(() => {
     if (!loggedIn || section !== "switchif") return;
     if (cpssSvc === null) { loadCpssSvc(); return; }   // the mode comes from this answer first
@@ -4391,24 +4404,63 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       });
     } catch (e) { setSubmit({ state: "error", msg: String(e.message || e) }); }
   };
+  /* The device has changed the switch, the V ports and the mappings (or part of it, and said why not all): everything
+     this page read from it is read again once the switch is back. */
+  const switchChanged = (mode, engine) => {
+    setSwitchMode(mode); setGaLeave(null);
+    setCpssSvc((s) => (s ? { ...s, config: switchModeFile(mode), configured: mode } : s));
+    holdForSwitch(async () => {
+      if (engine === "restarted") {                 // no statistics until it has loaded its configuration: a minute with a big list
+        setGaEngine(true);
+        for (const t0 = Date.now(); Date.now() - t0 < 180000; await new Promise((r) => setTimeout(r, 2000))) {
+          const up = await fetch("/grism/task/get_lite_statistics_json", { credentials: "include" }).then((r) => r.ok).catch(() => false);
+          if (up) break;
+        }
+        setGaEngine(false);
+      }
+      setSwRows(null); setSwBase(null); setSwText(null); setCpssSvc(null); setGaInfo(null); setGaOpen(false);
+      getConfig(true).then((c) => { setRawCfg(c); setPortsBase(null); setPorts(null); setSwitchMode(String(c?.args?.switch_interface || mode)); }).catch(() => {});
+    });
+  };
+  /* Going back from the mode with a GRISM-A: the device says first what that takes away, and whether anything uses it. */
+  const leaveGrisma = async (preview) => {
+    setSubmit({ state: "sending", msg: "" });
+    try {
+      const res = await fetch("/grism/task/set_switch_interface_grisma", { method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enable: false, preview }) });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text.trim() || "HTTP " + res.status);
+      const r = JSON.parse(text);
+      setSubmit({ state: r.ok || preview ? "idle" : "error", msg: r.ok || preview ? "" : deviceMsg(r.error, lang) });
+      if (preview) setGaLeave(r); else switchChanged("normal", r.engine);
+    } catch (e) { setGaLeave(null); setSubmit({ state: "error", msg: deviceMsg(String(e.message || e), lang) }); }
+  };
+  const chooseSwitchMode = (mode) => {
+    setGaOpen(mode === "grism-a" && liveMode !== "grism-a");
+    if (mode === "grism-a" || mode === liveMode) return;
+    if (mode === "normal" && liveMode === "grism-a") { leaveGrisma(true); return; }
+    setConfirm({ kind: "switchMode", mode });
+  };
   /* Changing mode is two things: the symlink cpss actually reads, and the
-     record of it in <args> so the device comes back up the same way. */
+     record of it in <args> so the device comes back up the same way. The link
+     first: the watcher restarts the switch a second time when the record it is
+     given names another file than the link. */
   const applySwitchMode = async (mode) => {
     setSubmit({ state: "sending", msg: "" }); setSwErr("");
     try {
+      const r = await fetch(`/grism/task/set_cpss_config_default?path=${encodeURIComponent(switchModeFile(mode))}`,
+        { credentials: "include" });
+      if (!r.ok) throw new Error(deviceMsg((await r.text()).trim(), lang) || "HTTP " + r.status);
       const body = new URLSearchParams();
       body.set("data", buildArgsConfigSet({ switch_interface: mode }));
       const w = await fetch("/grism/task/submit_config", { method: "POST", credentials: "include",
         headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
       if (!w.ok) throw new Error("HTTP " + w.status);
-      const r = await fetch(`/grism/task/set_cpss_config_default?path=${encodeURIComponent(switchModeFile(mode))}`,
-        { credentials: "include" });
-      if (!r.ok) throw new Error("HTTP " + r.status);
       setSubmit({ state: "idle", msg: "" });
       setSwitchMode(mode);
       // the link now points at the mode's file; read the service again once the switch is back
       setCpssSvc((s) => (s ? { ...s, config: switchModeFile(mode), configured: mode } : s));
-      holdForSwitch(() => { setSwRows(null); setSwBase(null); setSwText(null); setCpssSvc(null); });
+      holdForSwitch(() => { setSwRows(null); setSwBase(null); setSwText(null); setCpssSvc(null); setGaInfo(null); });
     } catch (e) { setSubmit({ state: "error", msg: String(e.message || e) }); }
   };
 
@@ -4432,7 +4484,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   const [seek, setSeek] = React.useState(null);          // {s, t, key}: the card or field being gone to
   const [seekMiss, setSeekMiss] = React.useState("");
   const hasSyslogd = rawCfg ? (rawCfg.services ?? []).some((x) => x?.name === "grism_syslogd") : undefined;
-  const needs = React.useMemo(() => ({ admin: isAdmin, cpss: hasCpss, switchNormal: hasCpss && liveMode !== "custom", switchCustom: hasCpss && liveMode === "custom",
+  const needs = React.useMemo(() => ({ admin: isAdmin, cpss: hasCpss, switchGrisma: hasCpss && liveMode === "grism-a", switchNormal: hasCpss && liveMode !== "custom", switchCustom: hasCpss && liveMode === "custom",
     speed: !!speedHw, portMode: !!portMode || ["HL1", "H1"].includes(devModel), xtunnel: xt.length > 0, swMap: swA.length > 0 || (hasAdsnAgent(devModel) && swAdsn.length > 0),
     syslogd: hasSyslogd, fwBack: isAdmin && !kept?.none }), [isAdmin, hasCpss, liveMode, speedHw, portMode, devModel, xt, swA, swAdsn, hasSyslogd, kept]);
   React.useEffect(() => {
@@ -4620,9 +4672,9 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                 confirmation rather than a plain toggle. */}
             <div className="set-grid">
               <label className="ml"><span>{tr("set.switchMode")}</span>
-                <select value={liveMode} disabled={submit.state === "sending" || swWait > 0}
-                  onChange={(e) => setConfirm({ kind: "switchMode", mode: e.target.value })}>
-                  {SWITCH_MODES.map((m) => <option key={m} value={m}>{tr("set.switchMode." + m)}</option>)}
+                <select value={gaOpen ? "grism-a" : liveMode} disabled={submit.state === "sending" || swWait > 0}
+                  onChange={(e) => chooseSwitchMode(e.target.value)}>
+                  {SWITCH_MODES.filter((m) => m !== "grism-a" || gaInfo || liveMode === m).map((m) => <option key={m} value={m}>{tr("set.switchMode." + m)}</option>)}
                 </select></label>
             </div>
             {(() => {
@@ -4638,7 +4690,12 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
             {swErr && <div className="sys-err">{tr("set.loadFailed")}: {swErr}</div>}
           </section>
 
-          {liveMode !== "custom" ? (
+          {gaInfo && (gaOpen || liveMode === "grism-a") &&
+            <SwitchGrisma info={gaInfo} active={liveMode === "grism-a"} locked={submit.state === "sending" || swWait > 0} tr={tr} lang={lang}
+              onCancel={() => setGaOpen(false)} onApply={(r) => switchChanged("grism-a", r.engine)} />}
+          {gaLeave && <GrismaPlan plan={gaLeave} busy={submit.state === "sending"} tr={tr} lang={lang} onYes={() => leaveGrisma(false)} onNo={() => setGaLeave(null)} />}
+
+          {gaOpen ? null : liveMode !== "custom" ? (
             <section className="sys-card">
               <h3 className="sys-card-title">{tr("set.switchPorts")}</h3>
               {swRows === null ? <Spinner label={tr("set.switchLoading")} /> : (() => {
@@ -4662,10 +4719,11 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                           /* A port one of its neighbours has taken the lanes of.
                              Its own settings mean nothing until that one drops
                              back below 40G, so they are shown but not offered. */
-                          const eaten = forced.has(r.name);
+                          const link = liveMode === "grism-a" && (gaInfo?.trunks ?? []).some((t) => t.port === r.name);
+                          const eaten = forced.has(r.name) || link;   // a link to a GRISM-A is set on its own card
                           return (
-                          <tr key={r.name} className={r.enable && !eaten ? "" : "port-off"}>
-                            <td className="tf-name mono">{r.name}</td>
+                          <tr key={r.name} className={link || (r.enable && !eaten) ? "" : "port-off"}>
+                            <td className="tf-name mono">{r.name}{link && <span className="ga-tag">{"GRISM-A"}</span>}</td>
                             <td>{<span className={"tf-link " + (r.link ? "up" : "down")}>
                               {r.link ? tr("tf.up") : tr("tf.down")}</span>}
                               {!eaten && switchPortNotBuilt(r) &&
@@ -7230,13 +7288,13 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           </div>
         </div>
       )}
-      {swWait > 0 && (
+      {(swWait > 0 || gaEngine) && (
         <div className="apply-overlay">
           <div className="apply-card">
             <div className="apply-spinner" />
-            <div className="apply-msg">{tr("set.switchRestarting")}</div>
-            <div className="apply-sub">{tr("set.switchRestartingBody")}</div>
-            <div className="apply-phase">{tr("set.switchSeconds").replace("{n}", String(swWait))}</div>
+            <div className="apply-msg">{tr(gaEngine ? "set.ga.engineTitle" : "set.switchRestarting")}</div>
+            <div className="apply-sub">{tr(gaEngine ? "set.ga.engineBody" : "set.switchRestartingBody")}</div>
+            {!gaEngine && <div className="apply-phase">{tr("set.switchSeconds").replace("{n}", String(swWait))}</div>}
           </div>
         </div>
       )}

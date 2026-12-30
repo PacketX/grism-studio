@@ -2418,6 +2418,26 @@ check("set_switch_interface is a write", C.isWriteRequest("/grism/task/set_switc
   const parsed = C.parseSwitchInterfaces({ interfaces: [{ name: "0/13", speed: "100000", fec: "None", fec_oper: "None", state: "Link-Up",
     fec_support: ["None", "RS"], fec_support_by_speed: { "25000": ["None", "FC", "RS"], "100000": ["None", "RS"] } }] })[0];
   check("switch: the new fields are read", parsed.fecOper === "None" && parsed.state === "Link-Up" && parsed.fecBySpeed["25000"].length === 3);
+  {
+    const info = { supported: true, active: true, cages: [{ port: "0/1", speed: "100000", fec: "RS" }], trunks: [{ port: "0/1", speed: "40000", fec: "None", vlan: 101, ports: ["P1", "P2", "P3", "P20"], use: ["P1", "P20"], server: "ga1" }],
+      servers: [{ name: "ga1", enable: true, known: true, ip: "10.0.0.1", user: "packetx", password: true }, { name: "ga2", enable: false, ip: "192.168.1.145", user: "GRISM-T", password: false }] };
+    const d = C.gaDraft(info), two = [...d, C.gaNewLink(d, info)], P = (patch) => C.gaProblems([{ ...d[0], ...patch }], info).join();
+    check("GRISM-A mode: ports in the order written, ranges and parts", C.gaExpand("P1-3, p20 P9_2").ports.join() === "P1,P2,P3,P20,P9_2" && C.gaExpand("P1,eth0").bad === "eth0" && C.gaExpand("P5-2").bad === "P5-2" && C.gaExpand("").ports.length === 0);
+    check("GRISM-A mode: names as ranges", C.gaRanges(["V101", "V102", "V103", "V120"]) === "V101-V103, V120" && C.gaRanges([]) === "" && C.gaRanges(["V9", "V10", "V8"]) === "V8-V10");
+    check("GRISM-A mode: the form is what the device has, a port not used stays in its place", d[0].ports === "P1-3, P20" && d[0].off.join() === "P2,P3" && d[0].vlan === "101" && C.gaVlan(d[0], 3) === 104 && d[0].ip === "10.0.0.1" && d[0].pass === "", d);
+    check("GRISM-A mode: what the GRISM-A has to say", C.gaSnippet(d[0]) === "<extend_grism><in>P1-3,P20</in><out>P?</out><vlan_id_start>101</vlan_id_start></extend_grism>" && C.gaSnippet({ ports: "P1-48", vlan: "201" }).includes("<in>P1-48</in>"), C.gaSnippet(d[0]));
+    check("GRISM-A mode: a second link has a cage and VLANs of its own, and no address of a slot nobody switched on", two[1].port === "0/5" && two[1].vlan === "201" && two[1].ip === "" && C.gaProblems(two, info).length === 0, C.gaProblems(two, info));
+    check("GRISM-A mode: a first form", (() => { const f = C.gaDraft({ ...info, active: false })[0]; return f.port === "0/1" && f.speed === "100000" && f.fec === "RS" && f.ports === "P1-48" && f.vlan === "101" && f.off.length === 0 && f.ip === "10.0.0.1"; })());
+    check("GRISM-A mode: the address may wait, half of it may not", P({ ip: "", user: "" }) === "" && P({ ip: "", user: "x" }) === "server:0/1" && P({ ip: "10.0.0.9" }) === "pass:0/1" && P({ ip: "10.0.0.9", pass: "p" }) === "" && P({ user: "a&b", pass: "p" }) === "server:0/1");
+    check("GRISM-A mode: what the form refuses", P({ off: ["P1", "P2", "P3", "P20"] }) === "pick:0/1" && P({ ports: "P1-60" }) === "count:54" && P({ ports: "x" }) === "ports:x" && P({ vlan: "" }) === "vlan:0/1" && P({ vlan: "4093" }) === "vlan:0/1" && P({ vlan: "1000" }) === "own:1000-1015"
+      && C.gaProblems([two[0], { ...two[1], vlan: "104" }], info).join() === "overlap:104");
+    const zh = makeT("zh-TW"), en = makeT("en"), keys = [...readFileSync(new URL("./SwitchGrisma.jsx", import.meta.url), "utf8").matchAll(/"(set\.ga\.[\w.]+\w)"/g)].map((m) => m[1]).concat(["ports", "count", "pick", "vlan", "overlap", "own", "server", "pass"].map((k) => "set.ga.p." + k), "set.switchMode.grism-a");
+    check("GRISM-A mode: every text in both languages", keys.length > 30 && keys.every((k) => zh(k) !== k && en(k) !== k && zh(k) !== en(k)), keys.filter((k) => zh(k) === k || en(k) === k));
+    check("GRISM-A mode: the device's refusals in Chinese", ["run.xml uses V0, V1; run2.xml uses V3: these V ports go away with this change, and the packet engine loads nothing of a configuration that names a port it does not have. Take them out of it first",
+      "0/1: the password of the GRISM-A's account is needed", "VLAN 140 is on both links (0/1 and 0/5): each GRISM-A needs a range of its own", "a change of the switch is still under way"].every((m) => /[\u4e00-\u9fff]/.test(C.deviceMsg(m, "zh-TW")) && !/ (is|the|these) /.test(C.deviceMsg(m, "zh-TW"))));
+    check("GRISM-A mode: the file and the mode", C.switchModeFile("grism-a") === "grism-a.config" && C.switchModeOfFile("grism-a.config") === "grism-a" && C.switchModeIssue("grism-a.config", "grism-a") === null && C.switchModeIssue("grism-a.config", "normal")?.kind === "args");
+    check("GRISM-A mode: the call is a setting", C.minPrivForRequest("/grism/task/set_switch_interface_grisma", "POST") === C.PRIV.CONFIG);
+  }
   check("switch: the mode is the file the switch reads", C.switchModeOfFile("normal.config") === "normal"
     && C.switchModeOfFile("custom.config") === "custom" && C.switchModeOfFile("grism-3x50g-lag_8x25g.config") === "custom"
     && C.switchModeOfFile("") === "" && C.switchModeOfFile(undefined) === "");

@@ -31,6 +31,8 @@ export const SETTINGS = [
 
   { s: "switchif", t: "set.cpssSvc", need: "cpss", n: ["set.cpssSvcNote"], w: "marvell switch", f: ["set.cpssBoot", ["set.cpssRestart", "restart 重啟"]] },
   { s: "switchif", t: "set.switchIf", need: "cpss", n: ["set.switchIfNote"], f: ["set.switchMode"] },
+  { s: "switchif", t: "set.ga.title", need: "switchGrisma", n: ["set.ga.note"], w: "grism-a extend_grism vport 40G 100G",
+    f: ["set.ga.cage", "tf.speed", "=FEC", "set.ga.ports", ["set.ga.vlan", "vlan_id_start"], "set.ga.pick", "set.ga.ip", "set.swUser", "set.swPass"] },
   { s: "switchif", t: "set.switchPorts", need: "switchNormal", w: "V0 V1 vport sfp gbic optics 光模組",
     f: ["set.switchPort", "tf.link", ["tf.speed", "1G 10G 25G 40G 100G"], "=FEC", "set.switchGbicPn", "set.switchGbicSn", ["set.switchRx", "dBm 光功率"], ["set.switchTx", "dBm 光功率"], "set.enabled"] },
   { s: "switchif", t: "set.switchCustom", need: "switchCustom", n: ["set.switchCustomNote"], w: "custom.config" },

@@ -1213,6 +1213,25 @@ const DEV_WHERE_ZH = [
   [/^table (\d+)$/, "表 $1"], [/^rule (\d+)$/, "規則 $1"], [/^fields$/, "欄位"], [/^base$/, "base"],
 ];
 const DEV_MSG_ZH = [
+  // the switch with a GRISM-A (switchgrisma.py, pywww 1.48.80)
+  [/^this mode is for a Q16$/, "這個設定方式只有 Q16 能用"],
+  [/^(?:one or two links to a GRISM-A|no links)$/, "至少一條、最多兩條接 GRISM-A 的線路"],
+  [/^the link goes in one of (.+)$/, "線路只能用這些介面:$1"], [/^(0\/\d+) is named twice$/, "$1 用了兩次"], [/^(0\/\d+): 40G or 100G$/, "$1:只能是 40G 或 100G"],
+  [/^(0\/\d+): 1 to (\d+) ports of the GRISM-A$/, "$1:GRISM-A 的介面要有 1 到 $2 個"], [/^(0\/\d+): at least one port of the GRISM-A$/, "$1:至少要選一個 GRISM-A 的介面"],
+  [/^(0\/\d+): the first VLAN is a number$/, "$1:起始 VLAN 要填數字"], [/^(0\/\d+): VLAN (\S+) is out of range$/, "$1:VLAN $2 超出範圍"],
+  [/^(0\/\d+): (.+) is not among the ports of the GRISM-A named here$/, "$1:$2 不在這裡填的 GRISM-A 介面裡"],
+  [/^not a port or a range of ports: (.+)$/, "不是介面或介面範圍:$1"],
+  [/^VLAN (\d+) is on both links \((\S+) and (\S+)\): each GRISM-A needs a range of its own$/, "VLAN $1 在 $2 和 $3 兩條線路上都有:每台 GRISM-A 要用不同的一段"],
+  [/^VLAN (\S+) are this box's own$/, "VLAN $1 是這台設備自己的介面在用"],
+  [/^V ports of this box use the same VLANs: (.+)$/, "這台設備已經有 Vport 用了相同的 VLAN:$1"],
+  [/^(0\/\d+): the password of the GRISM-A's account is needed$/, "$1:請填 GRISM-A 帳號的密碼"],
+  [/^(0\/\d+): the GRISM-A's address is not a host name or an IPv4 address$/, "$1:GRISM-A 的位址要是主機名稱或 IPv4 位址"],
+  [/^(0\/\d+): an account name has no spaces and none of < > &$/, "$1:帳號不能有空白或 < > &"],
+  [/^(run\d*\.xml(?:\.instant)?) uses ([^:]+): these V ports go away with this change, and .*$/, "$1 用到 $2。這次變更會拿掉這些 Vport,而設定裡只要有一個不存在的埠,封包引擎就會整份不載入。請先從設定裡拿掉再套用"],
+  [/^(run\d*\.xml(?:\.instant)?) uses ([^:]+)$/, "$1 用到 $2"],
+  [/^the switch has its new file, but the settings were not taken over within 20 s: see the log, then apply again$/, "交換器已經換上新的設定檔,但其他設定 20 秒內沒有寫入:請看系統紀錄,再套用一次"],
+  [/^the packet engine came up without (.+): restart it once the switch is back$/, "封包引擎啟動時少了 $1:等交換器恢復後,請再重新啟動引擎一次"],
+  [/^a change of the switch is still under way$/, "上一次的交換器變更還在進行中"],
   // validate (agent.py)
   // alert e-mail (alertmail.py, pywww 1.50.49 / 1.48.56)
   [/^server: a host name or address$/, "SMTP 伺服器:請填主機名稱或位址"],
@@ -8167,7 +8186,7 @@ export const formatPortSpeed = (speed) =>
    happens.
    ============================================================ */
 
-export const SWITCH_MODES = ["normal", "custom"];
+export const SWITCH_MODES = ["normal", "grism-a", "custom"];
 export const SWITCH_RESTART_SECONDS = 20;
 
 /* The four ports that can bond four lanes into one, each swallowing the three
@@ -8348,14 +8367,15 @@ export const switchIfaceChanged = (base, cur) => {
 };
 
 /* The file the mode maps to; the symlink is repointed at it. */
-export const switchModeFile = (mode) => (mode === "custom" ? "custom.config" : "normal.config");
+export const switchModeFile = (mode) => (mode === "custom" || mode === "grism-a" ? mode + ".config" : "normal.config");
 
 /* The mode the switch is in, read off the file it loads (pywww 1.48.31's
    `config` in get_cpss_service and `active` in get_switch_interface):
-   normal.config is the per-port mode, anything else -- custom.config or one of
+   normal.config is the per-port mode, grism-a.config the one with a GRISM-A (its
+   per-port settings are normal.config's), anything else -- custom.config or one of
    the preset files -- is edited as text. "" is not known (an older pywww, or no
    link at all). */
-export const switchModeOfFile = (file) => (!file ? "" : file === "normal.config" ? "normal" : "custom");
+export const switchModeOfFile = (file) => (!file ? "" : file === "normal.config" ? "normal" : file === "grism-a.config" ? "grism-a" : "custom");
 
 /* Why the mode shown may not be the one a reader expects: the switch reads a
    file that is neither of the two this page edits, or <args> records another
@@ -8365,10 +8385,80 @@ export const switchModeOfFile = (file) => (!file ? "" : file === "normal.config"
    the restart re-read the other file (2026-11-27). */
 export function switchModeIssue(file, configured) {
   if (!file) return null;
-  if (file !== "normal.config" && file !== "custom.config") return { kind: "file", file };
+  if (!["normal.config", "custom.config", "grism-a.config"].includes(file)) return { kind: "file", file };
   const mode = switchModeOfFile(file);
   if (configured && configured !== mode) return { kind: "args", mode, configured };
   return null;
+}
+
+/* ---- the mode with a GRISM-A (pywww 1.48.80 switchgrisma.py): what the form checks and draws ---- */
+export const GA_CAGES = LANE_GROUPS;
+export const GA_MAX_PORTS = 54;                       // of one GRISM-A, as the device has it
+
+/* "P1-8, p20" -> {ports: ["P1" .. "P8", "P20"], bad: ""}, in the order written: extend_grism counts VLANs along it. */
+export function gaExpand(text) {
+  const ports = [];
+  for (const part of String(text ?? "").split(/[,\s]+/).filter(Boolean)) {
+    const m = /^P(\d+)-P?(\d+)$/i.exec(part);
+    let more;
+    if (m && +m[1] <= +m[2] && +m[2] - +m[1] < 1000) more = Array.from({ length: +m[2] - +m[1] + 1 }, (_, i) => "P" + (+m[1] + i));
+    else if (/^P\d+(_\d)?$/i.test(part)) more = [part.toUpperCase()];
+    else return { ports: [], bad: part };
+    more.forEach((p) => { if (!ports.includes(p)) ports.push(p); });
+  }
+  return { ports, bad: "" };
+}
+export const gaVlan = (link, i) => Number(link.vlan || 0) + (Number(link.vlan) ? i : 0);
+
+/* ["V101", "V102", "V120"] -> "V101-V102, V120". */
+export function gaRanges(names) {
+  const runs = [], num = (n) => /^([A-Z]+)(\d+)$/.exec(n);
+  [...(names ?? [])].sort((a, b) => (num(a)?.[2] ?? 0) - (num(b)?.[2] ?? 0)).forEach((n) => {
+    const m = num(n), last = runs[runs.length - 1], l = last && num(last[1]);
+    if (m && l && m[1] === l[1] && +m[2] === +l[2] + 1) last[1] = n; else runs.push([n, n]);
+  });
+  return runs.map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(", ");
+}
+
+/* What has to stand in the GRISM-A's configuration for a link. The port the cable is in is not known here. */
+export const gaSnippet = (link) => `<extend_grism><in>${gaRanges(gaExpand(link.ports).ports).replace(/-P/g, "-").replace(/ /g, "")}</in><out>P?</out><vlan_id_start>${link.vlan}</vlan_id_start></extend_grism>`;
+
+/* A further link: a cage that is free, and the next hundred for its VLANs. */
+export function gaNewLink(links, info) {
+  const slot = (info?.servers ?? [])[(links ?? []).length], cage = Object.keys(GA_CAGES).find((c) => !(links ?? []).some((l) => l.port === c)) ?? "0/1";
+  const now = (info?.cages ?? []).find((c) => c.port === cage) ?? {}, speed = BOND_SPEEDS.includes(String(now.speed)) ? String(now.speed) : "40000";
+  return { port: cage, speed, fec: BOND_SPEEDS.includes(String(now.speed)) && switchFecChoices({ speed }).includes(now.fec) ? now.fec : "None",
+    ports: "P1-48", vlan: String(101 + 100 * (links ?? []).length), off: [], ip: slot?.known ? slot.ip : "", user: slot?.known ? slot.user : "", pass: "" };
+}
+
+/* get_switch_interface_grisma -> the form's links; one new link where the mode was never used. */
+export function gaDraft(info) {
+  const links = (info?.active ? info.trunks ?? [] : []).map((t) => {
+    const slot = (info.servers ?? []).find((s) => s.name === t.server);
+    return { port: t.port, speed: String(t.speed), fec: t.fec, ports: gaRanges(t.ports).replace(/-P/g, "-"), vlan: String(t.vlan), off: t.ports.filter((p) => !(t.use ?? t.ports).includes(p)),
+      ip: slot?.enable ? slot.ip : "", user: slot?.enable ? slot.user : "", pass: "" };
+  });
+  return links.length ? links : [gaNewLink([], info)];
+}
+
+/* What keeps the form from being sent, as keys "name" or "name:detail" (set.ga.p.<name>). The device checks it all again. */
+export function gaProblems(links, info) {
+  const out = [], vlans = new Map();
+  (links ?? []).forEach((l, i) => {
+    const { ports, bad } = gaExpand(l.ports), vlan = Number(l.vlan), last = vlan + ports.length - 1, slot = (info?.servers ?? []).find((s) => s.name === "ga" + (i + 1));
+    if (bad) out.push("ports:" + bad); else if (!ports.length || ports.length > GA_MAX_PORTS) out.push("count:" + GA_MAX_PORTS);
+    else if (!ports.some((p) => !l.off.includes(p))) out.push("pick:" + l.port);
+    if (!vlan || vlan < 2 || last > 4094) out.push("vlan:" + l.port);
+    else {
+      for (let v = vlan; v <= last; v++) if (vlans.has(v) && vlans.get(v) !== i) { out.push("overlap:" + v); break; } else vlans.set(v, i);
+      if (last >= 1000 && vlan <= 1015) out.push("own:1000-1015");
+    }
+    const ip = l.ip.trim(), user = l.user.trim();
+    if (!!ip !== !!user) out.push("server:" + l.port);
+    else if (ip && (!/^[A-Za-z0-9._-]{1,253}$/.test(ip) || /[<>&\s]/.test(user))) out.push("server:" + l.port);
+    else if (ip && !l.pass && !(slot?.password && ip === slot.ip && user === slot.user)) out.push("pass:" + l.port);
+  });
+  return [...new Set(out)];
 }
 
 /* ============================================================
