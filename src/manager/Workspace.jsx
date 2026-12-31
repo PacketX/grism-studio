@@ -115,7 +115,7 @@ export function Workspace({ t, call, here, list, onList, onPanes, onOpen, swap, 
       {(here || any) && <div className="subbar mw-bar">
         <nav className="tabs ws-tabs" aria-label={t("mw.nodes")}>
           <button type="button" className={"tab" + (list ? " on" : "")} aria-current={list ? "page" : undefined} onClick={onList}>{t("mw.list")}</button>
-          <button type="button" className={"mw-add" + (adding ? " on" : "")} aria-expanded={adding} title={t("mw.add")} aria-label={t("mw.add")} onClick={() => setAdding((v) => !v)}>＋</button>
+          <button type="button" className={"mw-add" + (adding ? " on" : "")} aria-expanded={adding} title={t("mw.add")} aria-label={t("mw.add")} onClick={() => setAdding((v) => !v)}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
           {any && <span className="tab-divider" aria-hidden="true" />}
           {s.open.map((o) => { const x = byId.get(o.id), st = x ? M.nodeStatus(x) : "online";
             return <div key={o.id} className={"tab mw-tab" + (active && s.cur === o.id ? " on" : "")} style={{ "--pane": HUES[o.hue] }}>
