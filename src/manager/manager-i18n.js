@@ -668,7 +668,7 @@ export const MI18N = {
     "tab.bypass": "Bypass 切換", "bp.title": "對 GRISM 的心跳",
     "bp.lead": "本機持續詢問 GRISM 的資料埠(UDP 3090)。連續多次沒有回應時,下方的 GRISM-A 會同時切換到各自指定的設定檔。",
     "bp.on": "監看 GRISM,停止回應時切換", "bp.iface": "本機介面", "bp.address": "本機 IP(含前綴長度)", "bp.asIs": "沿用 {x}", "bp.target": "GRISM 資料埠 IP",
-    "bp.interval": "詢問頻率(秒一次)", "bp.timeout": "等待回應(秒)", "bp.misses": "連續未回應次數", "bp.answers": "連續回應幾次算恢復", "bp.answersHint": "有設定「恢復後」的 GRISM-A,在連續回應這麼多次後切換。",
+    "bp.interval": "詢問頻率(每幾秒一次)", "bp.timeout": "等待回應(秒)", "bp.misses": "連續未回應次數", "bp.answers": "連續回應幾次算恢復", "bp.answersHint": "有設定「恢復後」的 GRISM-A,在連續回應這麼多次後切換。",
     "bp.span": "GRISM 停止回應後,約 {a} 到 {b} 秒開始切換。", "bp.reload": "GRISM 載入設定時會暫時不回應,通常幾秒,名單很大時更久。數值要大於載入時間,才不會把載入當成故障。",
     "bp.grism": "GRISM 端:ARM64 機型在該埠加一個「輸入封包處理」動作,填入 IP,並開啟 ARP 回應與 UDP 3090 回應;MIPS 機型由 設定 › 系統 的 Xtunnel 位址回應。", "bp.pick": "請選擇…", "bp.stay": "維持不動",
     "bp.s.wait": "等待第一次回應", "bp.s.up": "正常", "bp.s.miss": "有未回應", "bp.s.down": "中斷", "bp.s.local": "本機無法詢問", "bp.s.off": "未啟用",

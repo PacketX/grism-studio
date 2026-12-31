@@ -113,6 +113,7 @@
 .mw-grid{flex:1 1 0; min-height:0; display:grid; gap:6px; background:var(--line); position:relative; grid-template:minmax(0,1fr) / minmax(0,1fr); overflow:hidden;}
 .mw-grid.n2{grid-template-columns:repeat(2,minmax(0,1fr));} .mw-grid.n4{grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr));}
 .mw-pane{display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg); border-top:3px solid var(--pane); box-sizing:border-box;}
+.mw-grid.n1 .mw-pane{border-top:0;}            /* one node: its tab is underlined in the same colour right above */
 .mw-pane.off{position:absolute; inset:0; visibility:hidden; pointer-events:none;}
 .mw-pane iframe{flex:1 1 0; min-height:0; width:100%; border:0; display:block; background:var(--bg);}
 .mw-strip{display:flex; align-items:center; gap:10px; height:27px; flex:0 0 auto; padding:0 6px 0 18px; font-size:12px; white-space:nowrap; overflow:hidden; background:var(--panel); border-bottom:1px solid var(--line); cursor:default;}
@@ -483,6 +484,6 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .bp-state{display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin-top:12px; padding:9px 12px; font-size:13px; border:1px solid var(--line-2); border-left-width:3px; border-radius:6px;}
 .bp-state.ok{border-left-color:var(--match);} .bp-state.ok strong{color:var(--match);} .bp-state.warn{border-left-color:var(--warn);} .bp-state.warn strong{color:var(--warn);} .bp-state.bad{border-left-color:var(--notmatch);} .bp-state.bad strong{color:var(--notmatch);}
 .bp-strip{display:inline-flex; gap:2px; margin-left:auto;} .bp-strip i{width:4px; height:14px; border-radius:1px; background:var(--match);} .bp-strip i.no{background:var(--notmatch);}
-.bp-table select{max-width:220px;} .bp-table td{vertical-align:top;} .bp-add{margin-top:10px;}
+.bp-table select, .bp-add{max-width:220px; padding:5px 8px; font-size:13px; color:var(--txt); background:var(--bg); border:1px solid var(--line-2); border-radius:6px;} .bp-table td{vertical-align:top;} .bp-add{margin-top:10px; max-width:none;}
 .bp-res{font-size:12px;} .bp-res.failed{color:var(--notmatch);} .bp-res.going{color:var(--warn);} .bp-res.left{color:var(--txt-dim);}
 .bp-foot .mgr-buttons{margin-top:0;}
