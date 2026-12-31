@@ -1929,6 +1929,13 @@ button.tf-bypass.as-toggle:disabled{cursor:not-allowed; opacity:.6;}
 .fp-port.off .fp-cage { stroke-dasharray: 2 2; stroke: var(--fp-line); fill: var(--fp-chassis); }
 .fp-port.off .fp-slot, .fp-port.off .fp-led, .fp-port.off .fp-act { opacity: .3; }
 .fp-port.off .fp-lbl { opacity: .5; }
+/* a Q16's links to a GRISM-A: the cable, that box, and a lamp that says nothing where nothing is known */
+.fp-port.dim .fp-cage { stroke-dasharray: 3 3; opacity: .7; } .fp-port.dim .fp-led { opacity: .35; }
+.fp-cable { fill: none; stroke: var(--fp-off); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.fp-cable.up { stroke: var(--fp-up); } .fp-cable.down { stroke: var(--notmatch); stroke-dasharray: 5 4; } .fp-cable.dim { stroke-dasharray: 3 4; }
+.fp-lbl.ga-name { text-anchor: start; font-size: 9.5px; font-weight: 700; } .fp-lbl.ga-text { text-anchor: start; }
+.tf-ga-note + .tf-ga-note { margin-top: -6px; }
+.fp-key .fp-key-dim { background: none; border: 1px dashed var(--fp-label); }
 .fp-key .fp-key-off { background: none; border: 1px dashed var(--fp-line); border-radius: 2px; }
 
 /* ---- MEC mapping table ------------------------------------------------

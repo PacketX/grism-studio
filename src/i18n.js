@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.480.0";
+export const STUDIO_VERSION = "2.481.0";
 
 export const I18N = {
   en: {
@@ -896,6 +896,12 @@ export const I18N = {
     "panel.keyBypass": "bypass on", "panel.bypassOn": "bypass on — traffic goes around the device",
     "panel.bypassOff": "bypass off — traffic goes through the device",
     "panel.unknown": "state unknown", "panel.noData": "No port statistics yet — the lamps are dark because nothing has been read, not because every link is down.",
+    "panel.gaCage": "{speed} link to a GRISM-A", "panel.gaUp": "{n} / {all} up", "panel.gaOff": "switched off on the GRISM-A", "panel.gaUnused": "not used here",
+    "panel.gaDownNote": "The {speed} link to the GRISM-A {ip} is down: nothing passes on {vs}, whatever their own links say.",
+    "panel.gaOffNote": "{vs}: whether these have a link is not known, as the GRISM-A is not asked. Settings › Interfaces › Switch interfaces has the option on the link's card.",
+    "panel.gaSilentNote": "{vs}: whether these have a link is not known, as the GRISM-A {ip} does not answer.",
+    "panel.gaRefusedNote": "{vs}: whether these have a link is not known, as the GRISM-A {ip} does not take the account it is asked with.",
+    "tf.linkUnknown": "?", "tf.linkUnknownTip": "Not known: the GRISM-A whose port this is does not say",
     "panel.stale": "The last read failed, so these lamps are as they were, not as they are.",
     "panel.keyUp": "link up", "panel.keyDown": "link down", "panel.keyRx": "traffic in", "panel.keyTx": "traffic out",
     "tf.title": "Interface traffic", "tf.needLogin": "Sign in to the device to view traffic statistics.",
@@ -2391,6 +2397,12 @@ export const I18N = {
     "panel.keyBypass": "旁路開啟", "panel.bypassOn": "旁路開啟 — 流量繞過本機",
     "panel.bypassOff": "旁路關閉 — 流量經過本機",
     "panel.unknown": "狀態未知", "panel.noData": "還沒有讀到埠統計 — 燈號是暗的,是因為還沒讀到資料,不是因為每個埠都斷線。",
+    "panel.gaCage": "接 GRISM-A 的 {speed} 線路", "panel.gaUp": "{n} / {all} 連線", "panel.gaOff": "GRISM-A 上已停用", "panel.gaUnused": "未使用",
+    "panel.gaDownNote": "接 GRISM-A {ip} 的 {speed} 線路沒有連線:不管 {vs} 各自有沒有連線,流量都過不去。",
+    "panel.gaOffNote": "{vs}:目前沒有向 GRISM-A 查詢,不知道有沒有連線。可以在 設定 › 介面 › 交換器介面,該條線路的卡片裡開啟查詢。",
+    "panel.gaSilentNote": "{vs}:GRISM-A {ip} 沒有回應,不知道有沒有連線。",
+    "panel.gaRefusedNote": "{vs}:GRISM-A {ip} 不接受設定的帳號密碼,不知道有沒有連線。",
+    "tf.linkUnknown": "不明", "tf.linkUnknownTip": "不知道有沒有連線:這個埠所在的 GRISM-A 沒有提供狀態",
     "panel.stale": "最後一次讀取失敗,燈號停在上一次的狀態,不代表現在。",
     "panel.keyUp": "連線正常", "panel.keyDown": "未連線", "panel.keyRx": "流量進", "panel.keyTx": "流量出",
     "tf.title": "介面流量", "tf.needLogin": "登入裝置以檢視流量統計。",

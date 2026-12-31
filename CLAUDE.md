@@ -430,6 +430,12 @@ what a Studio does for that, and for being one of several browser tabs:
 - **Language and theme picked in one page are the others' too** (`useSharedLook`, the storage event).
 - `/logout` may never answer in a pane (the manager asks first and signs out of everything itself), so `doLogout` changes nothing before it.
 
+## A Q16's links to a GRISM-A under the front panel (2.481.0, 2026-12-31)
+
+`gaPanel()` (what is what) and `gaPanelLayout()` (where) in grism-core.js, `src/GrismaPanel.jsx` draws. A V port's link is the engine's word only while the
+GRISM-A answers (`state.servers.<name>.say === "ok"`): otherwise the engine says "up" for all of them, so they are 不明 in the drawing and in the
+table. The port at the other end is named when exactly one other port of the GRISM-A is up at the link's speed. `/data/release-tools/gapanel.mjs`.
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

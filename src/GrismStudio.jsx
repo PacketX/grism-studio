@@ -9,6 +9,7 @@ import { settingText } from "./settings-index.js";
 import { ChainRules } from "./AclModule.jsx";
 import SystemLogTab from "./SystemLog.jsx";
 import SwitchGrisma, { GrismaPlan } from "./SwitchGrisma.jsx";
+import { GrismaBlocks, GrismaNotes } from "./GrismaPanel.jsx";
 import {
   ACT_MODS, ACT_MOD_INDEX, FIELDS, FIELD_INDEX, INPUT_FIELD_INDEX, REPLAY_PLAYBACK_KEYS, NODE_W, NODE_H, PH_H,
   OUT_MODS, OUT_MOD_INDEX, TEMPLATES, VLAN_OPS, actionProblems, buildMgmtConfigSet, buildXtunnelConfigSet, parseXtunnelIfaces, xtunnelProblems,
@@ -60,7 +61,7 @@ import {
   SDWAN_ARG_KEYS, sdwanProblems, parsePortList, formatPortList, togglePortInList,
   MEC_ARG_KEYS, mecProblems, dedupProblems,
   parseSwitchInterfaces, switchInterfacePayload, switchIfaceChanged, switchModeFile, switchModeOfFile, switchModeIssue,
-  bondVictims, statsBonds, bondPanelLayout, cpssService, dbmText, bondTag, portMovement,
+  bondVictims, statsBonds, bondPanelLayout, gaPanel, gaPanelLayout, cpssService, dbmText, bondTag, portMovement,
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
   parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, uploadDoneKey, firmwareRestartsOnly,
   XMLRPC_PORT, SNMP_EXAMPLES, snmpExampleGroups, fetchMib, snmpCommand, parseFirmwareVersion,
@@ -7501,12 +7502,14 @@ function BreakdownTable({ rows, keyLabel, labelOf, tr, limit = 10 }) {
 /* ============================================================
    T12S front panel — the ports as they sit on the box
    ============================================================ */
-function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, disabledPorts, stale = false, t }) {
+function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, disabledPorts, ga = [], descs, stale = false, t }) {
   const tr = t || ((k) => k);
   /* Four cages bonded into one port are drawn as one cage. Four cages of which
      three are permanently dark would be the same picture as a board with three
      dead links, which is a different and alarming claim. */
-  const L = bondPanelLayout(panelLayout(model), bonds);
+  const L = bondPanelLayout(panelLayout(model), [...(bonds ?? []), ...ga.map((l) => ({ master: l.master, speed: l.speed, members: l.cages, ga: l }))]);
+  // a Q16's links to a GRISM-A go on below, with that box and its V ports
+  const G = ga.length ? gaPanelLayout(L, ga) : null;
   const st = panelStates(stats, model);
   const topRow = Math.min(...L.cages.map((c) => c.y));
   /* Nothing read yet, or nothing readable: the lamps say nothing rather than
@@ -7519,7 +7522,7 @@ function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, di
   return (
     <section className="panel-strip">
       <div className="panel-wrap">
-        <svg viewBox={`0 0 ${L.width} ${L.height}`}
+        <svg viewBox={`0 0 ${(G ?? L).width} ${(G ?? L).height}`} style={G ? { height: G.height } : undefined}
           className={"fp" + (blind ? " blind" : "") + (stale ? " stale" : "")}
           role="img" aria-label={tr("panel.title")}>
           <rect x="1" y="1" width={L.width - 2} height={L.height - 2} rx="10" className="fp-chassis" />
@@ -7572,11 +7575,12 @@ function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, di
             );
           })}
           {L.cages.map((c) => {
-            const s = st[c.name] ?? { link: false, rx: 0, tx: 0 };
+            const s = c.ga ? { link: c.ga.link === true, rx: c.ga.rx, tx: c.ga.tx } : st[c.name] ?? { link: false, rx: 0, tx: 0 };
             const cx = c.x + c.w / 2;
             const labelAbove = c.y === topRow;
             return (
               <g key={c.name} className={"fp-port" + (!blind && s.link ? " up" : "")
+                + (c.ga && c.ga.link === null ? " dim" : "")
                 + (bypassedPorts?.has(c.name) ? " byp" : "")
                 + (disabledPorts?.has(c.name) ? " off" : "")}>
                 <rect x={c.x} y={c.y} width={c.w} height={c.h} rx="3"
@@ -7597,7 +7601,7 @@ function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, di
                   <rect x={c.x + 5} y={c.y + 5} width={c.w - 10} height={c.h - 16} rx="1.5" className="fp-slot" />
                 )}
                 {/* the state in words, for anyone not reading the colours */}
-                <title>{`${c.name}${c.bond ? " · " + fmtSpeed(c.bond) + " (" + c.members.join(", ") + ")" : ""} — ${blind ? tr("panel.unknown")
+                <title>{`${c.ga ? c.members.join(", ") + " · " + tr("panel.gaCage").replace("{speed}", c.ga.speedText) : c.name + (c.bond ? " · " + fmtSpeed(c.bond) + " (" + c.members.join(", ") + ")" : "")} — ${blind || c.ga?.link === null ? tr("panel.unknown")
                   : s.link ? [tr("panel.keyUp"), moving(s.rx) && tr("panel.keyRx"), moving(s.tx) && tr("panel.keyTx")]
                     .filter(Boolean).join(", ")
                   : tr("panel.keyDown")}${bypassedPorts?.has(c.name) ? " · " + tr("tf.bypass") : ""}${disabledPorts?.has(c.name) ? " · " + tr("tf.disabled") : ""}`}</title>
@@ -7609,10 +7613,11 @@ function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, di
                 <path d={`M ${cx + 1} ${c.y + c.h - 3} l 4 -5 l 4 5 z`}
                   className={"fp-act tx" + (!blind && moving(s.tx) ? " on" : "")} />
                 <text x={cx} y={labelAbove ? c.y - 5 : c.y + c.h + 11} className="fp-lbl">
-                  {c.bond ? `${c.name} · ${fmtSpeed(c.bond)}` : c.name}</text>
+                  {c.ga ? `${c.ga.speedText} · GRISM-A` : c.bond ? `${c.name} · ${fmtSpeed(c.bond)}` : c.name}</text>
               </g>
             );
           })}
+          {G && <GrismaBlocks layout={G} blind={blind} descs={descs} tr={tr} />}
         </svg>
       </div>
       {blind && <p className="sys-note dim">{tr("panel.noData")}</p>}
@@ -7626,6 +7631,9 @@ function FrontPanel({ model, stats, mgmtStat, bypassed, bypassedPorts, bonds, di
           <span><i className="fp-key-byp" /> {tr("panel.keyBypass")}</span>}
         {L.cages.some((c) => disabledPorts?.has(c.name)) &&
           <span><i className="fp-key-off" /> {tr("tf.disabled")}</span>}
+        {ga.some((l) => l.ports.some((p) => p.state === "off")) && <span><i className="fp-key-off" /> {tr("panel.gaOff")}</span>}
+        {ga.some((l) => l.ports.some((p) => p.state === "unused")) && <span><i className="fp-key-off" /> {tr("panel.gaUnused")}</span>}
+        {!blind && ga.some((l) => l.link === null || l.ports.some((p) => p.state === "unknown")) && <span><i className="fp-key-dim" /> {tr("panel.unknown")}</span>}
       </div>
     </section>
   );
@@ -7652,6 +7660,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   // only the ports with a link (the user: 介面流量好像也可以放一個 只看連線中 的過濾條件); remembered too
   const [hasSwitch, setHasSwitch] = React.useState(false);   // <args><cpss>: V ports are a switch's
   const [unsent, setUnsent] = React.useState([]);            // V ports sent to while their link is down
+  const [gaMode, setGaMode] = React.useState(false);         // a Q16 whose switch is in the mode with a GRISM-A
+  const [gaInfo, setGaInfo] = React.useState(null);          // its links, the state of each, what the GRISM-As answer
   const [onlyUp, setOnlyUp] = React.useState(() => readPrefs().tfOnlyUp ?? false);
   React.useEffect(() => { writePref("tfOnlyUp", onlyUp); }, [onlyUp]);
   // ports switched off in the configuration (interfaces > ports > enable)
@@ -7729,6 +7739,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       setLoops(loopPortSet(json));
       setDevModel(String((json.args ?? {}).model ?? ""));
       setHasSwitch((json.args ?? {}).cpss === true);
+      setGaMode((json.args ?? {}).cpss === true && (json.args ?? {}).switch_interface === "grism-a");
       setHb(parseHeartbeat(json));
     } catch (e) { warnFetch("port descriptions", e); }
   }, []);
@@ -7746,6 +7757,21 @@ function TrafficTab({ loggedIn, t, model = "" }) {
     const stop = everySeen(tick, Math.max(1, Number(refreshSec) || 5) * 1000);
     return () => { live = false; stop(); };
   }, [loggedIn, hbOn, refreshSec]);
+
+  // every ten seconds, not with the counters: the device asks its switch and the GRISM-A for this
+  React.useEffect(() => {
+    if (!loggedIn || !gaMode) { setGaInfo(null); return undefined; }
+    let live = true;
+    const read = async () => {
+      try {
+        const res = await fetch("/grism/task/get_switch_interface_grisma?state=1", { credentials: "include" });
+        if (res.ok) { const d = await res.json(); if (live) setGaInfo(d); }
+      } catch { /* the drawing stays as it was; the counters' own reading says when the device is gone */ }
+    };
+    read();
+    const stop = everySeen(read, 10000);
+    return () => { live = false; stop(); };
+  }, [loggedIn, gaMode]);
 
   React.useEffect(() => { if (loggedIn) { load(); loadDescs(); } }, [loggedIn, load, loadDescs]);
   // always live: refresh on the chosen interval
@@ -7774,6 +7800,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   /* Four cages bonded into one port, as the counters themselves report it: the
      master at 40G or 100G, the three it took at nothing. No extra request. */
   const bonds = React.useMemo(() => statsBonds(rows, model || devModel), [rows, model, devModel]);
+  const gaLinks = React.useMemo(() => gaPanel(gaInfo, rows), [gaInfo, rows]);
+  const unsure = React.useMemo(() => new Set(gaLinks.flatMap((l) => l.ports.filter((p) => p.state === "unknown").map((p) => p.v))), [gaLinks]);
 
   const hbRows = React.useMemo(() => heartbeatStatusRows(hb.targets, hbStatus), [hb.targets, hbStatus]);
   const hbMarks = React.useMemo(() => heartbeatPortMarks(hbRows), [hbRows]);
@@ -7821,8 +7849,9 @@ function TrafficTab({ loggedIn, t, model = "" }) {
         <FrontPanel model={model || devModel} stats={rows}
           mgmtStat={rows.find((r) => r.name === "H1")}
           bypassed={bypassedPairs} bypassedPorts={bypassed} bonds={bonds}
-          disabledPorts={disabled} stale={state === "error"} t={t} />
+          disabledPorts={disabled} ga={gaLinks} descs={descs} stale={state === "error"} t={t} />
       )}
+      {gaLinks.length > 0 && rows.length > 0 && <GrismaNotes links={gaLinks} tr={tr} />}
 
       {sessions && (
         <div className="tf-flow-line">
@@ -7899,7 +7928,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
                             {bond.master === r.name ? fmtSpeed(bond.speed) : "→ " + bond.master}</span>}
                       </td>
                       <td className="tf-desc">{descs[r.name] || "—"}</td>
-                      <td><span className={"tf-link " + (up ? "up" : "down")}>{up ? tr("tf.up") : tr("tf.down")}</span></td>
+                      <td>{unsure.has(r.name) ? <span className="tf-link down" title={tr("tf.linkUnknownTip")}>{tr("tf.linkUnknown")}</span>
+                        : <span className={"tf-link " + (up ? "up" : "down")}>{up ? tr("tf.up") : tr("tf.down")}</span>}</td>
                       <td className="mono">{r.speed ? fmtSpeed(r.speed) : "—"}</td>
                       <td className={"tf-num" + flow(r.name, "in")}><b>{(Number(r.inMbps) || 0).toFixed(2)}</b> <span className="tf-unit">Mbps</span></td>
                       <td className={"tf-num" + flow(r.name, "out")}><b>{(Number(r.outMbps) || 0).toFixed(2)}</b> <span className="tf-unit">Mbps</span></td>

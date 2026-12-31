@@ -8313,7 +8313,7 @@ export function bondPanelLayout(layout, bonds) {
     const h = Math.max(...cages.map((c) => c.y + c.h)) - y;
     b.members.forEach((n) => eaten.add(n));
     merged.push({ name: b.master, x, y, w, h, kind: by.get(b.master)?.kind ?? layout.kind,
-      bond: b.speed, members: b.members,
+      bond: b.speed, members: b.members, ...(b.ga ? { ga: b.ga } : {}),
       /* where the cages it covers actually are, so the drawing can still show
          four openings in one port rather than one large empty box */
       slots: cages.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h })) });
@@ -8480,6 +8480,46 @@ export function gaMapping(info, servers) {
   });
   const ours = new Set(links.map((l) => l.server));
   return { links, edit: (servers ?? []).filter((s) => !ours.has(s.name) && s.enable).map((s) => s.name) };
+}
+
+/* The same links for the front panel on the traffic page: each cage group as one port, and the state of every V port behind
+   it. `info` is get_switch_interface_grisma?state=1 (pywww 1.48.83; without its `state` the link itself is not known), `rows`
+   the port statistics. The engine says "up" for every V port of a GRISM-A that does not answer, so then it is not known. */
+export function gaPanel(info, rows) {
+  if (!info?.active) return [];
+  const by = new Map((rows ?? []).filter((r) => r?.name).map((r) => [String(r.name), r])), n = (x) => Number(/(\d+)$/.exec(x)?.[1] ?? 0);
+  return [...(info.trunks ?? [])].sort((a, b) => n(a.port) - n(b.port)).map((t) => {
+    const slot = (info.servers ?? []).find((s) => s.name === t.server), far = info.state?.servers?.[t.server], own = info.state?.ports?.[t.port];
+    const say = far?.say ?? (slot?.enable ? null : "off"), use = new Set(t.use ?? t.ports), asked = say === "ok" || say === null;
+    const ports = t.ports.map((p, i) => {
+      const v = "V" + (Number(t.vlan) + i), row = by.get(v), there = far?.ports?.[p];
+      const state = !use.has(p) ? "unused" : !row || !asked || (say === "ok" && !there) ? "unknown" : there && there[0] === false ? "off" : Number(row.linkStatus) === 1 ? "up" : "down";
+      const moves = state === "up" || state === "unknown" ? panelPortState(row && { ...row, linkStatus: 1 }) : { rx: 0, tx: 0 };
+      return { p, v, state, rx: moves.rx > 0, tx: moves.tx > 0 };
+    });
+    // the port the cable is in over there: the only other one that is up at the link's speed
+    const ends = Object.entries(far?.ports ?? {}).filter(([p, s]) => !t.ports.includes(p) && s[1] && String(s[2]) === String(t.speed)).map(([p]) => p);
+    const used = ports.filter((p) => p.state !== "unused");
+    return { port: t.port, master: switchPanelName(t.port), cages: [t.port, ...(LANE_GROUPS[t.port] ?? [])].map(switchPanelName).sort((a, b) => n(a) - n(b)),
+      speed: String(t.speed), speedText: Number(t.speed) / 1000 + "G", server: t.server, ip: slot?.ip ?? "", link: own ? own.link === true : null, say,
+      uplink: ends.length === 1 ? ends[0] : "", ports, used: used.length, up: asked ? used.filter((p) => p.state === "up").length : null,
+      vports: gaRanges(used.map((p) => p.v)), rx: own?.link !== false && ports.some((p) => p.rx), tx: own?.link !== false && ports.some((p) => p.tx) };
+  });
+}
+/* Where they are drawn under the panel `L`: a box a link, its ports in two rows (the first over the second, as on the GRISM-A), a gap
+   after every twelve. The first cable goes straight down; another one round the right side, so that none crosses. */
+export function gaPanelLayout(L, links) {
+  const W = 26, H = 17, GAP = 2, TOP = 15, ROW = H + 7, GRID = 154, UP = { x: 97, w: 40 }, BOX = 73, CABLE = 22, NEXT = 20;
+  const columns = Math.max(1, ...links.map((l) => Math.ceil(l.ports.length / 2))), colX = (c) => GRID + c * (W + GAP) + Math.floor(c / 6) * 7;
+  const w = Math.max(L.width - 2, colX(columns - 1) + W + 13), side = links.length > 1 ? 13 : 0;
+  const blocks = links.map((link, k) => {
+    const y = L.height + CABLE + k * (BOX + NEXT), cage = L.cages.find((c) => c.ga === link), from = cage ? cage.x + cage.w / 2 : UP.x + UP.w / 2, start = cage ? cage.y + cage.h : L.height;
+    const to = UP.x + UP.w / 2, lane = L.height + (k ? 6 : 14), right = 1 + w + side / 2 + 1;
+    return { link, x: 1, y, w, h: BOX, up: { ...UP, y: y + TOP, h: ROW + H },
+      cable: k ? `M ${from} ${start} V ${lane} H ${right} V ${y - NEXT / 2} H ${to} V ${y + TOP}` : `M ${from} ${start} V ${lane} H ${to} V ${y + TOP}`,
+      ports: link.ports.map((port, i) => ({ port, x: colX(Math.floor(i / 2)), y: y + TOP + (i % 2) * ROW, w: W, h: H, top: i % 2 === 0 })) };
+  });
+  return { width: Math.max(L.width, w + 2 + side), height: L.height + CABLE + links.length * BOX + (links.length - 1) * NEXT + 1, blocks };
 }
 
 /* ============================================================

@@ -6674,6 +6674,32 @@ group("manager: the bell");
   check("how long ago", [5, 125, 7300, 180000].map((x) => MG.agoText(1e6 - x, zh, 1e6)).join(" ") === "剛剛 2 分鐘前 2 小時前 2 天前");
 }
 
+group("a Q16's links to a GRISM-A on the traffic page (2.481.0)");
+{
+  const P = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => "P" + (a + i)), far = (up, off = []) => Object.fromEntries(P(1, 54).map((p) => [p, [!off.includes(p), up.includes(p), up.includes(p) ? (Number(p.slice(1)) > 48 ? 40000 : 10000) : 0]]));
+  const info = (over = {}) => ({ active: true, trunks: [{ port: "0/1", speed: "40000", vlan: 101, ports: P(1, 48), use: P(1, 47), server: "ga1" }], servers: [{ name: "ga1", enable: true, ip: "192.0.2.1" }],
+    state: { ports: { "0/1": { link: true, speed: "40G" } }, servers: { ga1: { say: "ok", ports: far(["P1", "P18", "P49"], ["P5"]) } } }, ...over });
+  const rows = P(1, 47).map((p, i) => ({ name: "V" + (101 + i), linkStatus: ["P1", "P18"].includes(p) ? 1 : 0, inPps: i === 0 ? 9 : 0, outPps: i === 17 ? 3 : 0 })), of = (l, v) => l.ports.find((p) => p.v === v);
+  const [l] = C.gaPanel(info(), rows), n = (x, st) => x.ports.filter((p) => p.state === st).length;
+  check("the cage group, its speed, the other end", l.master === "V1" && l.cages.join() === "V0,V1,V2,V3" && l.speedText === "40G" && l.uplink === "P49" && l.link === true && l.ip === "192.0.2.1");
+  check("each V port: up, down, off over there, not used", l.ports.length === 48 && n(l, "up") === 2 && n(l, "down") === 44 && of(l, "V105").state === "off" && of(l, "V148").state === "unused" && l.up === 2 && l.used === 47 && l.vports === "V101-V147");
+  check("traffic on a port and on the link", of(l, "V101").rx && !of(l, "V101").tx && of(l, "V118").tx && l.rx && l.tx);
+  const all = rows.map((r) => ({ ...r, linkStatus: 1 })), with_ = (sv, sw = { link: true }) => C.gaPanel(info({ state: { ports: { "0/1": sw }, servers: { ga1: sv } } }), all)[0];
+  check("a GRISM-A that says nothing: the engine's \"up\" is not believed, its traffic is", ["silent", "refused", "off"].every((say) => { const x = with_({ say }); return n(x, "unknown") === 47 && x.up === null && x.uplink === "" && x.say === say && x.rx; }));
+  check("the link down: known, and nothing moves on it", (() => { const x = with_({ say: "ok", ports: far(["P1"]) }, { link: false }); return x.link === false && !x.rx && !x.tx && n(x, "up") === 47; })());
+  check("a switch that says nothing: not known", C.gaPanel(info({ state: { ports: null, servers: {} } }), rows)[0].link === null);
+  check("a pywww before 1.48.83: the table's word, the link not known; not asked is not asked", (() => { const x = C.gaPanel(info({ state: undefined }), rows)[0], y = C.gaPanel(info({ state: undefined, servers: [{ name: "ga1", enable: false }] }), rows)[0]; return x.link === null && x.say === null && n(x, "up") === 2 && y.say === "off" && n(y, "unknown") === 47; })());
+  check("the other end only when there is one it can be", C.gaPanel(info({ state: { servers: { ga1: { say: "ok", ports: far(["P49", "P50"]) } } } }), rows)[0].uplink === "");
+  check("a port the GRISM-A lacks, a V port the engine lacks", (() => { const f = far(["P1"]); delete f.P2; const x = C.gaPanel(info({ state: { servers: { ga1: { say: "ok", ports: f } } } }), rows.filter((r) => r.name !== "V103"))[0]; return of(x, "V102").state === "unknown" && of(x, "V103").state === "unknown"; })());
+  check("no mode, no drawing", C.gaPanel(null, rows).length === 0 && C.gaPanel({ active: false, trunks: info().trunks }, rows).length === 0 && C.gaPanel({ active: true }, rows).length === 0);
+  const two = C.gaPanel(info({ trunks: [{ port: "0/13", speed: "100000", vlan: 201, ports: P(1, 5), server: "ga2" }, ...info().trunks] }), rows), draw = (ls) => { const L = C.bondPanelLayout(C.panelLayout("Q16"), ls.map((x) => ({ master: x.master, speed: x.speed, members: x.cages, ga: x }))); return [L, C.gaPanelLayout(L, ls)]; };
+  const [L1, G1] = draw([l]), [, G2] = draw(two), inBox = (G) => G.blocks.every((b) => b.y >= 73 && b.x + b.w <= G.width && b.y + b.h <= G.height && b.ports.every((c) => c.x > b.up.x + b.up.w && c.x + c.w < b.x + b.w && c.y > b.y && c.y + c.h < b.y + b.h));
+  check("the links in the order of the cages", two.map((x) => x.port).join() === "0/1,0/13" && two[1].speedText === "100G");
+  check("under the panel, everything inside its box", G1.blocks.length === 1 && G2.blocks.length === 2 && inBox(G1) && inBox(G2) && G2.blocks[1].y > G2.blocks[0].y + 73 && L1.cages.find((c) => c.ga)?.members.length === 4);
+  const seg = (d) => { const o = []; let x = 0, y = 0; for (const [, k, a, b] of d.matchAll(/([MHV]) ([\d.]+)(?: ([\d.]+))?/g)) { const nx = k === "V" ? x : +a, ny = k === "M" ? +b : k === "V" ? +a : y; if (k !== "M") o.push([Math.min(x, nx), Math.min(y, ny), Math.max(x, nx), Math.max(y, ny)]); [x, y] = [nx, ny]; } return o; };
+  const pairs = [["0/1", "0/5"], ["0/1", "0/9"], ["0/1", "0/13"], ["0/5", "0/9"], ["0/5", "0/13"], ["0/9", "0/13"]].map((ps) => draw(C.gaPanel(info({ trunks: ps.map((port) => ({ ...info().trunks[0], port })) }), rows))[1].blocks.map((b) => seg(b.cable)));
+  check("no cable crosses another, whichever two cages", pairs.every(([a, b]) => !a.some((s) => b.some((t) => s[0] <= t[2] && t[0] <= s[2] && s[1] <= t[3] && t[1] <= s[3]))));
+}
 group("manager: 多節點, up to four Studios at once (2.480.0)");
 {
   const ids = (s, n) => MG.mwShown(s, n), many = (list, n) => list.reduce((s, id) => MG.mwOpen(s, id, n), MG.mwEmpty()), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
