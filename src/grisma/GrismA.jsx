@@ -279,7 +279,8 @@ export default function GrismA() {
   useUnsaved(!!me && dirty);
   const stale = !file && cand !== null && running && base && base !== running.sha;
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
-  const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["system", 1]];
+  // the names and the order are GRISM Studio's: 總覽 封包處理 流量統計 系統 (the user: 把連接埠改成流量統計 然後跟封包處理交換位置)
+  const TABS = [["overview", 1], ["config", 1], ["ports", 1], ["system", 1]];
   const sysPart = sysPartOf(tab);
   const group = groupOf(tab);
   const lastPage = useRef({});
