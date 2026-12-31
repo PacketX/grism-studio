@@ -487,6 +487,6 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 .bp-table select, .bp-add{max-width:220px; padding:5px 8px; font-size:13px; color:var(--txt); background:var(--bg); border:1px solid var(--line-2); border-radius:6px;} .bp-table td{vertical-align:top;} .bp-add{margin-top:10px; max-width:none;}
 .bp-res{font-size:12px;} .bp-res.failed{color:var(--notmatch);} .bp-res.going{color:var(--warn);} .bp-res.left{color:var(--txt-dim);}
 .bp-foot .mgr-buttons{margin-top:0;}
-.bp-page .bp-grid output{display:block; padding:7px 0; font-size:13px;} .bp-page .link-btn{border:0; background:none; padding:0; font:inherit; color:var(--accent); cursor:pointer; text-decoration:underline;}
+.bp-page .link-btn{border:0; background:none; padding:0; font:inherit; color:var(--accent); cursor:pointer; text-decoration:underline;}
 .bp-try{display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:8px 0;} .bp-tried{font-size:13px;} .bp-tried.ok,.bp-ev.ok{color:var(--match);} .bp-tried.warn,.bp-ev.warn{color:var(--warn);} .bp-tried.bad,.bp-ev.bad{color:var(--notmatch);}
-.bp-count{flex-basis:100%; font-size:12px; color:var(--txt-dim);} .bp-seg{display:flex; gap:4px;} .bp-log{max-height:420px; overflow:auto;} .bp-log .num{text-align:right; font-variant-numeric:tabular-nums;}
+.bp-count{flex-basis:100%; font-size:12px; color:var(--txt-dim);} .bp-seg{display:flex; gap:4px;} .bp-seg .tab{padding:4px 10px; font-size:12px;} #sec-bp-log .sys-card-title{margin:0;} #sec-bp-log .mgr-toolbar{align-items:center;} .bp-log{max-height:420px; overflow:auto;} .bp-log .num{text-align:right; font-variant-numeric:tabular-nums;}

@@ -301,9 +301,14 @@ export function bypassEdit(v, f) {
   return { body: same || missing.length ? null : body, missing, own, ask: own && body.target && body.timeout > 0 ? { iface: body.iface, target: body.target, timeout: body.timeout } : null,
     span: bad ? null : [round((body.misses - 1) * body.interval + body.timeout), round(body.misses * body.interval + body.timeout)] };
 }
+const bypassWhy = (why, say) => {                                    // "no answer" is what the sentence before it says already
+  if (!why || why === "no answer") return "";
+  const w = say(why);
+  return (/[\u4e00-\u9fff]/.test(w) ? ":" : ": ") + w;
+};
 /** What a test of the answer found, as a text key and what goes into it. */
 export function bypassTried(r, say) {
-  const got = r.ms.filter((x) => x !== null), why = say(r.why), x = { ip: r.target, n: r.asked, m: got.length, why };
+  const got = r.ms.filter((x) => x !== null), why = bypassWhy(r.why, say), x = { ip: r.target, n: r.asked, m: got.length, why };
   if (got.length === r.asked) return { key: "bp.t.all", tone: "ok", x: { ...x, a: (got.reduce((a, b) => a + b, 0) / got.length).toFixed(1), b: Math.max(...got).toFixed(1) } };
   if (got.length) return { key: "bp.t.some", tone: "warn", x };
   return { key: BYPASS_LOCAL.test(r.why) ? "bp.t.local" : "bp.t.none", tone: "bad", x };
@@ -311,9 +316,9 @@ export function bypassTried(r, say) {
 const BYPASS_LOCAL = /on this host$|has no IP address$|^this host does not let/;
 /** One row of the switching records: {title, detail, tone}; the manager's own line where its data does not say enough (an older manager's). */
 export function bypassLogRow(e, t, say) {
-  const d = e.data || {}, f = (key, x) => Object.entries(x).reduce((a, [k, n]) => a.replace(`{${k}}`, n), t(key)), node = e.node || "?", x = d.config;
+  const d = e.data || {}, f = (key, x) => Object.entries(x).reduce((a, [k, n]) => a.replace(`{${k}}`, n), t(key)), node = e.node || (/^(.+?): /.exec(e.text) || [])[1] || "?", x = d.config;                      // a node that is gone is still named in the line
   const k = e.kind.slice(7);
-  if (k === "down" && d.target) return { title: f("bp.e.down", { ip: d.target }), detail: f("bp.e.downX", { n: d.missed ?? "?", why: say(d.why) }), tone: "bad" };
+  if (k === "down" && d.target) return { title: f("bp.e.down", { ip: d.target }), detail: f("bp.e.downX", { n: d.missed ?? "?", why: bypassWhy(d.why, say) }), tone: "bad" };
   if (k === "up" && d.target) return { title: f(d.first ? "bp.e.first" : "bp.e.up", { ip: d.target }), detail: "", tone: "ok" };
   if (k === "switch" && x) return { title: f(d.same ? "bp.e.same" : "bp.e.switch", { node, x }), tone: "",
     detail: [d.took !== undefined && f("bp.e.took", { s: d.took }), d.rev && f("bp.e.rev", { n: d.rev }), d.tries > 1 && f("bp.e.tries", { n: d.tries })].filter(Boolean).join(" · ") };

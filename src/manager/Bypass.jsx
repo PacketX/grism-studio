@@ -72,7 +72,6 @@ export function BypassView({ t, call, me, onSetIp }) {
               <option value="">{t("bp.pick")}</option>
               {M.bypassIfaces(v, f.iface).map((i) => <option key={i.iface} value={i.iface}>{i.iface} ({i.own.join(", ") || t("bp.noIp")})</option>)}
             </select></label>
-          <div className="ml"><span>{t("bp.ownIp")}</span><output id="bp-own" className="mono">{e.own || "—"}</output></div>
           <label className="ml"><span>{t("bp.target")}</span>
             <input id="bp-target" disabled={no} spellCheck="false" value={f.target} placeholder="192.168.2.150" onChange={(x) => set({ target: x.target.value })} /></label>
         </div>
