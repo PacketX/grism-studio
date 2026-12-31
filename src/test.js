@@ -6774,9 +6774,11 @@ group("manager: every word in both languages");
     "acc.levelHint.": ["view", "operator", "config", "admin"], "st.maint.": ["firmware"], "job.": ["firmware", "backup"],
     "jst.": ["running", "done", "failed", "cancelled", "interrupted", "pending", "skipped"],
     "stage.": ["check", "upload", "apply", "restart", "backup", "download"],
-    "nt.src.": ["node", "host", "behaviour", "threat", "matched", "syslog", "work"], "nt.sev.": ["critical", "warning", "info"],
+    "nt.src.": ["node", "host", "behaviour", "threat", "matched", "syslog", "work", "bypass"], "nt.sev.": ["critical", "warning", "info"],
     "nt.set.threat.": ["high", "medium", "low"], "nt.set.syslog.": ["error", "warning"], "": MG.NOTICE_GROUPS.flatMap((g) => [`nt.grp.${g.id}`, `nt.grp.${g.id}.note`, ...(g.needs ? [`nt.need.${g.id}`] : []), ...g.items.map(MG.noticeItemKey)]),
-    "nt.w.": ["firmware.fail", "backup.fail", "restore.fail", "plugin.fail", "online", "firmware", "config", "engine", "login.node", "login.manager", "who"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
+    "bp.s.": ["off", "wait", "up", "miss", "down", "local"], "bp.d.": ["off", "wait", "up", "miss", "down", "local"], "bp.r.": ["going", "done", "same", "failed", "left"], "bp.n.": ["iface", "address", "target", "numbers", "timeout", "rows"],
+    "bp.y.": [...readFileSync(new URL("./manager/mgr-core.js", import.meta.url), "utf8").matchAll(/"bp\.y\.(\w+)"/g)].map((m) => m[1]), "bp.": ["interval", "timeout", "misses", "answers"],
+    "nt.w.": ["bp.down", "bp.fail", "bp.gone", "bp.local", "bp.lacks", "firmware.fail", "backup.fail", "restore.fail", "plugin.fail", "online", "firmware", "config", "engine", "login.node", "login.manager", "who"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
     "nt.r.": ["cpu", "memory", "disk", "temperature", "fan", "grism_zombie", "service_down", "in_drops", "list_load", "rx_queue", "mec_table", "psu", "link_down", "out_drops", "port_errors", "optics", "flow_table", "icmp", "certificate"],
     "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "inbound.repeat"].flatMap((k) => [k, k + ".d"]).concat("inbound.repeat.grew"),
     "mw.": ["one", "two", "four", "close", "reload", "ask.close", "ask.reload", "left.unsaved", "left.busy", "left.unknown", "has.unsaved", "has.busy", "has.unknown"], "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
@@ -6801,7 +6803,7 @@ group("lint");
   let out = "", failed = false;
   try {
     execFileSync("npx", ["eslint", "GrismStudio.jsx", "grism-core.js", "i18n.js", "test.js", "api-base.js", "api-path.js", "main.jsx",
-      "manager/Manager.jsx", "manager/mgr-core.js", "manager/manager-i18n.js", "manager/main.jsx",
+      "manager/Manager.jsx", "manager/Bypass.jsx", "manager/mgr-core.js", "manager/manager-i18n.js", "manager/main.jsx",
       "grisma/GrismA.jsx", "grisma/grisma-core.js", "grisma/grisma-i18n.js", "grisma/main.jsx"],
       { cwd: new URL(".", import.meta.url).pathname, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) { failed = true; out = String(e.stdout || "") + String(e.stderr || ""); }
@@ -8004,14 +8006,47 @@ group("GRISM-A Studio through GRISM Manager");
   check("settings search: only what the device and the account have", !q("cpss", { admin: true, cpss: false }).some((r) => r.s === "switchif") && !q("韌體", { admin: false }).some((r) => r.t === "set.fwManual") && q("密碼", { admin: false })[0].t === "set.acctChangePw");
 }
 
+/* ---------- GRISM Manager: Bypass switching (2.486.0) ---------- */
+group("GRISM Manager: Bypass switching");
+{
+  const set = { enabled: true, iface: "ens20", address: "192.168.2.56/24", target: "192.168.2.150", interval: 1, timeout: 1, misses: 3, answers: 5, switches: [{ node: 7, down: "working", up: "" }] };
+  const v = { settings: set, enabled: true, state: "up", missed: 0, local: "", results: {}, interfaces: [{ iface: "ens18", addresses: ["192.168.1.56/24"] }, { iface: "ens20", addresses: ["192.168.2.56/24"] }, { iface: "docker0", addresses: [] }, { iface: "veth12", addresses: [] }] };
+  const f = MG.bypassForm(set), ed = (x, w = v) => MG.bypassEdit(w, { ...f, ...x });
+  check("bypass: nothing changed, nothing to send", ed({}).body === null && ed({}).missing.length === 0 && ed({ interval: "1.0", address: " 192.168.2.56/24 " }).body === null);
+  check("bypass: numbers go out as numbers", (() => { const b = ed({ interval: "0.5", timeout: "0.3", misses: "4" }).body; return b.interval === 0.5 && b.timeout === 0.3 && b.misses === 4 && b.switches[0].down === "working"; })());
+  check("bypass: when it switches", ed({}).span.join() === "3,4" && ed({ interval: "0.5", timeout: "0.2", misses: "5" }).span.join() === "2.2,2.7" && ed({ misses: "" }).span === null);
+  check("bypass: what is missing", ed({ iface: "", target: "" }).missing.join() === "iface,target" && ed({ timeout: "2" }).missing.join() === "timeout" && ed({ misses: "0" }).missing.join() === "numbers" && ed({ switches: [{ node: 7, down: "", up: "" }] }).missing.join() === "rows"
+    && ed({ enabled: false, iface: "", target: "" }).missing.length === 0);
+  check("bypass: an interface with an address of its own may be used as it is, the one set here is no address of its own", ed({ iface: "ens18", address: "" }).missing.length === 0 && ed({ iface: "ens18", address: "" }).own === "192.168.1.56/24" && ed({ address: "" }).missing.join() === "address");
+  check("bypass: the interfaces offered", MG.bypassIfaces(v).map((i) => i.iface).join() === "ens18,ens20" && MG.bypassIfaces(v, "docker0").length === 3);
+  const st = (x) => MG.bypassState({ ...v, ...x }).id;
+  check("bypass: where it stands", [{}, { enabled: false }, { state: "wait" }, { missed: 2 }, { state: "down", local: "x" }, { local: "x" }].map(st).join() === "up,off,wait,miss,down,local");
+  check("bypass: a configuration the switch lacks", MG.bypassLacks({ down: "a", up: "b" }, { names: ["b"] }).join() === "a" && MG.bypassLacks({ down: "a", up: "" }, { error: "offline" }).length === 0);
+  const zh = makeMT("zh-TW"), say = (x) => { const m = MG.bypassSay(x); return m && Object.entries(m.x).reduce((a, [k, n]) => a.replace(`{${k}}`, n), zh(m.key)); };
+  check("bypass: the manager's words in the page's language", say("heartbeat interface: ens22 already has the address 192.168.100.101/24: leave this host's address empty to use it as it is") === "ens22 已有位址 192.168.100.101/24:本機 IP 留空即可沿用"
+    && say("192.168.1.0/24 is reached over ens18 (192.168.1.56/24) already: use another network for the heartbeat") === "本機已經由 ens18 連到 192.168.1.0/24,請改用其他網段"
+    && say("GRISM address 192.168.3.1 is not on 192.168.2.0/24: there is no gateway on this interface") === "192.168.3.1 不在 192.168.2.0/24 網段內,這個介面沒有閘道" && say("ens20 does not have the address 192.168.2.56/24") === "ens20 上沒有位址 192.168.2.56/24"
+    && say("ens20: address '192.168.2.x' is not an IPv4 address/prefix (192.168.1.151/24)") === "192.168.2.x 不是可用的位址與前綴長度(192.168.2.56/24)" && say("q16 is not a GRISM-A switch of this manager") === "q16 不是平台上的 GRISM-A" && say("something new") === null);
+  const w = (kind, subject, data, node = "A1") => { const x = MG.noticeWords({ kind, subject, data, node, text: "?" }, zh); return x.title + "|" + x.detail; };
+  check("bypass: at the bell", w("bypass.down", "192.168.2.150", { to: [{ node: "A1", name: "working" }, { node: "A2", name: "disable_all" }] }) === "192.168.2.150 沒有回應心跳|A1 → working, A2 → disable_all"
+    && w("bypass.fail", "working", { why: "HTTP 500" }) === "A1 沒有切換到 working|HTTP 500" && w("bypass.unready", "working", { name: "working" }) === "A1 沒有儲存設定檔 working|"
+    && w("bypass.unready", "ens20", { why: "ens20 is switched off on this host" }) === "本機無法送出 Bypass 心跳|本機的 ens20 是關閉的" && MG.noticeGo({ source: "bypass", kind: "bypass.down" }, () => true, 10).tab === "bypass");
+  // every refusal of the manager's that a person can meet has words here
+  const py = "/data/grism-manager/grism_manager/bypass.py";
+  if (existsSync(py)) {
+    const faults = [...readFileSync(py, "utf8").matchAll(/return f"([^"]+)"/g)].map((m) => m[1].replace(/\{iface\}/g, "ens20").replace(/\{address\}/g, "1.2.3.4/24")).filter((x) => !x.includes("|"));
+    check("bypass: each fault of the manager's host has words", faults.length >= 3 && faults.every((x) => MG.bypassSay(x)), faults.filter((x) => !MG.bypassSay(x)));
+  }
+}
+
 /* ---------- GRISM Manager's settings' search (2.462.0) ---------- */
 {
   const { searchSettings } = await import("./settings-index.js"), { MGR_SETTINGS, MGR_SECTIONS } = await import("./manager/mgr-settings-index.js");
   const zh = makeMT("zh-TW"), en = makeMT("en"), keysOf = (c) => [c.t, ...(c.n ?? []), ...(c.f ?? []).map((f) => [f].flat()[0])];
   check("manager settings search: every name is a text in both languages", MGR_SETTINGS.flatMap(keysOf).concat(Object.values(MGR_SECTIONS)).every((k) => zh(k) !== k && en(k) !== k), MGR_SETTINGS.flatMap(keysOf).filter((k) => zh(k) === k || en(k) === k));
   // the pages' own source: a card that is not in the index cannot be found
-  const src = readFileSync(new URL("./manager/Manager.jsx", import.meta.url), "utf8"), fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\nfunction ", a + 10)); };
-  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "ProbeCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView", "LicenseCard"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], accounts: ["AccountsView"] };
+  const src = ["Manager", "Bypass"].map((x) => readFileSync(new URL(`./manager/${x}.jsx`, import.meta.url), "utf8")).join("\nfunction _(){}\n"), fn = (name) => { const a = src.indexOf(`function ${name}(`); return src.slice(a, src.indexOf("\nfunction ", a + 10)); };
+  const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "ProbeCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView", "LicenseCard"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], bypass: ["BypassView"], accounts: ["AccountsView"] };
   const miss = Object.entries(pages).flatMap(([s, fs]) => fs.flatMap((f) => { const body = fn(f); return body.length < 100 ? [`${f}?`] : [...body.matchAll(/(?:sys-card-title|mgr-h3)"[^>]*>\{t\("([\w.]+)"\)/g)].map((m) => m[1]).filter((k) => !MGR_SETTINGS.some((c) => c.s === s && c.t === k)).map((k) => `${s}: ${k}`); }));
   check("manager settings search: every card of its pages is in the index", miss.length === 0, miss);
   check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS)));

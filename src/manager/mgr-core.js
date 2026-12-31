@@ -276,6 +276,61 @@ export function probeEdit(v, f) {
   return { nets, skip, dns, needsNets, needsCommunity, body: (same && !communities.length) || needsNets || needsCommunity ? null : { ...on, nets, skip, dns, ...(communities.length ? { communities } : {}) } };
 }
 
+/* ---- Bypass switching (manager 0.45.0): the page's side of bypass.py ---- */
+export const bypassForm = (s) => ({ ...s, interval: String(s.interval), timeout: String(s.timeout), misses: String(s.misses), answers: String(s.answers), switches: s.switches.map((r) => ({ ...r })) });
+/** The interfaces to choose from, with the addresses each has of its own (the one this feature set itself left out). */
+export function bypassIfaces(v, chosen = "") {
+  const mine = v.settings.enabled && v.settings.address ? v.settings : {};
+  return v.interfaces.filter((i) => i.iface === chosen || !/^(lo|veth|docker|br-|virbr|tun|tap)/.test(i.iface))
+    .map((i) => ({ ...i, own: (i.addresses || []).filter((a) => !(i.iface === mine.iface && a === mine.address)) }));
+}
+/** What is typed, as the manager takes it: {body: null while nothing changed or something is missing, missing: [what], own: the address
+    the interface has already, span: [from, to] seconds from the last answer to the switching}. */
+export function bypassEdit(v, f) {
+  const n = (x) => (String(x).trim() === "" ? NaN : Number(x)), s = v.settings;
+  const own = bypassIfaces(v, f.iface).find((i) => i.iface === f.iface)?.own[0] || "";
+  const body = { enabled: !!f.enabled, iface: f.iface, address: f.address.trim(), target: f.target.trim(), interval: n(f.interval), timeout: n(f.timeout), misses: n(f.misses), answers: n(f.answers),
+    switches: f.switches.map((r) => ({ node: r.node, down: r.down, up: r.up || "" })) };
+  const nums = ["interval", "timeout", "misses", "answers"], bad = nums.some((k) => !(body[k] > 0)), missing = [];
+  if (body.enabled) {
+    if (!body.iface) missing.push("iface");
+    else if (!body.address && !own) missing.push("address");
+    if (!body.target) missing.push("target");
+  }
+  if (bad) missing.push("numbers");
+  else if (body.timeout > body.interval) missing.push("timeout");
+  if (body.switches.some((r) => !r.down)) missing.push("rows");
+  const same = Object.keys(body).every((k) => (k === "switches" ? JSON.stringify(body[k]) === JSON.stringify(s[k].map((r) => ({ node: r.node, down: r.down, up: r.up || "" }))) : body[k] === s[k]));
+  const round = (x) => Math.round(x * 10) / 10;
+  return { body: same || missing.length ? null : body, missing, own, span: bad ? null : [round((body.misses - 1) * body.interval + body.timeout), round(body.misses * body.interval + body.timeout)] };
+}
+/** Where it stands: {id: off | wait | up | miss | down | local, tone}. */
+export function bypassState(v) {
+  if (!v.enabled) return { id: "off", tone: "" };
+  if (v.state === "down") return { id: "down", tone: "bad" };
+  if (v.local) return { id: "local", tone: "warn" };
+  if (v.state === "wait") return { id: "wait", tone: "warn" };
+  return v.missed ? { id: "miss", tone: "warn" } : { id: "up", tone: "ok" };
+}
+/** Changes when a switch was switched or the state moved: time to read the switches again. */
+export const bypassMoved = (v) => JSON.stringify([v.state, Object.entries(v.results || {}).map(([k, r]) => [k, r.state, r.at])]);
+/** The configurations of a row its switch does not have; none while the switch could not be asked. */
+export const bypassLacks = (r, n) => (n?.names ? [...new Set([r.down, r.up])].filter((x) => x && !n.names.includes(x)) : []);
+const BYPASS_SAY = [
+  [/^no answer$/, "bp.y.none"], [/^no answer to ARP$/, "bp.y.arp"], [/^no link$/, "bp.y.link"], [/nothing answers on UDP 3090$/, "bp.y.closed"], [/not a GRISM's$/, "bp.y.odd"],
+  [/^there is no interface (?<x>\S+) on this host$/, "bp.y.noIface"], [/^(?<x>\S+) is switched off on this host$/, "bp.y.off"], [/^(?<x>\S+) does not have the address (?<y>\S+)$/, "bp.y.noAddress"],
+  [/(?<x>\S+): no such interface on this host$/, "bp.y.noIface"], [/(?<x>\S+) carries this host's default route/, "bp.y.route"], [/(?<x>\S+) is a GRISM card's link/, "bp.y.card"],
+  [/(?<x>\S+) is set as a management interface/, "bp.y.mgmt"], [/(?<x>\S+) already has the address (?<y>[^:]+):/, "bp.y.has"], [/(?<x>\S+) is reached over (?<y>\S+) \(/, "bp.y.overlap"],
+  [/^GRISM address (?<x>\S+) is not on (?<y>[^:]+):/, "bp.y.net"], [/^(?<x>\S+) is this host's own address/, "bp.y.self"], [/^GRISM address '?(?<x>[^' ]+)'? is not/, "bp.y.target"],
+  [/address '?(?<x>[^']*)'? is not an IPv4 address\/prefix/, "bp.y.address"], [/give the prefix too/, "bp.y.prefix"], [/(?<x>\S+) is not a host address$/, "bp.y.address"],
+  [/^interval: /, "bp.y.interval"], [/^timeout: /, "bp.y.timeout"], [/^misses: |^answers: /, "bp.y.count"], [/^the timeout cannot be longer/, "bp.n.timeout"], [/^(?<x>.+) is not a GRISM-A switch of this manager$/, "bp.y.notA"],
+];
+/** The manager's words on it, as a text key and what goes into it; null for anything else. */
+export function bypassSay(text) {
+  for (const [re, key] of BYPASS_SAY) { const m = re.exec(String(text || "")); if (m) return { key, x: { ...m.groups } }; }
+  return null;
+}
+
 /** The manager's words on such settings, as a text key and what goes into it; null for anything else. */
 export function probeError(text) {
   const x = String(text || ""), one = /^(.+): (not an address or a|too large a) network$/.exec(x), m = (re) => (re.exec(x) || [])[1];
@@ -826,6 +881,12 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
     const key = d.what === "flows" && d.v6 ? "nt.g.flows6" : "nt.g." + d.what;
     return has(key) ? { title: `${d.host}: ${fill(t(key), { ...d, why: has("nt.g.why." + d.why) || d.why })}`, detail: "" } : own;
   }
+  if (k === "bypass.down") return { title: fill(t("nt.w.bp.down"), { ip: n.subject }), detail: (d.to || []).map((x) => `${x.node} → ${x.name}`).join(", ") };
+  if (k === "bypass.fail") return { title: fill(t("nt.w.bp.fail"), { node, x: n.subject }), detail: d.why || "" };
+  if (k === "bypass.unready") {
+    const y = d.why && bypassSay(d.why);
+    return d.gone ? { title: fill(t("nt.w.bp.gone"), { x: d.name }), detail: "" } : d.why ? { title: t("nt.w.bp.local"), detail: y ? fill(t(y.key), y.x) : d.why } : { title: fill(t("nt.w.bp.lacks"), { node, x: n.subject }), detail: "" };
+  }
   if (k.startsWith("work.")) {
     const what = has("nt.w." + k.slice(5));
     if (!what) return own;
@@ -843,6 +904,7 @@ export const NOTICE_GROUPS = [
     "port_errors", "link_down", "optics", "flow_table", "mec_table", "list_load", "icmp", "certificate", "other"].map((r) => "alert." + r)] },
   { id: "work", items: ["work.license", "work.ai", "work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
   { id: "host", items: ["disk", "space", "memory", "temp", "hw", "service", "time", "card"].map((x) => "host." + x) },
+  { id: "bypass", items: ["bypass.down", "bypass.fail", "bypass.unready"] },
   { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "inbound.repeat", "other"].map((x) => "netflow." + x) },
   { id: "threat", needs: ["netflow", "syslog"], items: ["threat.out"], level: "threat" },
   { id: "syslog", needs: ["syslog"], items: ["matched", "syslog.line", "grism.flows", "grism.drops", "grism.bypass", "grism.msg"], level: "syslog" },
@@ -895,6 +957,7 @@ export function noticeGo(n, running, priv = 15) {
   const d = n.data || {}, px = (name, hash, q) => ({ tab: "px:" + name, hash, q: { range: "24h", ...q } });
   if (n.source === "node") return { tab: "nodes", node: n.node_id };
   if (n.source === "host") return { tab: "host" };
+  if (n.source === "bypass") return { tab: priv >= 10 ? "bypass" : "events" };
   if (n.source === "work") {
     if (n.kind === "work.ai") return { tab: priv >= 5 ? "proposals" : "events" };
     const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.license": "plugins", "work.login.manager": "audit" }[n.kind];

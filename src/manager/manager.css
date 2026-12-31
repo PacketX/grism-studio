@@ -477,3 +477,12 @@ a.mgr-menu-item{display:block; text-decoration:none; color:var(--txt);}
 #lic-text{font-size:12px; word-break:break-all;}
 .lic-strip{flex:none; display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:7px 24px; font-size:13px; border-bottom:1px solid var(--line-2); background:color-mix(in srgb, var(--warn) 14%, var(--panel));}
 .lic-strip.bad{background:color-mix(in srgb, var(--notmatch) 14%, var(--panel));}
+
+/* 設定 › Bypass 切換 (manager 0.45.0) */
+.bp-page .bp-grid{margin:10px 0 4px;} .bp-page .bp-num{flex:0 1 170px;}
+.bp-state{display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin-top:12px; padding:9px 12px; font-size:13px; border:1px solid var(--line-2); border-left-width:3px; border-radius:6px;}
+.bp-state.ok{border-left-color:var(--match);} .bp-state.ok strong{color:var(--match);} .bp-state.warn{border-left-color:var(--warn);} .bp-state.warn strong{color:var(--warn);} .bp-state.bad{border-left-color:var(--notmatch);} .bp-state.bad strong{color:var(--notmatch);}
+.bp-strip{display:inline-flex; gap:2px; margin-left:auto;} .bp-strip i{width:4px; height:14px; border-radius:1px; background:var(--match);} .bp-strip i.no{background:var(--notmatch);}
+.bp-table select{max-width:220px;} .bp-table td{vertical-align:top;} .bp-add{margin-top:10px;}
+.bp-res{font-size:12px;} .bp-res.failed{color:var(--notmatch);} .bp-res.going{color:var(--warn);} .bp-res.left{color:var(--txt-dim);}
+.bp-foot .mgr-buttons{margin-top:0;}

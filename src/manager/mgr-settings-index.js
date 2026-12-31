@@ -3,7 +3,7 @@
    f its fields. test.js reads the pages' source and fails when a card is missing here. */
 import { NOTICE_GROUPS, noticeItemKey } from "./mgr-core.js";
 
-const NOTICE_WORDS = { node: "alert 告警 離線 節點", work: "job result 失敗 變更 登入失敗", host: "disk service 硬碟 主機", behaviour: "netflow scan flood 掃描 洪水", threat: "threat ioc 情資 惡意", syslog: "matched blacklist 黑名單 命中" };
+const NOTICE_WORDS = { bypass: "bypass heartbeat 旁路 心跳 切換", node: "alert 告警 離線 節點", work: "job result 失敗 變更 登入失敗", host: "disk service 硬碟 主機", behaviour: "netflow scan flood 掃描 洪水", threat: "threat ioc 情資 惡意", syslog: "matched blacklist 黑名單 命中" };
 export const MGR_SETTINGS = [
   { s: "settings", t: "set.network", need: "admin", w: "ip address dhcp gateway nat ipmi bmc idrac 管理 IP 位址 改 IP 閘道 網路",
     f: [["host.mgmt", "management 管理埠"], ["host.mode", "dhcp static 靜態"], "host.addr", ["host.gw", "gateway"], ["host.nat", "nat masquerade 轉址"], ["host.bmc", "ipmi idrac 帶外管理"]] },
@@ -31,8 +31,10 @@ export const MGR_SETTINGS = [
   { s: "backups", t: "bk.jobs", need: "admin", w: "job history 工作 紀錄" },
   { s: "files", t: "fm.title", n: ["fm.lead"], w: "pcap capture file 側錄 檔案 下載" },
   { s: "files", t: "ns.title", need: "admin", n: ["ns.lead"], w: "nfs h2 storage 儲存空間 掛載", f: ["ns.dir", "ns.enable"] },
+  { s: "bypass", t: "bp.title", need: "config", n: ["bp.lead"], w: "bypass heartbeat udp 3090 failover 旁路 心跳 備援 切換", f: [["bp.on", "enable 啟用"], ["bp.iface", "interface 網卡"], "bp.address", ["bp.target", "xtunnel data port"], ["bp.interval", "frequency 間隔"], "bp.timeout", ["bp.misses", "threshold 門檻"]] },
+  { s: "bypass", t: "bp.switches", need: "config", n: ["bp.switchesLead"], w: "grism-a switch working disable_all saved configuration 交換器 儲存的設定", f: [] },
   { s: "accounts", t: "acc.title", need: "admin", n: ["acc.lead"], w: "user account password unlock 使用者 密碼 解鎖 權限", f: ["acc.add", "acc.level", "acc.source"] },
 ];
 /** The cards of one page an account has, in the page's order: what its row of jump buttons shows. A page of one card needs none. */
 export const cardsOf = (s, needs = {}) => { const c = MGR_SETTINGS.filter((e) => e.s === s && !(e.need && needs[e.need] === false)); return c.length > 1 ? c : []; };
-export const MGR_SECTIONS = { settings: "tab.general", notices: "tab.notices", plugins: "tab.plugins", firmware: "tab.firmware", backups: "tab.backups", files: "tab.files", accounts: "tab.accounts" };
+export const MGR_SECTIONS = { settings: "tab.general", notices: "tab.notices", plugins: "tab.plugins", firmware: "tab.firmware", backups: "tab.backups", files: "tab.files", bypass: "tab.bypass", accounts: "tab.accounts" };

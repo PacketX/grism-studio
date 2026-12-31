@@ -9,6 +9,7 @@ import { STUDIO_VERSION } from "../i18n.js";
 import { makeMT } from "./manager-i18n.js";
 import { PageFooter } from "../PageFooter.jsx";
 import * as M from "./mgr-core.js";
+import { BypassView } from "./Bypass.jsx";
 import { NoticeBell, NoticesView } from "./Notices.jsx";
 import { ProposalsView } from "./Proposals.jsx";
 import { Workspace } from "./Workspace.jsx";
@@ -137,7 +138,7 @@ export default function Manager() {
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
   const TABS_AFTER = [["host", 1], ["events", 1], ...(canDecide && (ai.on || ai.waiting > 0 || tab === "proposals") ? [["proposals", 5]] : []), ["audit", 15], ["settings", 1]];
-  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
+  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["bypass", 10], ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
   // 設定 opens on the page it was left on, as a GRISM's sections do; a click on it there changes nothing
@@ -246,6 +247,7 @@ export default function Manager() {
               {seekMiss && <div className="set-toast error" role="status">{t("ssrch.miss").replace("{x}", seekMiss)}</div>}
               {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} />}
               {tab === "notices" && me.priv >= 10 && <NoticesView t={t} L={L} call={call} running={(x) => plugins.some((p) => p.name === x && p.running)} />}
+              {tab === "bypass" && me.priv >= 10 && <BypassView t={t} call={call} me={me} />}
               {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} go={go} onPane={openPane} active={!inPanes} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
