@@ -48,21 +48,28 @@ function Pane({ t, n, id, hue, wake, seen, cur, alone, place, frames, onCur, onC
 /* `s`, `setS`: which are open and where (mgr-core's mw*); `want`: how many at once, as chosen; `places`: a ref that
    gets how many are, for a node opened from the list; `left`: one that gets a
    function naming the nodes whose Studio would lose something. */
-export function Workspace({ t, call, here, list, onList, onPanes, swap, setSwap, s, setS, want, setWant, places, left, onSession, Modal }) {
+export function Workspace({ t, call, here, list, onList, onPanes, onOpen, swap, setSwap, s, setS, want, setWant, places, left, onSession, Modal }) {
   const active = here && !list;                                    // `here`: the 節點 page is on screen; `list`: with its list
   const grid = useRef(null), frames = useRef(new Map());
-  const [size, setSize] = useState(null), [nodes, setNodes] = useState(null);
+  const [size, setSize] = useState(null), [nodes, setNodes] = useState(null), [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState(null);                            // {id, what: busy | unsaved | unknown, act: close | reload}
   const [again, setAgain] = useState({});                          // id -> how often its frame was loaded afresh
   const any = s.open.length > 0, [been, setBeen] = useState(active);            // after a reload of the browser: nothing is loaded before one is looked at
   useEffect(() => { if (active) setBeen(true); }, [active]);
   const load = useCallback(() => call("/api/v1/nodes", { background: true }).then((r) => setNodes(r.nodes)).catch(() => {}), [call]);
   useEffect(() => {
-    if (!active && !any) return undefined;
+    if (!active && !any && !adding) return undefined;
     load();
-    const h = setInterval(() => { if (!document.hidden) load(); }, active ? 5000 : 30000);
+    const h = setInterval(() => { if (!document.hidden) load(); }, active || adding ? 5000 : 30000);
     return () => clearInterval(h);
-  }, [active, any, load]);
+  }, [active, any, adding, load]);
+  useEffect(() => { if (!here) setAdding(false); }, [here]);
+  useEffect(() => {
+    if (!adding) return undefined;
+    const on = (e) => { if (e.key === "Escape") setAdding(false); };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [adding]);
   useEffect(() => {
     if (!active || !grid.current) return undefined;
     const ro = new ResizeObserver((es) => { const r = es[0].contentRect; if (r.width) setSize([r.width, r.height]); });
@@ -82,7 +89,7 @@ export function Workspace({ t, call, here, list, onList, onPanes, swap, setSwap,
     const on = (e) => {
       if (e.origin !== window.location.origin || e.data?.gm !== "pane") return;
       if (e.data.do === "logout") { onSession(); return; }
-      if (e.data.do === "focus") frames.current.forEach((f, id) => { if (f.contentWindow === e.source) setS((x) => (x.cur === id ? x : { ...x, cur: id })); });
+      if (e.data.do === "focus") frames.current.forEach((f, id) => { if (f.contentWindow === e.source) { setAdding(false); setS((x) => (x.cur === id ? x : { ...x, cur: id })); } });
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
@@ -105,10 +112,11 @@ export function Workspace({ t, call, here, list, onList, onPanes, swap, setSwap,
 
   return (
     <div className={"mw" + (active ? "" : here ? " list" : " away")} aria-hidden={!here}>
-      {any && <div className="subbar mw-bar">
+      {(here || any) && <div className="subbar mw-bar">
         <nav className="tabs ws-tabs" aria-label={t("mw.nodes")}>
           <button type="button" className={"tab" + (list ? " on" : "")} aria-current={list ? "page" : undefined} onClick={onList}>{t("mw.list")}</button>
-          <span className="tab-divider" aria-hidden="true" />
+          <button type="button" className={"mw-add" + (adding ? " on" : "")} aria-expanded={adding} title={t("mw.add")} aria-label={t("mw.add")} onClick={() => setAdding((v) => !v)}>＋</button>
+          {any && <span className="tab-divider" aria-hidden="true" />}
           {s.open.map((o) => { const x = byId.get(o.id), st = x ? M.nodeStatus(x) : "online";
             return <div key={o.id} className={"tab mw-tab" + (active && s.cur === o.id ? " on" : "")} style={{ "--pane": HUES[o.hue] }}>
               <button type="button" className="mw-name" aria-current={active && s.cur === o.id ? "page" : undefined} onClick={() => { setS((v) => M.mwShow(v, o.id, n)); onPanes(); }}
@@ -129,6 +137,7 @@ export function Workspace({ t, call, here, list, onList, onPanes, swap, setSwap,
             onOnly={() => { setS((v) => ({ ...v, cur: o.id })); setWant(1); }} />; })}
         {active && any && shown.map((id, i) => (id == null ? <div key={"free" + i} className="mw-free" style={{ gridRow: place(i)[0], gridColumn: place(i)[1] }}><NodePick t={t} nodes={nodes} open={open} onPick={pick} title={t("mw.pick")} /></div> : null))}
       </div>
+      {adding && here && <><div className="mw-shade" onMouseDown={() => setAdding(false)} /><div className="mw-menu"><NodePick t={t} nodes={nodes} open={open} onPick={(id) => { setAdding(false); onOpen(id); }} /></div></>}
       {swap && here && (
         <Modal title={t("mw.swap").replace("{x}", byId.get(swap)?.name ?? "")} onClose={() => setSwap(null)}>
           <p className="modal-body">{t("mw.swapHint")}</p>

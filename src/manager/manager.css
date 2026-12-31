@@ -105,6 +105,9 @@
 .mw-name em{font-style:normal; font-size:11px; color:var(--notmatch);}
 .mw-tab.on{box-shadow:inset 0 -2px 0 var(--pane) !important;} .mw-tab.on .mw-name{color:var(--txt);}
 .mw-x{background:none; border:0; color:var(--txt-faint); font-size:10px; width:20px; height:20px; border-radius:5px; cursor:pointer;} .mw-x:hover{background:var(--hover); color:var(--txt);}
+.mw-add{align-self:center; flex:0 0 auto; width:28px; height:28px; padding:0; margin:0 4px; background:none; border:1px solid var(--line-2); border-radius:7px; color:var(--txt-dim); font-size:15px; line-height:1; cursor:pointer;} .mw-add:hover, .mw-add.on{color:var(--accent); border-color:var(--accent);}
+.mw-shade{position:absolute; inset:0; z-index:30;} .mw.list .mw-shade{position:fixed;}
+.mw-menu{position:absolute; z-index:31; top:40px; left:84px; width:min(460px,calc(100% - 100px)); max-height:min(460px,calc(100vh - 130px)); display:flex; background:var(--panel); border:1px solid var(--line-2); border-radius:10px; padding:12px; box-shadow:0 12px 32px rgba(0,0,0,.28); box-sizing:border-box;} .mw.list .mw-menu{top:92px;}
 .mw-this{display:flex; align-items:center; gap:4px; font-size:12px;}
 .mw-how button:disabled{opacity:.4; cursor:not-allowed;}
 .mw-grid{flex:1 1 0; min-height:0; display:grid; gap:6px; background:var(--line); position:relative; grid-template:minmax(0,1fr) / minmax(0,1fr); overflow:hidden;}

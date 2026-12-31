@@ -195,7 +195,7 @@ export default function Manager() {
           <>
             {/* The two rows a GRISM's own bar has (2.463.0; the user, 2026-12-24: manager最上層跟第二層的選單 可以做得跟GRISM一樣嗎): the pages in one
                 frame, and under it, for 設定, its pages. A plugin's page brings its second row itself. */}
-            <header className={"topbar mgr-top top-main" + (inSettings || (tab === "nodes" && panes.open.length > 0) || tab.startsWith("px:") ? "" : " alone")}>
+            <header className={"topbar mgr-top top-main" + (inSettings || tab === "nodes" || tab.startsWith("px:") ? "" : " alone")}>
               <Brand onClick={() => { setTab("nodes"); setList(true); }} />
               <nav className="ws-switch mgr-switch" aria-label={t("nav.main")}>
                 {TABS_BEFORE.filter(([, p]) => me.priv >= p).map(navBtn)}
@@ -221,7 +221,7 @@ export default function Manager() {
                 </nav>
               </div>
             )}
-            {panes.open.length > 0 && <Workspace t={t} call={call} here={tab === "nodes"} list={list} onList={toList} onPanes={toPanes} swap={swap} setSwap={setSwap} s={panes} setS={setPanes} want={want} setWant={setWant} places={places} left={panesLeft} onSession={paneOut} Modal={Modal} />}
+            {(tab === "nodes" || panes.open.length > 0) && <Workspace t={t} call={call} here={tab === "nodes"} list={list} onList={toList} onPanes={toPanes} onOpen={openPane} swap={swap} setSwap={setSwap} s={panes} setS={setPanes} want={want} setWant={setWant} places={places} left={panesLeft} onSession={paneOut} Modal={Modal} />}
             {askOut && (
               <Modal title={t("mw.ask.out")} onClose={() => setAskOut(null)} warn>
                 <p className="modal-body">{t("mw.left.out").replace("{x}", askOut.join("、"))}</p>
