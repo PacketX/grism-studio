@@ -2950,3 +2950,8 @@ fieldset.ro-card{border:0; margin:0; padding:0; min-width:0; min-height:0; displ
 .ga-plan ul{margin:0; padding-left:18px;} .ga-plan li{margin:4px 0; line-height:1.55;}
 .apply-spinner.small{display:inline-block; width:13px; height:13px; border-width:2px; vertical-align:-2px;}
 .ga-card .ml > span{text-transform:none; letter-spacing:.02em; font-size:12px;}
+.ga-ask{width:fit-content; margin-top:4px;} .ga-server .ga-every{flex:0 1 130px;}
+.set-ports > .sys-card + .sys-card{margin-top:26px;}
+/* what "Switch mapping" says of a link while the mode is on */
+.sw-ga .ga-tag{margin-left:0;} .sw-ga-go{margin-left:auto;}
+.sw-ga-line{margin:3px 0 0; font-size:12.5px; line-height:1.6; overflow-wrap:anywhere;} .sw-ga-line b{margin-right:8px;}

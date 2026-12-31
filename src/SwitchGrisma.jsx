@@ -21,7 +21,7 @@ export default function SwitchGrisma({ info, active, locked, tr, lang, onApply, 
   const say = (m) => m.replace(/^(\w[\w.]*)(?::(.*))?$/, (_, k, v) => tr("set.ga.p." + k).replace("{v}", v ?? ""));
   const body = async () => ({
     trunks: links.map((l) => ({ port: l.port, speed: l.speed, fec: l.fec, vlan: Number(l.vlan), ports: gaExpand(l.ports).ports, use: gaExpand(l.ports).ports.filter((p) => !l.off.includes(p)) })),
-    servers: Object.fromEntries(await Promise.all(links.map(async (l, i) => ["ga" + (i + 1), { ip: l.ip.trim(), user: l.user.trim(), passhash: l.pass ? await sha256Hex(l.pass) : "" }]))),
+    servers: Object.fromEntries(await Promise.all(links.map(async (l, i) => ["ga" + (i + 1), l.ask ? { ip: l.ip.trim(), user: l.user.trim(), passhash: l.pass ? await sha256Hex(l.pass) : "", interval: l.every ?? "" } : { ip: "", user: "", passhash: "" }]))),
   });
   const ask = async (preview) => {
     setBusy(true); setErr("");
@@ -82,15 +82,19 @@ export default function SwitchGrisma({ info, active, locked, tr, lang, onApply, 
               </div>
             </>}
 
-            <div className="set-grid">
+            <label className="set-check ga-ask"><input type="checkbox" checked={l.ask} disabled={locked} onChange={(e) => set(i, { ask: e.target.checked })} />
+              {tr("set.ga.ask")}</label>
+            {!l.ask && <p className="set-hint">{tr("set.ga.askOff")}</p>}
+            {l.ask && <div className="set-grid ga-server">
               <label className="ml"><span>{tr("set.ga.ip")}</span>
                 <input className="mono" value={l.ip} disabled={locked} onChange={(e) => set(i, { ip: e.target.value })} /></label>
               <label className="ml"><span>{tr("set.swUser")}</span>
                 <input value={l.user} disabled={locked} autoComplete="off" onChange={(e) => set(i, { user: e.target.value })} /></label>
               <label className="ml"><span>{tr("set.swPass")}</span>
                 <input type="password" value={l.pass} disabled={locked} autoComplete="new-password" placeholder={kept ? tr("set.ga.passKept") : ""} onChange={(e) => set(i, { pass: e.target.value })} /></label>
-            </div>
-            <p className="set-hint">{tr("set.ga.ipNote")}</p>
+              {slot?.interval != null && <label className="ml ga-every"><span>{tr("set.swInterval")}</span>
+                <input className="mono" value={l.every} disabled={locked} inputMode="numeric" onChange={(e) => set(i, { every: e.target.value.replace(/\D/g, "") })} /></label>}
+            </div>}
             {ports.length > 0 && l.vlan && <p className="set-hint">{tr("set.ga.there")} <code className="mono ga-xml">{gaSnippet(l)}</code></p>}
           </div>);
       })}
@@ -109,11 +113,12 @@ export default function SwitchGrisma({ info, active, locked, tr, lang, onApply, 
 /* What the device answered to `preview`: every change it would make, or who still uses a V port that would go. */
 export function GrismaPlan({ plan, busy, tr, lang, onYes, onNo }) {
   const own = Object.entries(plan.move ?? {}).map(([n, v]) => `${n}→${v}`);
-  const lines = [
+  const vports = !!(plan.add?.length || plan.drop?.length || own.length);
+  const lines = plan.switch === "kept" ? [tr("set.ga.planServer"), tr("set.ga.planKept")] : [
     plan.add?.length ? tr("set.ga.planAdd").replace("{n}", String(plan.add.length)).replace("{v}", gaRanges(plan.add)) : "",
     plan.drop?.length ? tr("set.ga.planDrop").replace("{n}", String(plan.drop.length)).replace("{v}", gaRanges(plan.drop)) : "",
     own.length ? tr("set.ga.planMove").replace("{v}", own.join(", ")) : "",
-    tr("set.ga.planMap"), tr("set.ga.planCpss"), plan.engine === "restart" ? tr("set.ga.planEngine") : "",
+    vports ? tr("set.ga.planMap") : "", tr("set.ga.planCpss"), plan.engine === "restart" ? tr("set.ga.planEngine") : "",
   ].filter(Boolean);
   const stuck = Object.keys(plan.used ?? {}).length > 0;
   return (
@@ -121,7 +126,7 @@ export function GrismaPlan({ plan, busy, tr, lang, onYes, onNo }) {
       <div className="modal modal-warn ga-plan" onClick={(e) => e.stopPropagation()}>
         <div className="modal-title">{tr(stuck ? "set.ga.stuckTitle" : plan.mode === "normal" ? "set.ga.leaveTitle" : "set.ga.planTitle")}</div>
         <div className="modal-body">{stuck ? deviceMsg(plan.error, lang) : <ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>}</div>
-        {!stuck && <button className="opt drop" disabled={busy} onClick={onYes}><span className="opt-name">{busy ? <><Spin /> {tr("set.ga.working")}</> : tr("set.confirmApply")}</span></button>}
+        {!stuck && <button className="opt drop" disabled={busy} onClick={onYes}><span className="opt-name">{busy ? <><Spin /> {tr(plan.switch === "kept" ? "set.ga.workingKept" : "set.ga.working")}</> : tr("set.confirmApply")}</span></button>}
         <button className="opt-cancel" disabled={busy} onClick={onNo}>{tr(stuck ? "set.ga.close" : "common.cancel")}</button>
       </div>
     </div>);

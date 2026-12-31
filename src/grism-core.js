@@ -1227,6 +1227,8 @@ const DEV_MSG_ZH = [
   [/^(0\/\d+): the password of the GRISM-A's account is needed$/, "$1:請填 GRISM-A 帳號的密碼"],
   [/^(0\/\d+): the GRISM-A's address is not a host name or an IPv4 address$/, "$1:GRISM-A 的位址要是主機名稱或 IPv4 位址"],
   [/^(0\/\d+): an account name has no spaces and none of < > &$/, "$1:帳號不能有空白或 < > &"],
+  [/^(0\/\d+): the GRISM-A is asked every 1 to 3600 seconds$/, "$1:查詢間隔要在 1 到 3600 秒"],
+  [/^the settings were not taken over within 20 s: see the log, then apply again$/, "設定 20 秒內沒有寫入:請看系統紀錄,再套用一次"],
   [/^(run\d*\.xml(?:\.instant)?) uses ([^:]+): these V ports go away with this change, and .*$/, "$1 用到 $2。這次變更會拿掉這些 Vport,而設定裡只要有一個不存在的埠,封包引擎就會整份不載入。請先從設定裡拿掉再套用"],
   [/^(run\d*\.xml(?:\.instant)?) uses ([^:]+)$/, "$1 用到 $2"],
   [/^the switch has its new file, but the settings were not taken over within 20 s: see the log, then apply again$/, "交換器已經換上新的設定檔,但其他設定 20 秒內沒有寫入:請看系統紀錄,再套用一次"],
@@ -8423,20 +8425,24 @@ export function gaRanges(names) {
 /* What has to stand in the GRISM-A's configuration for a link. The port the cable is in is not known here. */
 export const gaSnippet = (link) => `<extend_grism><in>${gaRanges(gaExpand(link.ports).ports).replace(/-P/g, "-").replace(/ /g, "")}</in><out>P?</out><vlan_id_start>${link.vlan}</vlan_id_start></extend_grism>`;
 
+/* Where the GRISM-A is, of one slot: asked for its ports' links or not, its address and account when somebody gave them
+   (an image's own are nobody's answer), how often. */
+const gaServer = (slot) => ({ ask: slot?.enable === true, ip: slot?.known ? slot.ip : "", user: slot?.known ? slot.user : "", pass: "",
+  every: slot?.interval == null ? "" : String(slot.interval) });
+
 /* A further link: a cage that is free, and the next hundred for its VLANs. */
 export function gaNewLink(links, info) {
   const slot = (info?.servers ?? [])[(links ?? []).length], cage = Object.keys(GA_CAGES).find((c) => !(links ?? []).some((l) => l.port === c)) ?? "0/1";
   const now = (info?.cages ?? []).find((c) => c.port === cage) ?? {}, speed = BOND_SPEEDS.includes(String(now.speed)) ? String(now.speed) : "40000";
   return { port: cage, speed, fec: BOND_SPEEDS.includes(String(now.speed)) && switchFecChoices({ speed }).includes(now.fec) ? now.fec : "None",
-    ports: "P1-48", vlan: String(101 + 100 * (links ?? []).length), off: [], ip: slot?.known ? slot.ip : "", user: slot?.known ? slot.user : "", pass: "" };
+    ports: "P1-48", vlan: String(101 + 100 * (links ?? []).length), off: [], ...gaServer(slot) };
 }
 
 /* get_switch_interface_grisma -> the form's links; one new link where the mode was never used. */
 export function gaDraft(info) {
   const links = (info?.active ? info.trunks ?? [] : []).map((t) => {
     const slot = (info.servers ?? []).find((s) => s.name === t.server);
-    return { port: t.port, speed: String(t.speed), fec: t.fec, ports: gaRanges(t.ports).replace(/-P/g, "-"), vlan: String(t.vlan), off: t.ports.filter((p) => !(t.use ?? t.ports).includes(p)),
-      ip: slot?.enable ? slot.ip : "", user: slot?.enable ? slot.user : "", pass: "" };
+    return { port: t.port, speed: String(t.speed), fec: t.fec, ports: gaRanges(t.ports).replace(/-P/g, "-"), vlan: String(t.vlan), off: t.ports.filter((p) => !(t.use ?? t.ports).includes(p)), ...gaServer(slot) };
   });
   return links.length ? links : [gaNewLink([], info)];
 }
@@ -8453,12 +8459,27 @@ export function gaProblems(links, info) {
       for (let v = vlan; v <= last; v++) if (vlans.has(v) && vlans.get(v) !== i) { out.push("overlap:" + v); break; } else vlans.set(v, i);
       if (last >= 1000 && vlan <= 1015) out.push("own:1000-1015");
     }
-    const ip = l.ip.trim(), user = l.user.trim();
-    if (!!ip !== !!user) out.push("server:" + l.port);
-    else if (ip && (!/^[A-Za-z0-9._-]{1,253}$/.test(ip) || /[<>&\s]/.test(user))) out.push("server:" + l.port);
-    else if (ip && !l.pass && !(slot?.password && ip === slot.ip && user === slot.user)) out.push("pass:" + l.port);
+    const ip = l.ip.trim(), user = l.user.trim(), every = String(l.every ?? "");
+    if (!l.ask) return;
+    if (!/^[A-Za-z0-9._-]{1,253}$/.test(ip) || !user || /[<>&\s]/.test(user)) out.push("server:" + l.port);
+    else if (!l.pass && !(slot?.password && ip === slot.ip && user === slot.user)) out.push("pass:" + l.port);
+    if (every !== "" && (!/^\d{1,4}$/.test(every) || +every < 1 || +every > 3600)) out.push("every:" + l.port);
   });
   return [...new Set(out)];
+}
+
+/* What "Switch mapping" leaves to the links while the mode is on (the user, 2026-12-31: the two overlap): the slots of the
+   links, set on the switch's page, and those nobody uses -- a further GRISM-A is a further link. null = the mode is not on,
+   every slot is edited there as on any other model. */
+export function gaMapping(info, servers) {
+  if (!info?.active || !(info.trunks ?? []).length) return null;
+  const links = info.trunks.map((t) => {
+    const slot = (info.servers ?? []).find((s) => s.name === t.server), use = t.use ?? t.ports;
+    return { server: t.server, port: t.port, ip: slot?.enable ? slot.ip : "", count: use.length, ports: gaRanges(use),
+      vports: gaRanges(t.ports.map((p, i) => [p, "V" + (t.vlan + i)]).filter(([p]) => use.includes(p)).map(([, v]) => v)) };
+  });
+  const ours = new Set(links.map((l) => l.server));
+  return { links, edit: (servers ?? []).filter((s) => !ours.has(s.name) && s.enable).map((s) => s.name) };
 }
 
 /* ============================================================

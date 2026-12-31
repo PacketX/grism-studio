@@ -53,7 +53,7 @@ import {
   bypassSupport, bypassStatusUrl, bypassModeUrl, parseBypassStatus, bypassValue,
   parseUpdateServer, updateServerProblem,
   parseAServers, parseAdsnAgents, buildAServersConfigSet, buildAdsnAgentsConfigSet, aServerKind, nextMappingRow,
-  switchServerProblems, hasAdsnAgent,
+  switchServerProblems, hasAdsnAgent, gaMapping, gaRanges,
   pct, ph, relationsFor, serializeRun, setSide, summarizeStatus, fixedMemory,
   tRemove, tUpdate, tmplText, toks, validate,
   speedSwitch, groupSpeeds, PORT_SPEEDS, formatPortSpeed,
@@ -4246,10 +4246,13 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   const swDirty = JSON.stringify([swA, swAdsn]) !== swKey ||
     Object.values(swPass).some((v) => v);
   const vportNames = React.useMemo(() => vports.map((v) => v.name), [vports]);
+  /* While the switch is in the mode with a GRISM-A, the slots of its links are set there and nowhere else. */
+  const gaMap = React.useMemo(() => gaMapping(gaInfo || null, aBase), [gaInfo, aBase]);
+  const gaMapWait = gaInfo === null && hasCpss && String(rawCfg?.args?.switch_interface ?? "") === "grism-a";
   const swProblems = React.useMemo(() => [
-    ...switchServerProblems(swA, { vports: vportNames }),
+    ...switchServerProblems(gaMap ? swA.filter((s) => gaMap.edit.includes(s.name)) : swA, { vports: vportNames }),
     ...(hasAdsnAgent(devModel) ? switchServerProblems(swAdsn, { vports: vportNames, kind: "adsn" }) : []),
-  ], [swA, swAdsn, vportNames, devModel]);
+  ], [swA, swAdsn, vportNames, devModel, gaMap]);
   const patchServer = (setter, i, patch) =>
     setter((rows) => rows.map((r, j) => j === i ? { ...r, ...patch } : r));
   const patchMapping = (setter, i, row, patch) => setter((rows) => rows.map((r, j) => j === i
@@ -4346,7 +4349,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       setGaInfo(r?.supported ? r : false);
     } catch { setGaInfo(false); }
   }, []);
-  React.useEffect(() => { if (loggedIn && section === "switchif" && gaInfo === null) loadGrisma(); }, [loggedIn, section, gaInfo, loadGrisma]);
+  React.useEffect(() => { if (loggedIn && gaInfo === null && (section === "switchif" || (section === "ports" && hasCpss))) loadGrisma(); }, [loggedIn, section, gaInfo, loadGrisma, hasCpss]);
   React.useEffect(() => {
     if (!loggedIn || section !== "switchif") return;
     if (cpssSvc === null) { loadCpssSvc(); return; }   // the mode comes from this answer first
@@ -4421,6 +4424,12 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
       setSwRows(null); setSwBase(null); setSwText(null); setCpssSvc(null); setGaInfo(null); setGaOpen(false);
       getConfig(true).then((c) => { setRawCfg(c); setPortsBase(null); setPorts(null); setSwitchMode(String(c?.args?.switch_interface || mode)); }).catch(() => {});
     });
+  };
+  /* Only where the GRISM-A is asked for its links changed: nothing restarted, so nothing to wait for. */
+  const grismaServerChanged = async (r) => {
+    if (r.ok) { setSubmit({ state: "ok", msg: "" }); setTimeout(() => setSubmit((s) => (s.state === "ok" ? { state: "idle", msg: "" } : s)), 2500); }
+    await loadGrisma();
+    getConfig(true).then((c) => setRawCfg(c)).catch(() => {});
   };
   /* Going back from the mode with a GRISM-A: the device says first what that takes away, and whether anything uses it. */
   const leaveGrisma = async (preview) => {
@@ -4594,7 +4603,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
           <button className="sys-refresh" disabled={state === "loading"}
             onClick={() => {
               getConfig(true);          // refresh means re-read, not reuse the cache
-              if (section === "ports") { setPorts(null); loadPorts(); }
+              if (section === "ports") { setPorts(null); loadPorts(); setGaInfo(null); }
               else if (section === "system" || section === "packet") {
                 setSys(null); loadSys();
                 // the management addresses are parsed out of the raw config
@@ -4692,7 +4701,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
 
           {gaInfo && (gaOpen || liveMode === "grism-a") &&
             <SwitchGrisma info={gaInfo} active={liveMode === "grism-a"} locked={submit.state === "sending" || swWait > 0} tr={tr} lang={lang}
-              onCancel={() => setGaOpen(false)} onApply={(r) => switchChanged("grism-a", r.engine)} />}
+              onCancel={() => setGaOpen(false)} onApply={(r) => (r.switch === "kept" ? grismaServerChanged(r) : switchChanged("grism-a", r.engine))} />}
           {gaLeave && <GrismaPlan plan={gaLeave} busy={submit.state === "sending"} tr={tr} lang={lang} onYes={() => leaveGrisma(false)} onNo={() => setGaLeave(null)} />}
 
           {gaOpen ? null : liveMode !== "custom" ? (
@@ -5075,8 +5084,21 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                   {(swA.length > 0 || (hasAdsnAgent(devModel) && swAdsn.length > 0)) && (
                   <section className="sys-card" id="sec-swmap">
                     <h3 className="sys-card-title">{tr("set.swMap")}</h3>
-                    <p className="set-hint">{tr("set.swMapNote")}</p>
-                    {swA.map((srv, i) => (
+                    <p className={"set-hint" + (gaMap ? " sw-ga-note" : "")}>{tr(gaMap ? "set.swGaNote" : "set.swMapNote")}</p>
+                    {gaMapWait && <Spinner label={tr("set.loading")} />}
+                    {(gaMap?.links ?? []).map((l) => (
+                      <div className="sw-srv sw-ga" key={l.server}>
+                        <div className="sw-head">
+                          <span className="sw-name">{"GRISM-A"}</span>
+                          <span className="sw-slot mono">{l.server}</span>
+                          <span className="ga-tag">{tr("set.swGa")}</span>
+                          <button className="copy-btn sw-ga-go" onClick={() => setSection("switchif")}>{tr("set.swGaGo")}</button>
+                        </div>
+                        <p className="sw-ga-line"><b className="mono">{l.port}</b> <span className={l.ip ? "mono" : "dim"}>{l.ip || tr("set.swGaNoIp")}</span></p>
+                        <p className="sw-ga-line"><span className="mono">{l.vports}</span> ↔ <span className="mono">{l.ports}</span> <span className="dim">{tr("set.swGaCount").replace("{n}", String(l.count))}</span></p>
+                      </div>
+                    ))}
+                    {!gaMapWait && swA.map((srv, i) => (gaMap && !gaMap.edit.includes(srv.name) ? null :
                       <div className="sw-srv" key={srv.name}>
                         <div className="sw-head">
                           {/* what it is, not which slot it sits in -- though the
@@ -5146,12 +5168,13 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
                             <input value={srv.interval} inputMode="numeric"
                               onChange={(e) => patchServer(setSwAdsn, i, { interval: e.target.value.trim() })} /></label>
                         </div>
+                        {gaMap ? <p className="sw-ga-line"><span className="mono">{gaRanges(srv.mapping.map((m) => m.vport))}</span> <span className="dim">{tr("set.swGaAgent")}</span></p> :
                         <SwitchMapping rows={srv.mapping} tr={tr} left={tr("set.swVport")} right={tr("set.swPortNo")}
                           leftKey="vport" rightKey="port" placeholders={["V0", "0"]}
                           problems={swProblems.filter((x) => x.scope === srv.name && x.row !== undefined)}
                           onPatch={(row, patch) => patchMapping(setSwAdsn, i, row, patch)}
                           onAdd={() => addMapping(setSwAdsn, i, ["vport", "port"])}
-                          onDrop={(row) => dropMapping(setSwAdsn, i, row)} />
+                          onDrop={(row) => dropMapping(setSwAdsn, i, row)} />}
                       </div>
                     ))}
                     {swProblems.filter((x) => x.row === undefined).map((x, i) => (
