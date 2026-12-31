@@ -95,9 +95,9 @@
 .mgr-act > * + *{margin-left:6px;}
 .mgr-act a.copy-btn, .mgr-buttons a.copy-btn{text-decoration:none; display:inline-block;}
 .mgr-act .copy-btn{vertical-align:middle;}
-.mgr-act .copy-btn.mgr-way{display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; font-family:inherit; font-size:15px; line-height:1; box-sizing:border-box;}
 /* 多節點: the frames keep their place in the document; what is not on screen is behind, at the page's own size */
 .mw{flex:1 1 0; min-height:0; display:flex; flex-direction:column; position:relative;}
+.mw.list{flex:0 0 auto; position:static;} .mw.list .mw-grid{position:absolute; inset:92px 0 0 0; visibility:hidden; pointer-events:none; z-index:-1;}
 .mw.away{position:absolute; inset:52px 0 0 0; visibility:hidden; pointer-events:none; z-index:-1;}
 .mw-tab{padding-right:4px !important; gap:2px; cursor:default;}
 .mw-name{display:flex; align-items:center; gap:7px; height:100%; background:none; border:0; padding:0; color:inherit; font:inherit; cursor:pointer;}
@@ -105,8 +105,6 @@
 .mw-name em{font-style:normal; font-size:11px; color:var(--notmatch);}
 .mw-tab.on{box-shadow:inset 0 -2px 0 var(--pane) !important;} .mw-tab.on .mw-name{color:var(--txt);}
 .mw-x{background:none; border:0; color:var(--txt-faint); font-size:10px; width:20px; height:20px; border-radius:5px; cursor:pointer;} .mw-x:hover{background:var(--hover); color:var(--txt);}
-.mw-add:disabled{opacity:.45; cursor:not-allowed;}
-.mw-bar.bare{min-height:0; height:1px; overflow:hidden;}
 .mw-this{display:flex; align-items:center; gap:4px; font-size:12px;}
 .mw-how button:disabled{opacity:.4; cursor:not-allowed;}
 .mw-grid{flex:1 1 0; min-height:0; display:grid; gap:6px; background:var(--line); position:relative; grid-template:minmax(0,1fr) / minmax(0,1fr); overflow:hidden;}
@@ -120,14 +118,12 @@
 .light .mw-strip b{color:color-mix(in srgb, var(--pane) 88%, #000);} .gs-root:not(.light) .mw-strip b{color:color-mix(in srgb, var(--pane) 62%, #fff);}
 .mw-wait{margin:auto; padding:24px; text-align:center;}
 .mw-free{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; min-height:0; overflow:auto; padding:18px; background:var(--bg); box-sizing:border-box;}
-.mw-lead{max-width:460px; text-align:center; font-size:12.5px; line-height:1.6; margin:0;}
 .mw-pick{width:min(460px,100%); display:flex; flex-direction:column; gap:10px; min-height:0;}
 .mw-pick ul{list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:8px; overflow:auto; background:var(--panel);}
+.mw-swap{width:100%; margin:0 0 14px;} .mw-swap i{width:10px; height:10px; border-radius:2px; background:var(--pane);} .mw-has{color:var(--notmatch);}
 .mw-pick li + li{border-top:1px solid var(--line);}
 .mw-pick li button{display:grid; grid-template-columns:10px minmax(0,1fr) auto auto; align-items:center; gap:10px; width:100%; padding:8px 12px; background:none; border:0; color:var(--txt); font-family:inherit; font-size:13px; text-align:left; cursor:pointer;}
 .mw-pick li b{overflow:hidden; text-overflow:ellipsis;} .mw-pick li button:hover:not(:disabled){background:var(--hover);} .mw-pick li button:disabled{opacity:.5; cursor:not-allowed;}
-.mw-shade{position:absolute; inset:0; z-index:30;}
-.mw-menu{position:absolute; z-index:31; top:38px; left:18px; width:min(460px,calc(100% - 36px)); max-height:min(420px,calc(100% - 60px)); display:flex; background:var(--panel); border:1px solid var(--line-2); border-radius:10px; box-shadow:0 18px 40px -18px rgba(0,0,0,.5); padding:10px; box-sizing:border-box;}
 .mgr-nowrap{white-space:nowrap;}
 .mgr-tag{margin-left:6px; font-size:10.5px; font-weight:500; padding:1px 6px; border-radius:99px; border:1px solid var(--line-2); color:var(--txt-dim);}
 .mgr-line{margin-left:6px; font-size:10.5px; color:var(--txt-faint); letter-spacing:.04em;}

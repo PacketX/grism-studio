@@ -6703,7 +6703,7 @@ group("a Q16's links to a GRISM-A on the traffic page (2.481.0)");
   const pairs = [["0/1", "0/5"], ["0/1", "0/9"], ["0/1", "0/13"], ["0/5", "0/9"], ["0/5", "0/13"], ["0/9", "0/13"]].map((ps) => draw(C.gaPanel(info({ trunks: ps.map((port) => ({ ...info().trunks[0], port })) }), rows))[1].blocks.map((b) => seg(b.cable)));
   check("no cable crosses another, whichever two cages", pairs.every(([a, b]) => !a.some((s) => b.some((t) => s[0] <= t[2] && t[0] <= s[2] && s[1] <= t[3] && t[1] <= s[3]))));
 }
-group("manager: 多節點, up to four Studios at once (2.480.0)");
+group("manager: the 節點 page, up to four Studios open at once (2.480.0)");
 {
   const ids = (s, n) => MG.mwShown(s, n), many = (list, n) => list.reduce((s, id) => MG.mwOpen(s, id, n), MG.mwEmpty()), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const two = many([5, 7], 2);
@@ -6775,7 +6775,7 @@ group("manager: every word in both languages");
     "nt.w.": ["firmware.fail", "backup.fail", "restore.fail", "plugin.fail", "online", "firmware", "config", "engine", "login.node", "login.manager", "who"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
     "nt.r.": ["cpu", "memory", "disk", "temperature", "fan", "grism_zombie", "service_down", "in_drops", "list_load", "rx_queue", "mec_table", "psu", "link_down", "out_drops", "port_errors", "optics", "flow_table", "icmp", "certificate"],
     "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct"].flatMap((k) => [k, k + ".d"]),
-    "mw.": ["one", "two", "four", "close", "reload", "ask.close", "ask.reload", "left.unsaved", "left.busy", "left.unknown"], "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
+    "mw.": ["one", "two", "four", "close", "reload", "ask.close", "ask.reload", "left.unsaved", "left.busy", "left.unknown", "has.unsaved", "has.busy", "has.unknown"], "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
   for (const [p, vals] of Object.entries(dyn)) vals.forEach((v) => keys.add(p + v));
   const missEn = [...keys].filter((k) => !(k in MI18N.en)), missZh = [...keys].filter((k) => !(k in MI18N["zh-TW"]));
   if (missEn.length || missZh.length) console.log("  missing en:", missEn.join(" "), "| zh-TW:", missZh.join(" "));
@@ -6785,7 +6785,7 @@ group("manager: every word in both languages");
   // every link to a node's Studio stands behind canOpenStudio (a disabled button otherwise)
   const at = src.indexOf("function StudioLinks("), one = src.slice(at, src.indexOf("\n}", at)), addr = (x) => (x.match(/\/grism-studio\//g) || []).length;
   check("every Open Studio link is behind canOpenStudio, in one place", at > 0 && addr(one) === 1 && one.indexOf("if (!M.canOpenStudio(n)) return") < one.indexOf("/grism-studio/")
-    && addr(src.replace(/\/\*[\s\S]*?\*\//g, "")) === 2 && /\{up \? <iframe [^\n]*\/grism-studio\//.test(src) && src.includes("if (can) setUp(true)"));
+    && addr(src.replace(/\/\*[\s\S]*?\*\//g, "")) === 2 && /\{up \? <iframe [^\n]*\/grism-studio\//.test(src) && src.includes("if (can && wake) setUp(true)"));
 }
 
 /* ---------- lint (catches what the suite cannot) ---------- */
