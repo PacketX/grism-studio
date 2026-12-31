@@ -8506,6 +8506,13 @@ export function gaPanel(info, rows) {
       vports: gaRanges(used.map((p) => p.v)), rx: own?.link !== false && ports.some((p) => p.rx), tx: own?.link !== false && ports.some((p) => p.tx) };
   });
 }
+/* The V ports in the order of the cages (2.482.0): a link's V ports stand where the four cages it took stood, so V101-V148 come before V4
+   when the cable is in V0-V3's, and after V11 when it is in V12-V15's. Without a link the rows stay as they came. */
+export function gaOrder(vRows, links) {
+  if (!links?.length) return vRows;
+  const n = (x) => Number(/(\d+)$/.exec(x)?.[1] ?? 0), at = new Map(links.flatMap((l) => l.ports.map((p, i) => [p.v, [n(l.cages[0]), i]]))), key = (r) => at.get(r.name) ?? [n(r.name), 0];
+  return vRows.map((r, i) => [r, key(r), i]).sort(([, a, i], [, b, j]) => a[0] - b[0] || a[1] - b[1] || i - j).map(([r]) => r);
+}
 /* Where they are drawn under the panel `L`: a box a link, its ports in two rows (the first over the second, as on the GRISM-A), a gap
    after every twelve. The first cable goes straight down; another one round the right side, so that none crosses. */
 export function gaPanelLayout(L, links) {

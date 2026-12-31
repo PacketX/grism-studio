@@ -6697,6 +6697,9 @@ group("a Q16's links to a GRISM-A on the traffic page (2.481.0)");
   check("the links in the order of the cages", two.map((x) => x.port).join() === "0/1,0/13" && two[1].speedText === "100G");
   check("under the panel, everything inside its box", G1.blocks.length === 1 && G2.blocks.length === 2 && inBox(G1) && inBox(G2) && G2.blocks[1].y > G2.blocks[0].y + 73 && L1.cages.find((c) => c.ga)?.members.length === 4);
   const seg = (d) => { const o = []; let x = 0, y = 0; for (const [, k, a, b] of d.matchAll(/([MHV]) ([\d.]+)(?: ([\d.]+))?/g)) { const nx = k === "V" ? x : +a, ny = k === "M" ? +b : k === "V" ? +a : y; if (k !== "M") o.push([Math.min(x, nx), Math.min(y, ny), Math.max(x, nx), Math.max(y, ny)]); [x, y] = [nx, ny]; } return o; };
+  const v = (...n) => n.map((x) => ({ name: "V" + x })), names = (r) => r.map((x) => x.name.slice(1)).join();
+  check("a link's V ports stand where its cages stood", names(C.gaOrder(v(4, 5, 15, 101, 102, 148), [l])) === "101,102,148,4,5,15" && names(C.gaOrder(v(4, 11, 101, 102, 201, 205), two)) === "101,102,4,11,201,205");
+  check("no link, the rows as they came", names(C.gaOrder(v(9, 4, 101), [])) === "9,4,101" && names(C.gaOrder(v(9, 4), undefined)) === "9,4");
   const pairs = [["0/1", "0/5"], ["0/1", "0/9"], ["0/1", "0/13"], ["0/5", "0/9"], ["0/5", "0/13"], ["0/9", "0/13"]].map((ps) => draw(C.gaPanel(info({ trunks: ps.map((port) => ({ ...info().trunks[0], port })) }), rows))[1].blocks.map((b) => seg(b.cable)));
   check("no cable crosses another, whichever two cages", pairs.every(([a, b]) => !a.some((s) => b.some((t) => s[0] <= t[2] && t[0] <= s[2] && s[1] <= t[3] && t[1] <= s[3]))));
 }

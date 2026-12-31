@@ -434,7 +434,7 @@ what a Studio does for that, and for being one of several browser tabs:
 
 `gaPanel()` (what is what) and `gaPanelLayout()` (where) in grism-core.js, `src/GrismaPanel.jsx` draws. A V port's link is the engine's word only while the
 GRISM-A answers (`state.servers.<name>.say === "ok"`): otherwise the engine says "up" for all of them, so they are 不明 in the drawing and in the
-table. The port at the other end is named when exactly one other port of the GRISM-A is up at the link's speed. `/data/release-tools/gapanel.mjs`.
+table. `gaOrder()` puts a link's V ports in the table where its four cages stood (2.482.0), and 只看 GRISM-A 的介面 leaves the others out. The port at the other end is named when exactly one other port of the GRISM-A is up at the link's speed. `/data/release-tools/gapanel.mjs`.
 
 ## Known rough edges
 

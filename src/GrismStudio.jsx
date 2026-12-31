@@ -61,7 +61,7 @@ import {
   SDWAN_ARG_KEYS, sdwanProblems, parsePortList, formatPortList, togglePortInList,
   MEC_ARG_KEYS, mecProblems, dedupProblems,
   parseSwitchInterfaces, switchInterfacePayload, switchIfaceChanged, switchModeFile, switchModeOfFile, switchModeIssue,
-  bondVictims, statsBonds, bondPanelLayout, gaPanel, gaPanelLayout, cpssService, dbmText, bondTag, portMovement,
+  bondVictims, statsBonds, bondPanelLayout, gaPanel, gaPanelLayout, gaOrder, cpssService, dbmText, bondTag, portMovement,
   switchFecChoices, switchSpeedPatch, switchFecProblems, switchPortNotBuilt, SWITCH_FEC_BY_SPEED,
   parseServiceStatus, serviceRowState, ALWAYS_ON_SERVICES, COMPONENT_TARGETS, countryDbDate, uploadDoneKey, firmwareRestartsOnly,
   XMLRPC_PORT, SNMP_EXAMPLES, snmpExampleGroups, fetchMib, snmpCommand, parseFirmwareVersion,
@@ -7664,6 +7664,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   const [gaInfo, setGaInfo] = React.useState(null);          // its links, the state of each, what the GRISM-As answer
   const [onlyUp, setOnlyUp] = React.useState(() => readPrefs().tfOnlyUp ?? false);
   React.useEffect(() => { writePref("tfOnlyUp", onlyUp); }, [onlyUp]);
+  const [onlyGa, setOnlyGa] = React.useState(() => readPrefs().tfOnlyGa ?? false);   // only the V ports on a GRISM-A (the user: 然後也可以勾選只要GRISM-的介面)
+  React.useEffect(() => { writePref("tfOnlyGa", onlyGa); }, [onlyGa]);
   // ports switched off in the configuration (interfaces > ports > enable)
   const [disabled, setDisabled] = React.useState(new Set());
   const [loops, setLoops] = React.useState(new Set());  // ports that hand back what they send
@@ -7817,14 +7819,16 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   // every render — the table re-renders on each poll and can hold many rows.
   // Only a device with both kinds gets the two ticks; with one kind there is
   // nothing to choose.
-  const { vRows, physRows, both, shownRows, upCount } = React.useMemo(() => {
+  const { vRows, physRows, gaRows, both, shownRows, upCount } = React.useMemo(() => {
     const isV = (r) => /^V/i.test(r.name || "");
-    const v = rows.filter(isV), p = rows.filter((r) => !isV(r));
+    const v = gaOrder(rows.filter(isV), gaLinks), p = rows.filter((r) => !isV(r));
     const both = v.length > 0 && p.length > 0;
-    const kinds = !both ? rows : [...(showV ? v : []), ...(showP ? p : [])];
-    return { vRows: v, physRows: p, both, upCount: kinds.filter((r) => r.linkStatus === 1).length,
+    const far = new Set(gaLinks.flatMap((l) => l.ports.map((x) => x.v))), ga = v.filter((r) => far.has(r.name));
+    const kinds = onlyGa && ga.length ? ga : !both ? rows : [...(showV ? v : []), ...(showP ? p : [])];
+    return { vRows: v, physRows: p, gaRows: ga, both, upCount: kinds.filter((r) => r.linkStatus === 1).length,
       shownRows: onlyUp ? kinds.filter((r) => r.linkStatus === 1) : kinds };
-  }, [rows, showV, showP, onlyUp]);
+  }, [rows, showV, showP, onlyUp, onlyGa, gaLinks]);
+  const gaAlone = onlyGa && gaRows.length > 0;               // the two kinds have nothing to say then
 
   if (!loggedIn) return <div className="sys-wrap"><div className="sys-need-login">{tr("tf.needLogin")}</div></div>;
 
@@ -7864,9 +7868,10 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       {rows.length > 0 && (
         <div className="tf-portfilter">
           {both && <>
-            <label className="tf-portfilter-toggle"><input type="checkbox" checked={showV} onChange={(e) => setShowV(e.target.checked)} /> {tr("tf.vports")} ({vRows.length})</label>
-            <label className="tf-portfilter-toggle"><input type="checkbox" checked={showP} onChange={(e) => setShowP(e.target.checked)} /> {tr("tf.physPorts")} ({physRows.length})</label>
+            <label className={"tf-portfilter-toggle" + (gaAlone ? " off" : "")}><input type="checkbox" checked={showV} disabled={gaAlone} onChange={(e) => setShowV(e.target.checked)} /> {tr("tf.vports")} ({vRows.length})</label>
+            <label className={"tf-portfilter-toggle" + (gaAlone ? " off" : "")}><input type="checkbox" checked={showP} disabled={gaAlone} onChange={(e) => setShowP(e.target.checked)} /> {tr("tf.physPorts")} ({physRows.length})</label>
           </>}
+          {gaRows.length > 0 && <label className="tf-portfilter-toggle"><input type="checkbox" data-only-ga checked={onlyGa} onChange={(e) => setOnlyGa(e.target.checked)} /> {tr("tf.onlyGa")} ({gaRows.length})</label>}
           <label className="tf-portfilter-toggle"><input type="checkbox" checked={onlyUp} onChange={(e) => setOnlyUp(e.target.checked)} /> {tr("tf.onlyUp")} ({upCount})</label>
         </div>
       )}

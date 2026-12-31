@@ -7,7 +7,7 @@
    keys here to extend coverage. Missing keys fall back to English, then the key. */
 /* Studio build version — bump on every change so it's easy to confirm which
    build is deployed. Shown in the Overview footer and the brand tooltip. */
-export const STUDIO_VERSION = "2.481.0";
+export const STUDIO_VERSION = "2.482.0";
 
 export const I18N = {
   en: {
@@ -930,7 +930,7 @@ export const I18N = {
     "set.loopDescTip": "This firmware knows a LOOP port by this description, and its packet engine would not start without it. It can be changed after a firmware update.",
     "tf.loopTip": "A LOOP port, inside the device: what is sent to it comes back in on it.",
     "tf.sideWanTip": "Faces the outside (WAN), as set under Settings > Interfaces.", "tf.sideLanTip": "Faces this site's own network (LAN), as set under Settings > Interfaces.",
-    "tf.noneShown": "No ports selected to show.", "tf.onlyUp": "Only ports with a link", "tf.noneUp": "No port has a link.",
+    "tf.noneShown": "No ports selected to show.", "tf.onlyGa": "Only ports on the GRISM-A", "tf.onlyUp": "Only ports with a link", "tf.noneUp": "No port has a link.",
     "tf.disabled": "disabled", "tf.disabledTip": "This port is switched off in the configuration: it neither receives nor sends.",
     "tf.d.inPps": "In pps", "tf.d.outPps": "Out pps", "tf.rateGroup": "Packet rate",
     "tf.inDrops": "In drops", "tf.outDrops": "Out drops", "tf.detail": "detail",
@@ -2431,7 +2431,7 @@ export const I18N = {
     "set.loopDescTip": "這個版本的韌體靠這個描述認得 LOOP 埠,改掉的話封包引擎會無法啟動。更新韌體後就可以修改。",
     "tf.loopTip": "LOOP 埠:在設備內部,送到這個埠的封包會再從這個埠進來。",
     "tf.sideWanTip": "WAN 端:面向外部(在「設定 › 介面」指定)。", "tf.sideLanTip": "LAN 端:面向本站自己的網路(在「設定 › 介面」指定)。",
-    "tf.noneShown": "未選擇要顯示的埠。", "tf.onlyUp": "只看連線中", "tf.noneUp": "目前沒有連線中的埠。",
+    "tf.noneShown": "未選擇要顯示的埠。", "tf.onlyGa": "只看 GRISM-A 的介面", "tf.onlyUp": "只看連線中", "tf.noneUp": "目前沒有連線中的埠。",
     "tf.disabled": "停用", "tf.disabledTip": "此埠在設定中已停用,不收也不送封包。",
     "tf.d.inPps": "入 pps", "tf.d.outPps": "出 pps", "tf.rateGroup": "封包速率",
     "tf.inDrops": "入丟棄", "tf.outDrops": "出丟棄", "tf.detail": "詳細",
