@@ -7,6 +7,7 @@
    the switch does: the agent is the authority, this page draws and asks.
    ============================================================ */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { makeAT } from "./grisma-i18n.js";
 import * as A from "./grisma-core.js";
 import { PageFooter } from "../PageFooter.jsx";
@@ -287,7 +288,9 @@ export default function GrismA() {
   useEffect(() => { lastPage.current[group] = tab; }, [group, tab]);
   const goGroup = (id) => { if (id !== group) setTab(lastPage.current[id] || pageOf(id)); };
   const goSysPart = (k) => setTab(k === "settings" ? sysPageFor(priv) : k);
-  const ctx = { t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
+  const [subSlot, setSubSlot] = useState(null);      // the second row, where 封包處理 and 流量統計 put their pages (SubTabs)
+  const hasSub = group === "config" || group === "ports";
+  const ctx = { subSlot, t, call, me, priv, caps, running, loadRunning, cand, setCand, base, discard, dirty, stale, loadIntoEditor,
                 file, editFile, closeFile, leaveFile, savedNote, setSavedNote,
                 undo: undo.current, doUndo, doRedo, tab, setTab, lang };
 
@@ -297,7 +300,7 @@ export default function GrismA() {
         : me === null ? <LoginView t={t} notice={notice} onDone={(u) => { setNotice(""); setMe(u); }} />
         : (
           <>
-            <header className={"topbar mgr-top top-main" + (sysPart ? "" : " alone")}>
+            <header className={"topbar mgr-top top-main" + (sysPart || hasSub ? "" : " alone")}>
               <Brand caps={caps} onClick={() => setTab("overview")} />
               <nav className="mgr-nav">
                 {TABS.filter(([, p]) => priv >= p).map(([id]) => (
@@ -320,8 +323,9 @@ export default function GrismA() {
                 onOpenEvents={() => setTab("events")} />
               <UserMenu t={t} me={me} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme} onLogout={logout} call={call} />
             </header>
+            {hasSub && <div className="subbar" key="sub"><div className="ga-subslot" ref={setSubSlot} /></div>}
             {sysPart && (
-              <div className="subbar">
+              <div className="subbar" key="sys">
                 <nav className="tabs ws-tabs ga-systabs" aria-label={t("tab.system")}>
                   {SYS_PARTS.map((k) => (
                     <button key={k} type="button" className={"tab" + (sysPart === k ? " on" : "")} aria-current={sysPart === k ? "page" : undefined}
@@ -743,17 +747,13 @@ function PortsView({ ctx }) {
   return (
     <div className="ga-page">
       <div className="mgr-toolbar">
-        <h2 className="mgr-h2">{t("tab.ports")}</h2>
         <span className="mgr-spacer" />
         {page === "ports" && stats && <span className="mgr-dim">{t("ports.sample", { s: stats.sample_seconds || 5 })}</span>}
         {page === "ports" && priv >= A.PRIV.operator && <button className="copy-btn" disabled={busy} onClick={clear}>{t("ports.clear")}</button>}
       </div>
-      <nav className="mgr-subnav ga-subnav ga-portnav">
-        <button type="button" className={page === "ports" ? "on" : ""} onClick={() => ctx.setTab("ports")}>{t("ports.page")}</button>
-        <button type="button" className={"ga-optlink" + (page === "optics" ? " on" : "")} onClick={() => ctx.setTab("optics")}>
-          {t("opt.title")}{optics ? <span className="ga-count">{optics.filter((m) => m.plugged).length}</span> : null}
-          {optBad > 0 && <span className="ga-count mgr-bad" title={t("opt.jumpBad", { n: optBad })}>⚠ {optBad}</span>}</button>
-      </nav>
+      <SubTabs ctx={ctx} name="ports" on={page} onPick={ctx.setTab} pages={[["ports", t("ports.page")],
+        ["optics", <>{t("opt.title")}{optics ? <span className="ga-count">{optics.filter((m) => m.plugged).length}</span> : null}
+          {optBad > 0 && <span className="ga-count mgr-bad" title={t("opt.jumpBad", { n: optBad })}>⚠ {optBad}</span>}</>]]} />
       {err && <p className="set-hint err">{err}</p>}
       {page === "optics" ? (
         <OpticsTable t={t} list={optics} sel={sel} onPick={(n) => toggle(n, "row")}
@@ -1045,12 +1045,8 @@ function ConfigView({ ctx }) {
       {stale && <p className="set-hint warn">{t("cfg.staleLong", { rev: running.rev, who: running.by || running.via || "?" })}</p>}
       {check && !check.busy && <CheckResult t={t} r={check} onLine={(n) => { setSub("text"); setJump(n); }} />}
       {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
-      <nav className="mgr-subnav ga-subnav">
-        {SUBS.map(([id, n]) => (
-          <button key={id} type="button" className={sub === id ? "on" : ""} onClick={() => setSub(id)}>
-            {t("cfg." + id)}{n ? <span className="ga-count" title={id === "compare" ? "" : t("cfg.countTip", { n })}>{n}</span> : null}</button>
-        ))}
-      </nav>
+      <SubTabs ctx={ctx} name="config" on={sub} onPick={setSub} pages={SUBS.map(([id, n]) =>
+        [id, <>{t("cfg." + id)}{n ? <span className="ga-count" title={id === "compare" ? "" : t("cfg.countTip", { n })}>{n}</span> : null}</>])} />
       {sub !== "text" && sub !== "compare" && !CFG_PAGES.includes(sub) && cfg.other.length > 0 && (
         <p className="set-hint">{t("cfg.otherBlocks", { n: cfg.other.length, words: [...new Set(cfg.other.map((b) => b.word || "?"))].join(", ") })}
           {" "}<button className="mgr-link" onClick={() => setSub("text")}>{t("cfg.toText")}</button></p>
@@ -3584,6 +3580,18 @@ function ServicesCard({ t, data }) {
       )}
     </div>
   );
+}
+
+/* The pages of 封包處理 and of 流量統計, in the bar's second row as 系統's are (the user: 封包處理跟流量統計裡面功能的切換也改成跟系統一樣 在左上方選單切換). The view
+   that knows their counts draws them; the row is the frame's. */
+function SubTabs({ ctx, name, pages, on, onPick }) {
+  if (!ctx.subSlot) return null;
+  return createPortal(
+    <nav className={"tabs ws-tabs ga-systabs ga-subtabs ga-sub-" + name} aria-label={ctx.t("tab." + name)}>
+      {pages.map(([id, label]) => (
+        <button key={id} type="button" data-page={id} className={"tab" + (on === id ? " on" : "")} aria-current={on === id ? "page" : undefined}
+          onClick={() => onPick(id)}>{label}</button>))}
+    </nav>, ctx.subSlot);
 }
 
 function SysNav({ ctx }) {

@@ -7967,6 +7967,8 @@ group("GRISM-A Studio through GRISM Manager");
   { const bar = [...ga.match(/const TABS = (\[.*\]);/)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
     for (const l of ["zh-TW", "en"]) check(`GRISM-A's bar has GRISM Studio's names in its order (${l})`,
       bar.map((k) => makeAT(l)("tab." + k)).join() === ["overview", "pipeline", "traffic", "system"].map((k) => makeT(l)("ws." + k)).join(), bar.map((k) => makeAT(l)("tab." + k))); }
+  check("GRISM-A: the pages of 封包處理 and 流量統計 are the bar's second row, as 系統's", (ga.match(/<SubTabs ctx=/g) || []).length === 2 && /createPortal\(/.test(ga)
+    && (ga.match(/className="mgr-subnav/g) || []).length === 2);        // 告警與事件's and 設定's: a third row, under one of 系統's
   const main = readFileSync(new URL("./grisma/main.jsx", import.meta.url), "utf8");
   check("GRISM-A: api-base.js is imported before anything can fetch", /^import "\.\.\/api-base\.js";/.test(main));
   check("GRISM-A: every link to the switch goes through apiUrl()", !/href=(?:"\/|\{`\/|\{"\/)/.test(ga));
