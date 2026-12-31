@@ -1,15 +1,18 @@
 /* 設定 › Bypass 切換 (manager 0.45.0, bypass.py; the user, 2026-12-31: manager幫我做一個Bypass切換GRISM-A的功能 預設不啟用 ... 在manager上指定一個介面
    設定ip 送heartbeat的頻率以及timeout的時間 連續沒收到的次數, 如果符合就同時切換GRISM-A 可指定多台). This host asks a GRISM's data port; when it
-   stops answering, the GRISM-A switches listed go to the configuration named beside each. An administrator sets it, a configurator may look. */
+   stops answering, the GRISM-A switches listed go to the configuration named beside each. An administrator sets it, a configurator may look.
+   It is there while the feature is on under 功能與授權 (0.46.0); the interface's IP is the host's, set under 設定 › 一般 (選擇本機介面 應建議先到
+   一般設定IP後再來bypass頁面設定), and what was switched and how many heartbeats went out is on record (切換都要有紀錄). */
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as M from "./mgr-core.js";
 
-export function BypassView({ t, call, me }) {
+export function BypassView({ t, call, me, onSetIp }) {
   const [v, setV] = useState(null);
   const [form, setForm] = useState(null);                        // as typed; null: as saved
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  const [tried, setTried] = useState(null);                      // the test of the answer: "asking", what it found, or {err}
   const seen = useRef("");
   const load = useCallback(() => call("/api/v1/settings/bypass", { background: true }).then((r) => { seen.current = M.bypassMoved(r); setV(r); }).catch((e) => setErr(e.message)), [call]);
   useEffect(() => { load(); }, [load]);
@@ -30,7 +33,13 @@ export function BypassView({ t, call, me }) {
   const s = v.settings, f = form || M.bypassForm(s), e = M.bypassEdit(v, f), st = M.bypassState(v), no = me.priv < 15 || busy;
   const fill = (key, x) => Object.entries(x || {}).reduce((a, [k, n]) => a.replace(`{${k}}`, n), t(key));
   const say = (x) => { const m = M.bypassSay(x); return m ? fill(m.key, m.x) : x; };
-  const set = (x) => { setForm({ ...f, ...x }); setErr(""); setMsg(""); };
+  const set = (x) => { setForm({ ...f, ...x }); setErr(""); setMsg(""); setTried(null); };
+  const test = async () => {
+    setTried("asking");
+    try { setTried(await call("/api/v1/settings/bypass/test", { method: "POST", body: e.ask })); } catch (x) { setTried({ err: x.message }); }
+  };
+  const found = tried && tried !== "asking" ? (tried.err ? { tone: "bad", text: say(tried.err) } : ((r) => ({ tone: r.tone, text: fill(r.key, r.x) }))(M.bypassTried(tried, say))) : null;
+  const ip = (go) => me.priv >= 15 && <button type="button" className="link-btn" onClick={onSetIp}>{t(go)}</button>;
   const row = (i, x) => set({ switches: f.switches.map((r, k) => (k === i ? { ...r, ...x } : r)) });
   const save = async () => {
     setBusy(true); setErr("");
@@ -61,18 +70,23 @@ export function BypassView({ t, call, me }) {
           <label className="ml"><span>{t("bp.iface")}</span>
             <select id="bp-iface" disabled={no} value={f.iface} onChange={(x) => set({ iface: x.target.value })}>
               <option value="">{t("bp.pick")}</option>
-              {M.bypassIfaces(v, f.iface).map((i) => <option key={i.iface} value={i.iface}>{i.iface}{i.own.length ? ` (${i.own.join(", ")})` : ""}</option>)}
+              {M.bypassIfaces(v, f.iface).map((i) => <option key={i.iface} value={i.iface}>{i.iface} ({i.own.join(", ") || t("bp.noIp")})</option>)}
             </select></label>
-          <label className="ml"><span>{t("bp.address")}</span>
-            <input id="bp-address" disabled={no} spellCheck="false" value={f.address} placeholder={e.own ? fill("bp.asIs", { x: e.own }) : "192.168.2.56/24"} onChange={(x) => set({ address: x.target.value })} /></label>
+          <div className="ml"><span>{t("bp.ownIp")}</span><output id="bp-own" className="mono">{e.own || "—"}</output></div>
           <label className="ml"><span>{t("bp.target")}</span>
             <input id="bp-target" disabled={no} spellCheck="false" value={f.target} placeholder="192.168.2.150" onChange={(x) => set({ target: x.target.value })} /></label>
         </div>
+        {f.iface && !e.own && !(on && f.iface === s.iface) ? <p className="set-hint warn" id="bp-noip">{fill("bp.ipNone", { x: f.iface })} {ip("bp.ipGo")}</p> : <p className="set-hint dim">{t("bp.ipHint")} {ip("bp.ipGo")}</p>}
         <div className="set-grid bp-grid">
           {num("interval", 0.1)}{num("timeout", 0.1)}{num("misses", 1)}
           {f.switches.some((r) => r.up) && num("answers", 1, "bp.answersHint")}
         </div>
         {e.span && <p className="set-hint" id="bp-span">{fill("bp.span", { a: e.span[0], b: e.span[1] })}</p>}
+        {me.priv >= 15 && (
+          <div className="bp-try">
+            <button id="bp-test" type="button" className="copy-btn" disabled={!e.ask || tried === "asking"} title={t("bp.testTip")} onClick={test}>{t(tried === "asking" ? "bp.testing" : "bp.test")}</button>
+            {found && <span id="bp-tried" className={"bp-tried " + found.tone} role="status">{found.text}</span>}
+          </div>)}
         <p className="set-hint dim">{t("bp.reload")}</p>
         <p className="set-hint dim">{t("bp.grism")}</p>
         {on && (
@@ -80,8 +94,9 @@ export function BypassView({ t, call, me }) {
             <strong>{t("bp.s." + st.id)}</strong>
             <span>{fill("bp.d." + st.id, { ip: s.target, ms: v.ms ?? "", at: M.fmtTime(v.since), n: v.missed, m: s.misses, why: say(st.id === "local" ? v.local : v.why) })}</span>
             <span className="bp-strip" title={t("bp.strip")} aria-hidden="true">{v.recent.map((x, i) => <i key={i} className={x === null ? "no" : "ok"} />)}</span>
+            <span className="bp-count" id="bp-count">{fill("bp.count", { at: M.fmtTime(v.count.since), n: v.count.sent.toLocaleString(), m: v.count.ok.toLocaleString(), k: v.count.missed.toLocaleString() })}
+              {v.count.local > 0 && " " + fill("bp.countLocal", { l: v.count.local.toLocaleString() })} {t("bp.countNote")}</span>
           </div>)}
-        {v.host_errors.map((x) => <p key={x} className="set-hint err">{say(x)}</p>)}
       </div>
       <div className="sys-card" id="sec-bp-switches">
         <h3 className="sys-card-title">{t("bp.switches")}</h3>
@@ -119,6 +134,43 @@ export function BypassView({ t, call, me }) {
           {form && on && f.enabled && v.state === "down" && e.body && <p className="set-hint warn">{t("bp.isDown")}</p>}
           {err && <p className="set-hint err" title={err}>{say(err)}</p>}
         </div>)}
+      <Records t={t} call={call} fill={fill} say={say} moved={M.bypassMoved(v)} />
     </section>
+  );
+}
+
+/* What was switched and why, and how many heartbeats went out and came back hour by hour: the event log's rows of it. */
+function Records({ t, call, fill, say, moved }) {
+  const [what, setWhat] = useState("switch");
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let gone = false;
+    const load = () => { if (!document.hidden) call("/api/v1/settings/bypass/log?what=" + what, { background: true }).then((r) => { if (!gone) setRows(r.log); }).catch(() => {}); };
+    load();
+    const h = setInterval(load, 15000);
+    return () => { gone = true; clearInterval(h); };
+  }, [what, moved, call]);
+  const n = (x) => (x ?? 0).toLocaleString();
+  return (
+    <div className="sys-card" id="sec-bp-log">
+      <div className="mgr-toolbar">
+        <h3 className="sys-card-title">{t("bp.log")}</h3>
+        <div className="bp-seg" role="group" aria-label={t("bp.log")}>{["switch", "count"].map((x) => (
+          <button key={x} id={"bp-log-" + x} type="button" className={"tab" + (what === x ? " on" : "")} aria-pressed={what === x} onClick={() => { if (x !== what) { setRows(null); setWhat(x); } }}>{t("bp.log." + x)}</button>))}</div>
+      </div>
+      <p className="set-hint dim">{t("bp.logLead")}</p>
+      {rows && rows.length === 0 && <p className="mgr-dim">{t("bp.log.none")}</p>}
+      {rows && rows.length > 0 && (
+        <div className="mgr-table-wrap bp-log"><table className="acct-table mgr-table">
+          {what === "switch" ? <>
+            <thead><tr><th>{t("bp.l.time")}</th><th>{t("bp.l.what")}</th><th>{t("bp.l.more")}</th></tr></thead>
+            <tbody>{rows.map((e) => { const r = M.bypassLogRow(e, t, say); return <tr key={e.id}><td className="mono">{M.fmtTime(e.ts)}</td><td className={"bp-ev " + r.tone}>{r.title}</td><td className="mgr-dim">{r.detail}</td></tr>; })}</tbody>
+          </> : <>
+            <thead><tr><th>{t("bp.l.time")}</th><th>{t("bp.l.span")}</th>{["sent", "ok", "missed", "row", "local"].map((k) => <th key={k} className="num">{t("bp.l." + k)}</th>)}</tr></thead>
+            <tbody>{rows.map((e) => { const d = e.data; return <tr key={e.id}><td className="mono">{M.fmtTime(e.ts)}</td><td>{d.seconds >= 90 ? fill("bp.l.min", { n: Math.round(d.seconds / 60) }) : fill("bp.l.s", { n: d.seconds })}</td>
+              {["sent", "ok", "missed", "row", "local"].map((k) => <td key={k} className={"num" + (k !== "sent" && k !== "ok" && d[k] ? " bp-ev bad" : "")}>{n(d[k])}</td>)}</tr>; })}</tbody>
+          </>}
+        </table></div>)}
+    </div>
   );
 }

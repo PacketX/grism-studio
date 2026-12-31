@@ -8009,32 +8009,49 @@ group("GRISM-A Studio through GRISM Manager");
 /* ---------- GRISM Manager: Bypass switching (2.486.0) ---------- */
 group("GRISM Manager: Bypass switching");
 {
-  const set = { enabled: true, iface: "ens20", address: "192.168.2.56/24", target: "192.168.2.150", interval: 1, timeout: 1, misses: 3, answers: 5, switches: [{ node: 7, down: "working", up: "" }] };
+  const set = { enabled: true, iface: "ens20", target: "192.168.2.150", interval: 1, timeout: 1, misses: 3, answers: 5, switches: [{ node: 7, down: "working", up: "" }] };
   const v = { settings: set, enabled: true, state: "up", missed: 0, local: "", results: {}, interfaces: [{ iface: "ens18", addresses: ["192.168.1.56/24"] }, { iface: "ens20", addresses: ["192.168.2.56/24"] }, { iface: "docker0", addresses: [] }, { iface: "veth12", addresses: [] }] };
   const f = MG.bypassForm(set), ed = (x, w = v) => MG.bypassEdit(w, { ...f, ...x });
-  check("bypass: nothing changed, nothing to send", ed({}).body === null && ed({}).missing.length === 0 && ed({ interval: "1.0", address: " 192.168.2.56/24 " }).body === null);
+  check("bypass: nothing changed, nothing to send", ed({}).body === null && ed({}).missing.length === 0 && ed({ interval: "1.0", target: " 192.168.2.150 " }).body === null);
   check("bypass: numbers go out as numbers", (() => { const b = ed({ interval: "0.5", timeout: "0.3", misses: "4" }).body; return b.interval === 0.5 && b.timeout === 0.3 && b.misses === 4 && b.switches[0].down === "working"; })());
   check("bypass: when it switches", ed({}).span.join() === "3,4" && ed({ interval: "0.5", timeout: "0.2", misses: "5" }).span.join() === "2.2,2.7" && ed({ misses: "" }).span === null);
   check("bypass: what is missing", ed({ iface: "", target: "" }).missing.join() === "iface,target" && ed({ timeout: "2" }).missing.join() === "timeout" && ed({ misses: "0" }).missing.join() === "numbers" && ed({ switches: [{ node: 7, down: "", up: "" }] }).missing.join() === "rows"
     && ed({ enabled: false, iface: "", target: "" }).missing.length === 0);
-  check("bypass: an interface with an address of its own may be used as it is, the one set here is no address of its own", ed({ iface: "ens18", address: "" }).missing.length === 0 && ed({ iface: "ens18", address: "" }).own === "192.168.1.56/24" && ed({ address: "" }).missing.join() === "address");
+  check("bypass: the interface's IP is the host's: shown, and asked for where there is none", (() => { const w = { ...v, interfaces: [...v.interfaces, { iface: "ens21", addresses: [] }] };
+    return ed({}).own === "192.168.2.56/24" && ed({ iface: "ens21" }, w).missing.join() === "address" && ed({ iface: "ens21" }, w).ask === null && !("address" in ed({ misses: "4" }).body)
+      && ed({ misses: "4" }, { ...v, interfaces: [{ iface: "ens20", addresses: [] }] }).body !== null; })());                  // watched already, and its address went with the link
+  check("bypass: a test asks with what is on the page", JSON.stringify(ed({ target: "192.168.2.9", timeout: "0.2" }).ask) === '{"iface":"ens20","target":"192.168.2.9","timeout":0.2}' && ed({ target: "" }).ask === null && ed({ enabled: false }).ask !== null);
   check("bypass: the interfaces offered", MG.bypassIfaces(v).map((i) => i.iface).join() === "ens18,ens20" && MG.bypassIfaces(v, "docker0").length === 3);
   const st = (x) => MG.bypassState({ ...v, ...x }).id;
   check("bypass: where it stands", [{}, { enabled: false }, { state: "wait" }, { missed: 2 }, { state: "down", local: "x" }, { local: "x" }].map(st).join() === "up,off,wait,miss,down,local");
   check("bypass: a configuration the switch lacks", MG.bypassLacks({ down: "a", up: "b" }, { names: ["b"] }).join() === "a" && MG.bypassLacks({ down: "a", up: "" }, { error: "offline" }).length === 0);
   const zh = makeMT("zh-TW"), say = (x) => { const m = MG.bypassSay(x); return m && Object.entries(m.x).reduce((a, [k, n]) => a.replace(`{${k}}`, n), zh(m.key)); };
-  check("bypass: the manager's words in the page's language", say("heartbeat interface: ens22 already has the address 192.168.100.101/24: leave this host's address empty to use it as it is") === "ens22 已有位址 192.168.100.101/24:本機 IP 留空即可沿用"
-    && say("192.168.1.0/24 is reached over ens18 (192.168.1.56/24) already: use another network for the heartbeat") === "本機已經由 ens18 連到 192.168.1.0/24,請改用其他網段"
-    && say("GRISM address 192.168.3.1 is not on 192.168.2.0/24: there is no gateway on this interface") === "192.168.3.1 不在 192.168.2.0/24 網段內,這個介面沒有閘道" && say("ens20 does not have the address 192.168.2.56/24") === "ens20 上沒有位址 192.168.2.56/24"
-    && say("ens20: address '192.168.2.x' is not an IPv4 address/prefix (192.168.1.151/24)") === "192.168.2.x 不是可用的位址與前綴長度(192.168.2.56/24)" && say("q16 is not a GRISM-A switch of this manager") === "q16 不是平台上的 GRISM-A" && say("something new") === null);
+  check("bypass: the manager's words in the page's language", say("GRISM address 192.168.3.1 is not on 192.168.2.0/24: there is no gateway on this interface") === "192.168.3.1 不在 192.168.2.0/24 網段內,這個介面沒有閘道"
+    && say("ens21 has no IP address") === "本機的 ens21 沒有 IP(在「設定 › 一般」設定)" && say("192.168.2.56 is this host's own address there") === "192.168.2.56 是本機自己的位址" && say("192.168.2.150 answers again") === "192.168.2.150 已恢復回應"
+    && say("q16 is not a GRISM-A switch of this manager") === "q16 不是平台上的 GRISM-A" && say("something new") === null);
+  const sayAll = (x) => say(x) ?? x, tried = (ms, why = "") => { const r = MG.bypassTried({ target: "192.168.2.150", asked: ms.length, ms, why }, sayAll); return r.tone + "|" + Object.entries(r.x).reduce((a, [k, n]) => a.replaceAll(`{${k}}`, n), zh(r.key)); };
+  check("bypass: what a test of the answer found", tried([0.4, 0.6]) === "ok|2 次都有回應,平均 0.5 毫秒,最慢 0.6 毫秒。" && tried([0.4, null, null], "no answer") === "warn|3 次中有 1 次回應,其餘:沒有回應。"
+    && tried([null, null], "no answer to ARP") === "bad|192.168.2.150 沒有回應:ARP 沒有回應。請檢查接線、IP,以及 GRISM 端的回應設定(見下方)。" && tried([null], "ens20 is switched off on this host") === "bad|本機無法詢問:本機的 ens20 是關閉的。");
+  const rec = (kind, data, node = null) => { const x = MG.bypassLogRow({ kind: "bypass." + kind, data, node, text: "as it was" }, zh, sayAll); return x.title + "|" + x.detail; };
+  check("bypass: every step of a switching has its line", rec("down", { target: "192.168.2.150", missed: 5, why: "no link" }) === "192.168.2.150 沒有回應|連續 5 次未回應:沒有連線" && rec("up", { target: "192.168.2.150" }) === "192.168.2.150 恢復回應|" && rec("up", { target: "1.2.3.4", first: true }) === "1.2.3.4 有回應,開始監看|"
+    && rec("switch", { config: "working", took: 0.43, rev: 12, tries: 1 }, "A1") === "A1 切換到 working|0.43 秒 · 版次 12" && rec("switch", { config: "working", took: 3.1, rev: 13, tries: 4 }, "A1") === "A1 切換到 working|3.1 秒 · 版次 13 · 第 4 次嘗試" && rec("switch", { config: "working", same: true, took: 0.1 }, "A1") === "A1 原本就是 working|0.1 秒"
+    && rec("fail", { config: "working", why: "HTTP 500" }, "A1") === "A1 沒有切換到 working,持續重試|HTTP 500" && rec("left", { config: "working", why: "192.168.2.150 answers again" }, "A1") === "A1 沒有切換到 working,已停止重試|192.168.2.150 已恢復回應"
+    && rec("local", { why: "ens20 is switched off on this host" }) === "本機無法詢問|本機的 ens20 是關閉的" && rec("up", {}) === "as it was|");
   const w = (kind, subject, data, node = "A1") => { const x = MG.noticeWords({ kind, subject, data, node, text: "?" }, zh); return x.title + "|" + x.detail; };
   check("bypass: at the bell", w("bypass.down", "192.168.2.150", { to: [{ node: "A1", name: "working" }, { node: "A2", name: "disable_all" }] }) === "192.168.2.150 沒有回應心跳|A1 → working, A2 → disable_all"
     && w("bypass.fail", "working", { why: "HTTP 500" }) === "A1 沒有切換到 working|HTTP 500" && w("bypass.unready", "working", { name: "working" }) === "A1 沒有儲存設定檔 working|"
-    && w("bypass.unready", "ens20", { why: "ens20 is switched off on this host" }) === "本機無法送出 Bypass 心跳|本機的 ens20 是關閉的" && MG.noticeGo({ source: "bypass", kind: "bypass.down" }, () => true, 10).tab === "bypass");
+    && w("bypass.unready", "ens20", { why: "ens20 is switched off on this host" }) === "本機無法送出 Bypass 心跳|本機的 ens20 是關閉的" && MG.noticeGo({ source: "bypass", kind: "bypass.down" }, () => true, 10).tab === "bypass"
+    && MG.noticeGo({ source: "bypass", kind: "bypass.down" }, () => false, 15).tab === "events");
+  // one of the features (0.46.0): its row, and what is there only while it is on
+  const { cardsOf: bpCards } = await import("./manager/mgr-settings-index.js"), row = (x) => ({ name: "bypass", installed: null, enabled: false, running: false, removing: false, error: "", host: null, ...x });
+  check("bypass: a feature like the others, off until switched on", MG.featureState(row({})) === "never" && MG.featureState(row({ enabled: true, running: true })) === "on" && MG.featureState(row({}), "bypass") === "installing");
+  check("bypass: its cards are found while it is on", bpCards("bypass", { admin: true, config: true, bypass: true }).length === 3 && bpCards("bypass", { admin: true, config: true, bypass: false }).length === 0);
+  check("bypass: its notices say when it is off", MG.NOTICE_GROUPS.find((g) => g.id === "bypass").needs.join() === "bypass" && MG.NOTICE_GROUPS.filter((g) => g.needs).every((g) => zh("nt.need." + g.id) !== "nt.need." + g.id));
+  check("bypass: a refusal while it is off, in the page's words", say("bypass switching is switched off on this manager: an administrator switches it on under Settings › Features and licences") === "Bypass 切換已停用,請由管理員在「功能與授權」啟用");
   // every refusal of the manager's that a person can meet has words here
   const py = "/data/grism-manager/grism_manager/bypass.py";
   if (existsSync(py)) {
-    const faults = [...readFileSync(py, "utf8").matchAll(/return f"([^"]+)"/g)].map((m) => m[1].replace(/\{iface\}/g, "ens20").replace(/\{address\}/g, "1.2.3.4/24")).filter((x) => !x.includes("|"));
+    const faults = [...readFileSync(py, "utf8").matchAll(/return f"([^"]+)"/g)].map((m) => m[1].replace(/\{iface\}/g, "ens20").replace(/\{target\}/g, "1.2.3.4").replace(/\{own\[0\]\.network\}/g, "1.2.4.0/24")).filter((x) => !x.includes("|") && !x.includes("{"));
     check("bypass: each fault of the manager's host has words", faults.length >= 3 && faults.every((x) => MG.bypassSay(x)), faults.filter((x) => !MG.bypassSay(x)));
   }
 }
@@ -8060,7 +8077,7 @@ group("GRISM Manager: Bypass switching");
   const q = (s, needs = { admin: true, config: true }) => searchSettings(s, zh, en, needs, MGR_SETTINGS, MGR_SECTIONS), top = (s, n) => q(s, n)[0]?.t;
   check("manager settings search: finds", top("校時") === "host.ntp" && top("tacacs") === "auth.title" && top("備份時間") === "bk.daily" && top("出廠") === "fr.title" && top("password") !== undefined && q("風扇")[0].s === "notices" && q("風扇")[0].fields.some((f) => f.key === "nt.r.fan"),
     ["校時", "tacacs", "備份時間", "出廠", "風扇"].map((x) => top(x)));
-  check("manager settings search: only what the account has", q("", { admin: false, config: false }).map((r) => r.t).join() === "set.policy,set.about,fm.title" && !q("韌體", { admin: false, config: true }).some((r) => r.s === "firmware") && q("").length === MGR_SETTINGS.length);
+  check("manager settings search: only what the account has", q("", { admin: false, config: false, bypass: false }).map((r) => r.t).join() === "set.policy,set.about,fm.title" && !q("韌體", { admin: false, config: true }).some((r) => r.s === "firmware") && q("").length === MGR_SETTINGS.length && q("心跳", { admin: true, config: true, bypass: true }).some((r) => r.s === "bypass") && !q("心跳", { admin: true, config: true, bypass: false }).some((r) => r.s === "bypass"));
 }
 
 /* ---------- results ---------- */

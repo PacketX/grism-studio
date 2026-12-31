@@ -60,8 +60,11 @@ export default function Manager() {
   const goTo = useCallback((g) => { setGo({ ...g, at: Date.now() }); setTab_(g.tab); if (g.tab === "nodes") setList(true); }, []);
   // the plugins installed: each running one with a page gets a tab of its own
   const [plugins, setPlugins] = useState([]);
-  const loadPlugins = useCallback(() => api("/api/v1/plugins", { background: true }).then((r) => setPlugins(r.plugins || [])).catch(() => {}), []);
-  useEffect(() => { if (me && !me.must_change) loadPlugins(); else setPlugins([]); }, [me, loadPlugins]);
+  // the manager's own optional parts (0.46.0): {bypass: on}. Their pages are among the settings, there while the part is on
+  const [parts, setParts] = useState(null);
+  const loadPlugins = useCallback(() => api("/api/v1/plugins", { background: true }).then((r) => { setPlugins(r.plugins || []); setParts(r.parts || {}); }).catch(() => {}), []);
+  useEffect(() => { if (me && !me.must_change) loadPlugins(); else { setPlugins([]); setParts(null); } }, [me, loadPlugins]);
+  useEffect(() => { if (tab === "bypass" && parts && !parts.bypass) setTab("settings"); }, [tab, parts, setTab]);
   useEffect(() => { if (tab.startsWith("px:") && !plugins.some((p) => "px:" + p.name === tab && p.running)) setTab("nodes"); }, [plugins, tab, setTab]);
 
   useEffect(() => { api("/api/v1/me").then(setMe).catch(() => setMe(null)); }, []);
@@ -138,7 +141,7 @@ export default function Manager() {
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
   const TABS_AFTER = [["host", 1], ["events", 1], ...(canDecide && (ai.on || ai.waiting > 0 || tab === "proposals") ? [["proposals", 5]] : []), ["audit", 15], ["settings", 1]];
-  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["bypass", 10], ["accounts", 15]]
+  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ...(parts?.bypass ? [["bypass", 10]] : []), ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
   // 設定 opens on the page it was left on, as a GRISM's sections do; a click on it there changes nothing
@@ -150,7 +153,7 @@ export default function Manager() {
   const [setQ, setSetQ] = useState("");
   const [seek, setSeek] = useState(null);                        // {s, t, key}: the card or field being gone to
   const [seekMiss, setSeekMiss] = useState("");
-  const needs = useMemo(() => ({ admin: (me?.priv || 0) >= 15, config: (me?.priv || 0) >= 10 }), [me]);
+  const needs = useMemo(() => ({ admin: (me?.priv || 0) >= 15, config: (me?.priv || 0) >= 10, bypass: (me?.priv || 0) >= 10 && !!parts?.bypass }), [me, parts]);
   useEffect(() => {
     if (!inSettings) { setSearchOpen(false); return undefined; }
     const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
@@ -206,7 +209,7 @@ export default function Manager() {
                 {TABS_AFTER.filter(([, p]) => me.priv >= p).map(navBtn)}
               </nav>
               <span className="mgr-spacer" />
-              <NoticeBell t={t} L={L} call={call} me={me} onGo={goTo} running={(x) => pluginTabs.some(([id]) => id === "px:" + x)} />
+              <NoticeBell t={t} L={L} call={call} me={me} onGo={goTo} running={(x) => !!parts?.[x] || pluginTabs.some(([id]) => id === "px:" + x)} />
               <UserMenu t={t} me={me} call={call} lang={lang} setLang={setLang} theme={theme} setTheme={setTheme}
                 onLogout={logout} onMe={setMe} />
             </header>
@@ -245,9 +248,9 @@ export default function Manager() {
               {searchOpen && inSettings && <SettingsSearch t={t} lang={lang === "zh-TW" ? "zh-TW" : "en"} needs={needs} query={setQ} setQuery={setSetQ} other={makeMT} list={MGR_SETTINGS} sections={MGR_SECTIONS}
                 onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
               {seekMiss && <div className="set-toast error" role="status">{t("ssrch.miss").replace("{x}", seekMiss)}</div>}
-              {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} />}
-              {tab === "notices" && me.priv >= 10 && <NoticesView t={t} L={L} call={call} running={(x) => plugins.some((p) => p.name === x && p.running)} />}
-              {tab === "bypass" && me.priv >= 10 && <BypassView t={t} call={call} me={me} />}
+              {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} onGo={setTab} />}
+              {tab === "notices" && me.priv >= 10 && <NoticesView t={t} L={L} call={call} running={(x) => !!parts?.[x] || plugins.some((p) => p.name === x && p.running)} />}
+              {tab === "bypass" && me.priv >= 10 && parts?.bypass && <BypassView t={t} call={call} me={me} onSetIp={() => { setSeekMiss(""); setTab("settings"); setSeek({ s: "settings", t: "set.network", key: "host.mgmt" }); }} />}
               {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} go={go} onPane={openPane} active={!inPanes} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
@@ -4040,7 +4043,7 @@ function LicenseStrip({ t, L, plugin, admin, onGo }) {
 
 /* Every feature of this release, on or off (0.41.0; the user, 2026-12-29: 可安裝的套件拿掉 改成內建). Nothing is uploaded or updated here:
    switching one on is all there is, and an updated manager brings them along. */
-function PluginsView({ t, call, lang, onChange }) {
+function PluginsView({ t, call, lang, onChange, onGo }) {
   const L = lang === "zh-TW" ? "zh" : "en";
   const lbl = (o) => (o && (o[L] || o.en)) || "";
   const [data, setData] = useState(null);
@@ -4058,7 +4061,7 @@ function PluginsView({ t, call, lang, onChange }) {
     try { await fn(); } catch (e) { setErr(e.message); }
     finally { setBusy(""); await load(); onChange(); }
   };
-  const turn = (p, on) => act(p.name, () => call(`/api/v1/plugins/${encodeURIComponent(p.name)}/${on ? "enable" : "disable"}`, { method: "POST" }));
+  const turn = (p, on) => (on || !p.active || window.confirm(t("pl.off." + p.name))) && act(p.name, () => call(`/api/v1/plugins/${encodeURIComponent(p.name)}/${on ? "enable" : "disable"}`, { method: "POST" }));
   const showLog = async (p) => {
     try {
       const r = await fetch(`/api/v1/plugins/${encodeURIComponent(p.name)}/host-log`, { credentials: "same-origin" });
@@ -4089,6 +4092,7 @@ function PluginsView({ t, call, lang, onChange }) {
               </div>
               <p className="mgr-dim mgr-plugin-desc">{lbl(p.description)}</p>
               <LicenseTag t={t} st={p.license} />
+              {p.enabled && p.page && <p className={"mgr-plugin-desc set-hint" + (p.active ? " dim" : " warn")}>{t(`pl.${p.active ? "runs" : "idle"}.${p.name}`)} <button type="button" className="link-btn" onClick={() => onGo(p.page)}>{t("pl.open")}</button></p>}
               {!p.installed && p.host_note && <p className="mgr-dim mgr-plugin-desc">{t("pl.first")}{lbl(p.host_note)}</p>}
               {p.error && <div className="mgr-bad mgr-plugin-err">{bad ? t(bad.key) : p.error}</div>}
               {p.installed && !p.removing && <div className="mgr-feature-more">

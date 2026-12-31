@@ -278,23 +278,19 @@ export function probeEdit(v, f) {
 
 /* ---- Bypass switching (manager 0.45.0): the page's side of bypass.py ---- */
 export const bypassForm = (s) => ({ ...s, interval: String(s.interval), timeout: String(s.timeout), misses: String(s.misses), answers: String(s.answers), switches: s.switches.map((r) => ({ ...r })) });
-/** The interfaces to choose from, with the addresses each has of its own (the one this feature set itself left out). */
-export function bypassIfaces(v, chosen = "") {
-  const mine = v.settings.enabled && v.settings.address ? v.settings : {};
-  return v.interfaces.filter((i) => i.iface === chosen || !/^(lo|veth|docker|br-|virbr|tun|tap)/.test(i.iface))
-    .map((i) => ({ ...i, own: (i.addresses || []).filter((a) => !(i.iface === mine.iface && a === mine.address)) }));
-}
+/** The interfaces to choose from. Their addresses are the host's (設定 › 一般); one without any is offered too, and says so. */
+export const bypassIfaces = (v, chosen = "") => v.interfaces.filter((i) => i.iface === chosen || !/^(lo|veth|docker|br-|virbr|tun|tap)/.test(i.iface)).map((i) => ({ ...i, own: i.addresses || [] }));
 /** What is typed, as the manager takes it: {body: null while nothing changed or something is missing, missing: [what], own: the address
-    the interface has already, span: [from, to] seconds from the last answer to the switching}. */
+    the interface has, ask: what a test of the answer sends or null, span: [from, to] seconds from the last answer to the switching}. */
 export function bypassEdit(v, f) {
   const n = (x) => (String(x).trim() === "" ? NaN : Number(x)), s = v.settings;
-  const own = bypassIfaces(v, f.iface).find((i) => i.iface === f.iface)?.own[0] || "";
-  const body = { enabled: !!f.enabled, iface: f.iface, address: f.address.trim(), target: f.target.trim(), interval: n(f.interval), timeout: n(f.timeout), misses: n(f.misses), answers: n(f.answers),
+  const own = v.interfaces.find((i) => i.iface === f.iface)?.addresses?.join(", ") || "";
+  const body = { enabled: !!f.enabled, iface: f.iface, target: f.target.trim(), interval: n(f.interval), timeout: n(f.timeout), misses: n(f.misses), answers: n(f.answers),
     switches: f.switches.map((r) => ({ node: r.node, down: r.down, up: r.up || "" })) };
   const nums = ["interval", "timeout", "misses", "answers"], bad = nums.some((k) => !(body[k] > 0)), missing = [];
   if (body.enabled) {
     if (!body.iface) missing.push("iface");
-    else if (!body.address && !own) missing.push("address");
+    else if (!own && !(s.enabled && s.iface === body.iface)) missing.push("address");
     if (!body.target) missing.push("target");
   }
   if (bad) missing.push("numbers");
@@ -302,7 +298,28 @@ export function bypassEdit(v, f) {
   if (body.switches.some((r) => !r.down)) missing.push("rows");
   const same = Object.keys(body).every((k) => (k === "switches" ? JSON.stringify(body[k]) === JSON.stringify(s[k].map((r) => ({ node: r.node, down: r.down, up: r.up || "" }))) : body[k] === s[k]));
   const round = (x) => Math.round(x * 10) / 10;
-  return { body: same || missing.length ? null : body, missing, own, span: bad ? null : [round((body.misses - 1) * body.interval + body.timeout), round(body.misses * body.interval + body.timeout)] };
+  return { body: same || missing.length ? null : body, missing, own, ask: own && body.target && body.timeout > 0 ? { iface: body.iface, target: body.target, timeout: body.timeout } : null,
+    span: bad ? null : [round((body.misses - 1) * body.interval + body.timeout), round(body.misses * body.interval + body.timeout)] };
+}
+/** What a test of the answer found, as a text key and what goes into it. */
+export function bypassTried(r, say) {
+  const got = r.ms.filter((x) => x !== null), why = say(r.why), x = { ip: r.target, n: r.asked, m: got.length, why };
+  if (got.length === r.asked) return { key: "bp.t.all", tone: "ok", x: { ...x, a: (got.reduce((a, b) => a + b, 0) / got.length).toFixed(1), b: Math.max(...got).toFixed(1) } };
+  if (got.length) return { key: "bp.t.some", tone: "warn", x };
+  return { key: BYPASS_LOCAL.test(r.why) ? "bp.t.local" : "bp.t.none", tone: "bad", x };
+}
+const BYPASS_LOCAL = /on this host$|has no IP address$|^this host does not let/;
+/** One row of the switching records: {title, detail, tone}; the manager's own line where its data does not say enough (an older manager's). */
+export function bypassLogRow(e, t, say) {
+  const d = e.data || {}, f = (key, x) => Object.entries(x).reduce((a, [k, n]) => a.replace(`{${k}}`, n), t(key)), node = e.node || "?", x = d.config;
+  const k = e.kind.slice(7);
+  if (k === "down" && d.target) return { title: f("bp.e.down", { ip: d.target }), detail: f("bp.e.downX", { n: d.missed ?? "?", why: say(d.why) }), tone: "bad" };
+  if (k === "up" && d.target) return { title: f(d.first ? "bp.e.first" : "bp.e.up", { ip: d.target }), detail: "", tone: "ok" };
+  if (k === "switch" && x) return { title: f(d.same ? "bp.e.same" : "bp.e.switch", { node, x }), tone: "",
+    detail: [d.took !== undefined && f("bp.e.took", { s: d.took }), d.rev && f("bp.e.rev", { n: d.rev }), d.tries > 1 && f("bp.e.tries", { n: d.tries })].filter(Boolean).join(" · ") };
+  if ((k === "fail" || k === "left") && x) return { title: f("bp.e." + k, { node, x }), detail: say(d.why || ""), tone: "bad" };
+  if (k === "local" && d.why) return { title: t("bp.e.local"), detail: say(d.why), tone: "warn" };
+  return { title: e.text, detail: "", tone: "" };
 }
 /** Where it stands: {id: off | wait | up | miss | down | local, tone}. */
 export function bypassState(v) {
@@ -317,12 +334,11 @@ export const bypassMoved = (v) => JSON.stringify([v.state, Object.entries(v.resu
 /** The configurations of a row its switch does not have; none while the switch could not be asked. */
 export const bypassLacks = (r, n) => (n?.names ? [...new Set([r.down, r.up])].filter((x) => x && !n.names.includes(x)) : []);
 const BYPASS_SAY = [
+  [/^bypass switching is switched off on this manager/, "bp.y.part"],
   [/^no answer$/, "bp.y.none"], [/^no answer to ARP$/, "bp.y.arp"], [/^no link$/, "bp.y.link"], [/nothing answers on UDP 3090$/, "bp.y.closed"], [/not a GRISM's$/, "bp.y.odd"],
-  [/^there is no interface (?<x>\S+) on this host$/, "bp.y.noIface"], [/^(?<x>\S+) is switched off on this host$/, "bp.y.off"], [/^(?<x>\S+) does not have the address (?<y>\S+)$/, "bp.y.noAddress"],
-  [/(?<x>\S+): no such interface on this host$/, "bp.y.noIface"], [/(?<x>\S+) carries this host's default route/, "bp.y.route"], [/(?<x>\S+) is a GRISM card's link/, "bp.y.card"],
-  [/(?<x>\S+) is set as a management interface/, "bp.y.mgmt"], [/(?<x>\S+) already has the address (?<y>[^:]+):/, "bp.y.has"], [/(?<x>\S+) is reached over (?<y>\S+) \(/, "bp.y.overlap"],
+  [/^there is no interface (?<x>\S+) on this host$/, "bp.y.noIface"], [/^(?<x>\S+) is switched off on this host$/, "bp.y.off"], [/^(?<x>\S+) has no IP address$/, "bp.y.noIp"],
+  [/^(?<x>\S+) answers again$/, "bp.y.again"], [/^(?<x>\S+) stopped answering$/, "bp.y.silent"], [/^Bypass switching was changed/, "bp.y.changed"],
   [/^GRISM address (?<x>\S+) is not on (?<y>[^:]+):/, "bp.y.net"], [/^(?<x>\S+) is this host's own address/, "bp.y.self"], [/^GRISM address '?(?<x>[^' ]+)'? is not/, "bp.y.target"],
-  [/address '?(?<x>[^']*)'? is not an IPv4 address\/prefix/, "bp.y.address"], [/give the prefix too/, "bp.y.prefix"], [/(?<x>\S+) is not a host address$/, "bp.y.address"],
   [/^interval: /, "bp.y.interval"], [/^timeout: /, "bp.y.timeout"], [/^misses: |^answers: /, "bp.y.count"], [/^the timeout cannot be longer/, "bp.n.timeout"], [/^(?<x>.+) is not a GRISM-A switch of this manager$/, "bp.y.notA"],
 ];
 /** The manager's words on it, as a text key and what goes into it; null for anything else. */
@@ -904,7 +920,7 @@ export const NOTICE_GROUPS = [
     "port_errors", "link_down", "optics", "flow_table", "mec_table", "list_load", "icmp", "certificate", "other"].map((r) => "alert." + r)] },
   { id: "work", items: ["work.license", "work.ai", "work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
   { id: "host", items: ["disk", "space", "memory", "temp", "hw", "service", "time", "card"].map((x) => "host." + x) },
-  { id: "bypass", items: ["bypass.down", "bypass.fail", "bypass.unready"] },
+  { id: "bypass", needs: ["bypass"], items: ["bypass.down", "bypass.fail", "bypass.unready"] },
   { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "inbound.repeat", "other"].map((x) => "netflow." + x) },
   { id: "threat", needs: ["netflow", "syslog"], items: ["threat.out"], level: "threat" },
   { id: "syslog", needs: ["syslog"], items: ["matched", "syslog.line", "grism.flows", "grism.drops", "grism.bypass", "grism.msg"], level: "syslog" },
@@ -957,7 +973,7 @@ export function noticeGo(n, running, priv = 15) {
   const d = n.data || {}, px = (name, hash, q) => ({ tab: "px:" + name, hash, q: { range: "24h", ...q } });
   if (n.source === "node") return { tab: "nodes", node: n.node_id };
   if (n.source === "host") return { tab: "host" };
-  if (n.source === "bypass") return { tab: priv >= 10 ? "bypass" : "events" };
+  if (n.source === "bypass") return { tab: priv >= 10 && running("bypass") ? "bypass" : "events" };
   if (n.source === "work") {
     if (n.kind === "work.ai") return { tab: priv >= 5 ? "proposals" : "events" };
     const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.license": "plugins", "work.login.manager": "audit" }[n.kind];
