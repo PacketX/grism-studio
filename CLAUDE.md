@@ -417,6 +417,19 @@ held to the manager's pages by `test.js` the same way; a change to the shared tw
 `/data/release-tools/setsearch.mjs BASE` checks it (`DIST=dist` for a build not on the box; `ALL=i/n` picks every field of
 every card, in n parts side by side).
 
+## Beside other Studios: hidden, unsaved, one look (2.480.0, 2026-12-31)
+
+GRISM Manager 0.42.0 shows several nodes' Studios in one page (its CLAUDE.md, 多節點; `src/manager/Workspace.jsx`). `src/beside.js` is
+what a Studio does for that, and for being one of several browser tabs:
+
+- **A reading that is only shown goes through `everySeen(fn, ms)`** (GRISM-A: `useReload`): not while the page is hidden, at once
+  when it is seen again. A plain `setInterval` is for what follows an action under way -- a download, a reboot, a capture, a
+  countdown -- and repeats faster than every 5 s, which the manager relies on for older builds. test.js lists the ones there are.
+- **`useUnsaved(x)`** says whether something typed was not submitted: the browser asks before the page is left, and the manager
+  before it closes a pane (`window.GRISM_UNSAVED()`).
+- **Language and theme picked in one page are the others' too** (`useSharedLook`, the storage event).
+- `/logout` may never answer in a pane (the manager asks first and signs out of everything itself), so `doLogout` changes nothing before it.
+
 ## Known rough edges
 
 - `GrismStudio.jsx` is one 6000-line file. Splitting it by workspace is the

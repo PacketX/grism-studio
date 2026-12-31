@@ -12,6 +12,7 @@ import * as A from "./grisma-core.js";
 import { PageFooter } from "../PageFooter.jsx";
 import { STUDIO_VERSION } from "../i18n.js";
 import { apiUrl, MANAGER } from "../api-base.js";
+import { everySeen, useSharedLook, useUnsaved } from "../beside.js";
 
 const PREFS_KEY = "grism-studio-prefs";      // the Studio's: one choice of language and theme for all three builds
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; } };
@@ -121,6 +122,12 @@ function useInterval(fn, ms, on = true) {
     return () => clearInterval(h);
   }, [ms, on]);
 }
+/* what a page reads again and again only to show it: not while nobody sees it */
+function useReload(fn, ms, on = true) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => (on ? everySeen(() => ref.current(), ms) : undefined), [ms, on]);
+}
 
 /* ================================================================== the page */
 // Held while the firmware page waits: going back to the Go console, the Go www answers 401 to every call the
@@ -152,6 +159,7 @@ export default function GrismA() {
 
   useEffect(() => { document.documentElement.lang = lang === "zh-TW" ? "zh-Hant" : "en"; writePrefs({ lang }); }, [lang]);
   useEffect(() => { writePrefs({ theme }); }, [theme]);
+  useSharedLook(PREFS_KEY, setLang, setTheme);
   useEffect(() => { document.title = (MANAGER?.node?.name ? MANAGER.node.name + " · " : "") + t("app.title") + (caps?.device?.model ? " · " + caps.device.model : ""); }, [t, caps]);
   useEffect(() => {
     if (location.hash.replace(/^#/, "") !== tab) history.replaceState(null, "", "#" + tab);
@@ -184,14 +192,14 @@ export default function GrismA() {
     call("/grism/task/get_capabilities").then(setCaps).catch(() => {});
     loadRunning();
   }, [me, call, loadRunning]);
-  useInterval(loadRunning, 5000, !!me);
+  useReload(loadRunning, 5000, !!me);
   // the alerts in force for the bell in the bar, every 10 s, as GRISM Studio's
   const [alerts, setAlerts] = useState(null);
   const loadAlerts = useCallback(async () => {
     try { setAlerts(await call("/grism/task/get_alerts")); } catch { /* the bell keeps what it last had */ }
   }, [call]);
   useEffect(() => { if (me) loadAlerts(); else setAlerts(null); }, [me, loadAlerts]);
-  useInterval(loadAlerts, 10000, !!me);
+  useReload(loadAlerts, 10000, !!me);
   const ackAlert = useCallback(async (key) => {
     try { await call("/grism/task/ack_alert", { method: "POST", body: { key } }); } catch { /* shown as it stays */ }
     loadAlerts();
@@ -268,6 +276,7 @@ export default function GrismA() {
 
   const priv = me?.priv || 0;
   const dirty = file ? !A.sameText(cand ?? "", file.cli) : cand !== null && running && !A.sameText(cand, running.cli);
+  useUnsaved(!!me && dirty);
   const stale = !file && cand !== null && running && base && base !== running.sha;
   // 告警與事件 just left of 系統 (the user: 告警與事件放到系統左邊)
   const TABS = [["overview", 1], ["ports", 1], ["config", 1], ["system", 1]];
@@ -596,7 +605,7 @@ function Overview({ ctx }) {
     call("/grism/task/get_events?limit=8").then((e) => setEvents((e.events || []).slice().reverse())),
   ]), [call]);
   useEffect(() => { load(); }, [load]);
-  useInterval(load, 5000);
+  useReload(load, 5000);
   const ports = (stats?.statistics || []).filter((p) => p.enable !== false);
   const up = ports.filter((p) => p.linkStatus).length;
   const inM = ports.reduce((s, p) => s + (p.inMbps || 0), 0), outM = ports.reduce((s, p) => s + (p.outMbps || 0), 0);
@@ -702,8 +711,8 @@ function PortsView({ ctx }) {
   useEffect(() => {
     if (page === "optics" && optics && scrollToRow) { const id = scrollToRow; scrollToRow = null; setTimeout(() => scrollToId(id), 200); }
   }, [page, optics]);
-  useInterval(load, 5000);
-  useInterval(loadOptics, 30000);
+  useReload(load, 5000);
+  useReload(loadOptics, 30000);
   const byName = useMemo(() => Object.fromEntries((stats?.statistics || []).map((p) => [p.name, p])), [stats]);
   const detailOf = (name) => <PortDetail t={t} call={call} p={byName[name]} cap={(caps?.ports || []).find((x) => x.name === name)} mod={modOf(name)}
     onClose={() => setOpen(null)} onOptics={(port) => { scrollToRow = "ga-opt-" + port; setOpen(null); ctx.setTab("optics"); }} />;
@@ -877,7 +886,7 @@ function PortCounters({ t, call, port }) {
     try { setD(await call(`/grisma/port_detail?port=${encodeURIComponent(port)}`)); setErr(""); } catch (e) { setErr(e.message); }
   }, [call, port]);
   useEffect(() => { setD(null); load(); }, [load]);
-  useInterval(load, 5000);
+  useReload(load, 5000);
   if (err) return <p className="set-hint err">{err}</p>;
   if (!d) return null;
   // as the card's own drops and errors read (the user: 比照上方 丟棄 錯誤的顯示方式): in = received, out = transmitted
@@ -2657,7 +2666,7 @@ function EventsView({ ctx }) {
     setBusyOld(false);
   };
   useEffect(() => { load(); }, [load]);
-  useInterval(load, 10000);
+  useReload(load, 10000);
   const act = A.sortAlerts(alerts?.active);
   const canAck = priv >= A.PRIV.operator;
   const [ackErr, setAckErr] = useState("");
@@ -2890,7 +2899,7 @@ function AutomationView({ ctx }) {
     } catch (e) { setErr(e.message); }
   }, [call]);
   useEffect(() => { if (cfg) load(false); }, [load, cfg]);
-  useInterval(() => load(true), 10000, cfg && !!data);
+  useReload(() => load(true), 10000, cfg && !!data);
   // the ICMP page's 建立兩條切換規則 opens this page with the template asked for
   const loaded = !!(data && list);
   useEffect(() => {
@@ -3441,7 +3450,7 @@ function StatusView({ ctx }) {
     call("/grisma/services").then(setSvcs, () => setSvcs(false)),
   ]), [call]);
   useEffect(() => { load(); }, [load]);
-  useInterval(load, 10000);
+  useReload(load, 10000);
   const dev = caps?.device || {};
   const mem = A.memPct(sys?.mem_usage);
   const cpu = A.cpuParts(sys?.cpu_usage);
@@ -3959,7 +3968,7 @@ function IcmpView({ ctx }) {
   useEffect(() => { loadLeft(); }, [loadLeft, runSha]);
   const base = useMemo(() => A.icmpForm(ic.data), [ic.data]);
   useEffect(() => { if (base && !f) setF(base); }, [base, f]);
-  useInterval(ic.load, 3000, !!ic.data?.enable);
+  useReload(ic.load, 3000, !!ic.data?.enable);
   const max = ic.data?.max_targets || 8;
   const probs = A.icmpFormProblems(f);
   const bad = (i, field) => probs.some((p) => p.i === i && p.field === field);

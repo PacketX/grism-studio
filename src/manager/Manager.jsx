@@ -11,6 +11,8 @@ import { PageFooter } from "../PageFooter.jsx";
 import * as M from "./mgr-core.js";
 import { NoticeBell, NoticesView } from "./Notices.jsx";
 import { ProposalsView } from "./Proposals.jsx";
+import { Workspace } from "./Workspace.jsx";
+import { useSharedLook } from "../beside.js";
 import { FIELD, SettingsSearch, seekSetting } from "../SettingsSearch.jsx";
 import { settingText } from "../settings-index.js";
 import { cardsOf, MGR_SECTIONS, MGR_SETTINGS } from "./mgr-settings-index.js";
@@ -65,7 +67,22 @@ export default function Manager() {
   useEffect(() => { if (me) api("/api/v1/version").then(setVer).catch(() => {}); }, [me]);
   useEffect(() => { document.documentElement.lang = lang === "zh-TW" ? "zh-Hant" : "en"; writePrefs({ lang }); }, [lang]);
   useEffect(() => { writePrefs({ theme }); }, [theme]);
+  useSharedLook(PREFS_KEY, setLang, setTheme);
   useEffect(() => { document.title = t("app.title"); }, [t]);
+
+  /* 多節點: the Studios open beside each other. They stay open while another page is on screen, and a reload of the browser finds
+     the same nodes; how many are shown at once is remembered like the theme. */
+  const [panes, setPanes] = useState(() => { try { return M.mwRead(sessionStorage.getItem("gm-panes")); } catch { return M.mwEmpty(); } });
+  const [want, setWant_] = useState(() => ([1, 2, 4].includes(readPrefs().mwHow) ? readPrefs().mwHow : 2));
+  const setWant = useCallback((n) => { setWant_(n); writePrefs({ mwHow: n }); }, []);
+  const [paned, setPaned] = useState(false);        // been on the page since the load: nothing is loaded for one who does not go there
+  useEffect(() => { try { if (JSON.parse(sessionStorage.getItem("gm-panes") || "{}").here) setTab_("multi"); } catch { /* none */ } }, []);
+  useEffect(() => {
+    if (tab === "multi") setPaned(true);
+    try { sessionStorage.setItem("gm-panes", JSON.stringify({ slots: panes.slots, cur: panes.cur, here: tab === "multi" })); } catch { /* private mode */ }
+  }, [panes, tab]);
+  const openPane = useCallback((id) => { setPanes((s) => M.mwOpen(s, id, 4)); setTab("multi"); }, [setTab]);
+  const panesLeft = useRef(null), [askOut, setAskOut] = useState(null);
 
   const lost = useCallback((why) => { setMe(null); setNotice(why); }, []);
   const call = useCallback(async (path, opts) => {
@@ -95,10 +112,15 @@ export default function Manager() {
     const h = setInterval(() => { if (!document.hidden) loadAi(); }, 10000);
     return () => clearInterval(h);
   }, [canDecide, loadAi]);
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (sure) => {
+    const left = panesLeft.current?.() ?? [];
+    if (left.length && sure !== true) { setAskOut(left); return; }
+    setAskOut(null);
     try { await api("/api/v1/logout", { method: "POST" }); } catch { /* signed out either way */ }
-    setMe(null); setNotice(t("login.signedOut")); setTab("nodes");
+    setPanes(M.mwEmpty()); setPaned(false); setMe(null); setNotice(t("login.signedOut")); setTab("nodes");
   }, [t, setTab]);
+  // signed out of in a pane: the session is the manager's, and may have ended by itself
+  const paneOut = useCallback(() => { api("/api/v1/me", { background: true }).then(() => logout()).catch((e) => { if (e.status === 401) lost(t("login.expired")); }); }, [logout, lost, t]);
 
   const admin = me && me.priv >= 15;
   const L = lang === "zh-TW" ? "zh" : "en";
@@ -108,7 +130,7 @@ export default function Manager() {
   // since 2026-12-16 (檔案管理放到設定裡面) -- which every level may open, so the row of pages is not only an administrator's
   const pluginTabs = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1))
     .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
-  const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
+  const TABS_BEFORE = [["nodes", 1], ["multi", 1], ["traffic", 1]];
   const TABS_AFTER = [["host", 1], ["events", 1], ...(canDecide && (ai.on || ai.waiting > 0 || tab === "proposals") ? [["proposals", 5]] : []), ["audit", 15], ["settings", 1]];
   const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
@@ -168,7 +190,7 @@ export default function Manager() {
           <>
             {/* The two rows a GRISM's own bar has (2.463.0; the user, 2026-12-24: manager最上層跟第二層的選單 可以做得跟GRISM一樣嗎): the pages in one
                 frame, and under it, for 設定, its pages. A plugin's page brings its second row itself. */}
-            <header className={"topbar mgr-top top-main" + (inSettings || tab.startsWith("px:") ? "" : " alone")}>
+            <header className={"topbar mgr-top top-main" + (inSettings || tab === "multi" || tab.startsWith("px:") ? "" : " alone")}>
               <Brand onClick={() => setTab("nodes")} />
               <nav className="ws-switch mgr-switch" aria-label={t("nav.main")}>
                 {TABS_BEFORE.filter(([, p]) => me.priv >= p).map(navBtn)}
@@ -194,7 +216,17 @@ export default function Manager() {
                 </nav>
               </div>
             )}
-            <main ref={mainRef} className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "") + (jumps.length ? " has-jump" : "")}>
+            {(tab === "multi" || paned) && <Workspace t={t} call={call} active={tab === "multi"} s={panes} setS={setPanes} want={want} setWant={setWant} left={panesLeft} onSession={paneOut} Modal={Modal} />}
+            {askOut && (
+              <Modal title={t("mw.ask.out")} onClose={() => setAskOut(null)} warn>
+                <p className="modal-body">{t("mw.left.out").replace("{x}", askOut.join("、"))}</p>
+                <div className="mgr-buttons">
+                  <button className="copy-btn" onClick={() => setAskOut(null)}>{t("common.cancel")}</button>
+                  <button className="del" onClick={() => logout(true)}>{t("menu.logout")}</button>
+                </div>
+              </Modal>
+            )}
+            <main ref={mainRef} hidden={tab === "multi"} className={"mgr-main" + (tab.startsWith("px:") ? " mgr-main-px" : "") + (jumps.length ? " has-jump" : "")}>
               {/* the row a GRISM's settings have over their cards (2.466.0; the user, 2026-12-24: 上排可以提供按鈕直接跳到設定). Drawn from the
                   search's index, not from the cards: it is whole at once and does not push the page down as they load */}
               {jumps.length > 0 && (
@@ -209,7 +241,7 @@ export default function Manager() {
               {seekMiss && <div className="set-toast error" role="status">{t("ssrch.miss").replace("{x}", seekMiss)}</div>}
               {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} />}
               {tab === "notices" && me.priv >= 10 && <NoticesView t={t} L={L} call={call} running={(x) => plugins.some((p) => p.name === x && p.running)} />}
-              {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} go={go} />}
+              {tab === "nodes" && <NodesView t={t} call={call} me={me} goTab={setTab} go={go} onPane={openPane} />}
               {tab === "traffic" && <TrafficView t={t} call={call} me={me} />}
               {tab === "host" && <HostView t={t} call={call} me={me} />}
               {tab === "files" && <FilesView t={t} call={call} me={me} />}
@@ -363,7 +395,21 @@ function StatusDot({ t, status }) {
   return <span className={"mgr-st " + M.statusTone(status)}><i />{t("st." + (status || "unknown"))}</span>;
 }
 
-function NodesView({ t, call, me, goTab, go }) {
+/* The ways into a node's Studio: here, beside other nodes' (多節點), or in a browser tab of its own. A node that is not online has
+   none of them, a GRISM-A without a Studio of its own its older page. */
+function StudioLinks({ t, n, cls, onPane, words }) {
+  const label = t(M.isGrismA(n) ? "node.gaStudio" : "node.open");
+  if (M.isGrismA(n) && !M.gaStudioHere(n)) return <a className={cls} href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer" title={t(n.web_ui ? "node.gaStudioHint" : "node.consoleHint")}>{t(n.web_ui ? "node.gaStudio" : "node.console")}</a>;
+  if (!M.canOpenStudio(n)) return <button className={cls} disabled title={t("node.openOff").replace("{status}", t("st." + (n.state?.status || "unknown")))}>{label}</button>;
+  const url = `/n/${n.id}/grism-studio/`;
+  return <>
+    <a className={cls} href={url}>{label}</a>
+    <button type="button" className="copy-btn mgr-way" title={t("mw.openTip")} aria-label={t("mw.open")} onClick={() => onPane(n.id)}>⊞{words && " " + t("mw.open")}</button>
+    <a className="copy-btn mgr-way" href={url} target="_blank" rel="noreferrer" title={t("mw.newTab")} aria-label={t("mw.newTab")}>↗{words && " " + t("mw.newTab")}</a>
+  </>;
+}
+
+function NodesView({ t, call, me, goTab, go, onPane }) {
   const [nodes, setNodes] = useState(null);
   const [summary, setSummary] = useState(null);
   const [err, setErr] = useState("");
@@ -448,10 +494,7 @@ function NodesView({ t, call, me, goTab, go }) {
                         <td>{M.nodeAlerts(n) ? <span className="mgr-badge warn">{M.nodeAlerts(n)}</span> : <span className="mgr-dim">0</span>}</td>
                         <td className="mgr-dim" title={M.fmtTime(st.last_ok)}>{st.last_ok ? M.fmtAgo(st.last_ok) : "–"}</td>
                         <td className="mgr-act" onClick={(e) => e.stopPropagation()}>
-                          {M.isGrismA(n) && !M.gaStudioHere(n) ? <a className="copy-btn" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
-                            title={t(n.web_ui ? "node.gaStudioHint" : "node.consoleHint")}>{t(n.web_ui ? "node.gaStudio" : "node.console")}</a>
-                            : M.canOpenStudio(n) ? <a className="copy-btn" href={`/n/${n.id}/grism-studio/`}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</a>
-                            : <button className="copy-btn" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</button>}
+                          <StudioLinks t={t} n={n} cls="copy-btn" onPane={onPane} />
                         </td>
                       </tr>
                     );
@@ -462,7 +505,7 @@ function NodesView({ t, call, me, goTab, go }) {
             </div>
           )}
       </section>
-      {openId && <NodeDrawer key={openId} t={t} call={call} me={me} id={openId} onClose={() => setOpenId(null)}
+      {openId && <NodeDrawer key={openId} t={t} call={call} me={me} id={openId} onPane={onPane} onClose={() => setOpenId(null)}
         onChanged={() => load(false)} onRemoved={() => { setOpenId(null); load(false); }} />}
       {adding && <AddNodeDialog t={t} call={call} onClose={() => setAdding(false)}
         onAdded={(n) => { setAdding(false); load(false); setOpenId(n.id); }} />}
@@ -525,7 +568,7 @@ function AddNodeDialog({ t, call, onClose, onAdded }) {
   );
 }
 
-function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
+function NodeDrawer({ t, call, me, id, onPane, onClose, onChanged, onRemoved }) {
   const [n, setN] = useState(null);
   const [evs, setEvs] = useState([]);
   const [err, setErr] = useState("");
@@ -609,10 +652,7 @@ function NodeDrawer({ t, call, me, id, onClose, onChanged, onRemoved }) {
         </div>
       )}
       <div className="mgr-buttons left">
-        {M.isGrismA(n) && !M.gaStudioHere(n) ? <a className="sys-refresh" href={M.deviceConsoleUrl(n)} target="_blank" rel="noopener noreferrer"
-          title={t(n.web_ui ? "node.gaStudioHint" : "node.consoleHint")}>{t(n.web_ui ? "node.gaStudio" : "node.console")}</a>
-          : M.canOpenStudio(n) ? <a className="sys-refresh" href={`/n/${n.id}/grism-studio/`}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</a>
-          : <button className="sys-refresh" disabled title={t("node.openOff").replace("{status}", t("st." + (st.status || "unknown")))}>{t(M.isGrismA(n) ? "node.gaStudio" : "node.open")}</button>}
+        <StudioLinks t={t} n={n} cls="sys-refresh" onPane={onPane} words />
         {me.priv >= 5 && <button className="copy-btn" disabled={!!busy}
           onClick={() => act("poll", async () => { setN(await call(`/api/v1/nodes/${id}/poll`, { method: "POST", body: {} })); })}>
           {busy === "poll" ? t("node.polling") : t("node.poll")}</button>}

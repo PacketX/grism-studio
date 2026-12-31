@@ -81,6 +81,7 @@ import {
   panelLayout,
 } from "./grism-core.js";
 import { readPurpose } from "./purpose.js";
+import { everySeen, useSharedLook, useUnsaved } from "./beside.js";
 
 /* Persisted UI preferences (language, theme, traffic refresh interval). Stored in
    localStorage under one key; every read is guarded so a blocked/absent storage
@@ -414,6 +415,7 @@ export default function GrismStudio() {
   const [lang, setLang] = useState(() => readPrefs().lang ?? "zh-TW");
   useEffect(() => { writePref("theme", theme); }, [theme]);
   useEffect(() => { writePref("lang", lang); }, [lang]);
+  useSharedLook(PREFS_KEY, setLang, setTheme);
   const t = useMemo(() => makeT(lang), [lang]);
   const [showTemplates, setShowTemplates] = useState(false);
   const [login, setLogin] = useState({ open: false, user: "", pass: "", busy: false, err: "", ok: false, who: null, ro: false, priv: null });
@@ -429,8 +431,7 @@ export default function GrismStudio() {
   useEffect(() => {
     if (!login.who) { setAlerts(null); return; }
     loadAlerts();
-    const id = setInterval(loadAlerts, 10000);
-    return () => clearInterval(id);
+    return everySeen(loadAlerts, 10000);
   }, [login.who, loadAlerts]);
   const ackAlert = useCallback(async (key) => {
     try {
@@ -558,6 +559,7 @@ export default function GrismStudio() {
      the module form, not in runXml, so `dirty` alone said 已同步 over them.
      `dirty` itself stays the document's -- it is what rides with an apply. */
   const syncDirty = dirty || (baseline !== null && modDirtyTypes.length > 0);
+  useUnsaved(syncDirty);
 
   // in-port conflict: two chains sharing the same first ingress port
   // aggregate problems across the doc
@@ -978,11 +980,11 @@ export default function GrismStudio() {
   }, [loadDevicePorts, doLoadRunning, fetchCurrentUser]);
 
   const doLogout = useCallback(async (notice = "") => {
-    setModInstances([]);      // the pipeline goes back to its editor until the next sign-in says otherwise
-    setSignedOutNotice(notice);
-    try {
+    try {      // in a pane of the manager's this waits for ever: the page around it asks, and signs out of all of them or of none
       await fetch("/logout", { method: "POST", credentials: "include" });
     } catch { /* clear local session regardless of network result */ }
+    setModInstances([]);      // the pipeline goes back to its editor until the next sign-in says otherwise
+    setSignedOutNotice(notice);
     setDevicePorts(null); setMgmtPorts([]); setPortDescs({}); // fall back to default port list
     setHbTargets([]);
     setDeviceStorages([]);
@@ -2100,8 +2102,7 @@ function SystemStatusTab({ loggedIn, t, alerts = null, canAck = false, onAck }) 
   // auto-refresh every 5s while enabled
   React.useEffect(() => {
     if (!auto || !loggedIn) return;
-    const id = setInterval(load, 5000);
-    return () => clearInterval(id);
+    return everySeen(load, 5000);
   }, [auto, loggedIn, load]);
 
   const info = useMemo(() => summarizeStatus(status), [status]);
@@ -2593,7 +2594,7 @@ function DebugCard({ tr, onReboot }) {
       if (res.ok) { setSt(await res.json()); setErr(""); }
     } catch { /* next poll */ }
   }, []);
-  React.useEffect(() => { load(); const id = setInterval(load, 5000); return () => clearInterval(id); }, [load]);
+  React.useEffect(() => { load(); return everySeen(load, 5000); }, [load]);
   const call = async (url, tag) => {
     setBusy(tag); setErr("");
     try {
@@ -3514,8 +3515,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   React.useEffect(() => {
     if (!loggedIn || section !== "services") return;
     loadSvcStatus();
-    const id = setInterval(loadSvcStatus, 5000);
-    return () => clearInterval(id);
+    return everySeen(loadSvcStatus, 5000);
   }, [loggedIn, section, loadSvcStatus]);
 
   /* Replacing a component with an uploaded build. The web UI is the awkward
@@ -3690,8 +3690,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
        state until the device has reloaded, and one read left it that way */
     const read = () => loadHbStatus(hbBase.targets);
     read();
-    const id = setInterval(read, 5000);
-    return () => clearInterval(id);
+    return everySeen(read, 5000);
   }, [loggedIn, section, hbBase, loadHbStatus]);
 
   const loadLogging = React.useCallback(async () => {
@@ -4041,8 +4040,7 @@ function SettingsTab({ loggedIn, readOnly: roProp = false, priv = null, t, lang 
   React.useEffect(() => {
     if (!loggedIn || section !== "firmware" || !isAdmin || wait) return undefined;
     loadKept();
-    const id = setInterval(loadKept, 15000);
-    return () => clearInterval(id);
+    return everySeen(loadKept, 15000);
   }, [loggedIn, section, isAdmin, wait, loadKept]);
 
   /* One tick a second while a hold is running, so the count on screen moves.
@@ -7404,7 +7402,7 @@ function usePolledJson(url, loggedIn, { transform, defaultSec = 10, prefKey = "r
     if (!loggedIn) return;
     let alive = true, timer = 0;
     const gap = Math.max(1, Number(refreshSec) || 5) * 1000;
-    const arm = () => { timer = setTimeout(tick, gap); };
+    const arm = () => { clearTimeout(timer); timer = setTimeout(tick, gap); };
     const tick = async () => {
       if (!alive) return;
       // a hidden tab is not being read; polling it only costs the device
@@ -7413,7 +7411,9 @@ function usePolledJson(url, loggedIn, { transform, defaultSec = 10, prefKey = "r
       if (alive) arm();
     };
     arm();
-    return () => { alive = false; clearTimeout(timer); };
+    const seen = () => { if (document.visibilityState !== "hidden") { clearTimeout(timer); tick(); } };      // what is shown again is read again
+    document.addEventListener("visibilitychange", seen);
+    return () => { alive = false; clearTimeout(timer); document.removeEventListener("visibilitychange", seen); };
   }, [refreshSec, loggedIn, load]);
 
   return { data, state, errMsg, updatedAt, refreshSec, setRefreshSec, reload, reloading };
@@ -7743,8 +7743,8 @@ function TrafficTab({ loggedIn, t, model = "" }) {
       } catch { /* a tick that fails leaves the previous marks standing */ }
     };
     tick();
-    const id = setInterval(tick, Math.max(1, Number(refreshSec) || 5) * 1000);
-    return () => { live = false; clearInterval(id); };
+    const stop = everySeen(tick, Math.max(1, Number(refreshSec) || 5) * 1000);
+    return () => { live = false; stop(); };
   }, [loggedIn, hbOn, refreshSec]);
 
   React.useEffect(() => { if (loggedIn) { load(); loadDescs(); } }, [loggedIn, load, loadDescs]);
@@ -7752,8 +7752,7 @@ function TrafficTab({ loggedIn, t, model = "" }) {
   React.useEffect(() => {
     if (!loggedIn) return;
     const ms = Math.max(1, Number(refreshSec) || 5) * 1000;
-    const id = setInterval(load, ms);
-    return () => clearInterval(id);
+    return everySeen(load, ms);
   }, [refreshSec, loggedIn, load]);
 
   /* Which ports carried something since the last poll, so the table can show
@@ -9347,8 +9346,7 @@ function CaptureTab({ loggedIn, t, lang, ports, portDescs = {}, filterIds, doc, 
   React.useEffect(() => { if (running === 0) listFiles(); }, [running]);  // final refresh
   React.useEffect(() => {
     if (!loggedIn || !auto || running > 0) return;   // the capture poll covers the running case
-    const id = setInterval(listFiles, 5000);
-    return () => clearInterval(id);
+    return everySeen(listFiles, 5000);
   }, [loggedIn, auto, running, listFiles]);
 
   if (!loggedIn) return <div className="sys-wrap"><div className="sys-need-login">{tr("tf.needLogin")}</div></div>;
@@ -13092,8 +13090,7 @@ function MecTab({ loggedIn, t }) {
   React.useEffect(() => { if (loggedIn) read(page, size); }, [loggedIn, page, size, read]);
   React.useEffect(() => {
     if (!auto || !loggedIn) return;
-    const id = setInterval(() => read(page, size), Math.max(1, Number(every) || 5) * 1000);
-    return () => clearInterval(id);
+    return everySeen(() => read(page, size), Math.max(1, Number(every) || 5) * 1000);
   }, [auto, every, loggedIn, page, size, read]);
 
   if (!loggedIn) return <div className="sys-wrap"><div className="sys-need-login">{tr("tf.needLogin")}</div></div>;
@@ -13305,8 +13302,7 @@ function L2greTab({ data, correlating, onData, t }) {
 
   React.useEffect(() => {
     if (!auto) return;
-    const id = setInterval(read, 5000);
-    return () => clearInterval(id);
+    return everySeen(read, 5000);
   }, [auto, read]);
   return (
     <div className="sys-wrap">
@@ -14077,8 +14073,7 @@ function ExportTab({ runXml, baseline = null, problems, warnings = [], onGoto, o
   React.useEffect(() => {
     if (!loggedIn) return undefined;
     refreshPending();
-    const id = setInterval(refreshPending, pending ? 2000 : 5000);
-    return () => clearInterval(id);
+    return everySeen(refreshPending, pending ? 2000 : 5000);
   }, [loggedIn, pending, refreshPending]);
   const settlePending = async (keep) => {
     try {

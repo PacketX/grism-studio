@@ -37,6 +37,67 @@ export const isGrismA = (n) => String(n?.line || "").toLowerCase() === "grism-a"
    2026-12-14: 從manager開啟GRISM-A Studio 可以像GRISM一樣同頁面直接開啟). */
 export const gaStudioHere = (n) => isGrismA(n) && n?.studio?.source === "node";
 export const canOpenStudio = (n) => nodeStatus(n) === "online" && (!isGrismA(n) || gaStudioHere(n));
+
+/* 多節點 (manager 0.42.0; the user, 2026-12-31): up to four nodes' Studios open in one page. `open`: in the order they were
+   opened, each with a colour of its own; `slots`: where each sits, the first one, two or four of them on screen; `cur`: the
+   one worked in. A node keeps its slot while others come and go, so nothing on screen moves by itself. */
+export const MW_MAX = 4;
+export const mwEmpty = () => ({ open: [], slots: [null, null, null, null], cur: null });
+const mwSwap = (slots, a, b) => { const x = [...slots]; [x[a], x[b]] = [x[b], x[a]]; return x; };
+/** The nodes on screen, by place (null: a free place), `n` places at once. */
+export const mwShown = (s, n) => (n === 1 ? [s.cur] : s.slots.slice(0, n));
+/** `s` with the current one on screen and no free place there while another node waits behind. */
+export function mwFit(s, n) {
+  let slots = [...s.slots];
+  for (let i = 0; i < n && n > 1; i++) if (slots[i] == null) { const j = slots.findIndex((id, k) => k >= n && id != null); if (j > 0) slots = mwSwap(slots, i, j); }
+  const at = slots.indexOf(s.cur);
+  if (n > 1 && at >= n) slots = mwSwap(slots, n - 1, at);
+  return { ...s, slots };
+}
+/** For another number at once, picked on the page: the places in the order of the tabs again. */
+export const mwOrder = (s, n) => mwFit({ ...s, slots: [0, 1, 2, 3].map((i) => s.open[i]?.id ?? null) }, n);
+/** Node `id` on screen and worked in: in its place, or in the place of the one worked in before. */
+export function mwShow(s, id, n) {
+  const at = s.slots.indexOf(id), was = s.slots.indexOf(s.cur);
+  if (at < 0) return s;
+  return { ...s, cur: id, slots: n > 1 && at >= n ? mwSwap(s.slots, was >= 0 && was < n ? was : 0, at) : s.slots };
+}
+/** Opened (once: a node open already is shown), or the same object when there are four. */
+export function mwOpen(s, id, n) {
+  if (s.open.some((o) => o.id === id)) return mwShow(s, id, n);
+  const free = s.slots.indexOf(null);
+  if (s.open.length >= MW_MAX || free < 0) return s;
+  const slots = [...s.slots], hue = [0, 1, 2, 3].find((h) => !s.open.some((o) => o.hue === h));
+  slots[free] = id;
+  return mwShow({ open: [...s.open, { id, hue }], slots, cur: s.cur ?? id }, id, n);
+}
+export function mwClose(s, id, n) {
+  const i = s.open.findIndex((o) => o.id === id);
+  if (i < 0) return s;
+  const open = s.open.filter((o) => o.id !== id), slots = s.slots.map((x) => (x === id ? null : x));
+  const near = mwShown({ ...s, slots }, n).find((x) => x != null && x !== id);
+  return mwFit({ open, slots, cur: s.cur !== id ? s.cur : near ?? (open[i] ?? open[i - 1])?.id ?? null }, n);
+}
+/** What a reload of the page finds again: ids alone are believed. */
+export function mwRead(text) {
+  let v; try { v = JSON.parse(text || "null"); } catch { return mwEmpty(); }
+  let s = mwEmpty();
+  for (const id of (Array.isArray(v?.slots) ? v.slots : []).slice(0, MW_MAX)) if (Number.isInteger(id) && id > 0) s = mwOpen(s, id, MW_MAX);
+  return s.slots.includes(v?.cur) && v.cur != null ? { ...s, cur: v.cur } : s;
+}
+/** How many places a page of w x h has room for: a Studio is made for some 750 px at least. */
+export const MW_MIN = { w: 1480, h: 640 };
+export const mwRoom = (w, h) => (w < MW_MIN.w ? 1 : h < MW_MIN.h ? 2 : 4);
+/** What closing the frame of a Studio would lose: "busy" (an update or an apply it is waiting for), "unsaved", "unknown" (a
+    Studio before 2.480.0 cannot be asked) or "". */
+export function paneLeft(win) {
+  try {
+    if (!win?.document?.getElementById("root")?.childElementCount) return "";
+    if (win.document.querySelector(".apply-overlay")) return "busy";
+    return typeof win.GRISM_UNSAVED === "function" ? (win.GRISM_UNSAVED() ? "unsaved" : "") : "unknown";
+  } catch { return "unknown"; }
+}
+
 export function deviceConsoleUrl(n) {
   const a = String(n?.address || "").trim();
   const host = a.includes(":") && !a.startsWith("[") ? "[" + a + "]" : a;

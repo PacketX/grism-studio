@@ -33,6 +33,7 @@
    ============================================================ */
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import AclEditor from "./AclModule.jsx";
+import { everySeen } from "./beside.js";
 import { aclFormFromParams, aclMissing, aclParams, deviceMsg, waitForDeviceApply } from "./grism-core.js";
 
 const L = (d, lang) => (d && typeof d === "object" ? (d[lang === "zh-TW" ? "zh" : "en"] || d.en || "") : (d ?? ""));
@@ -462,8 +463,7 @@ export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false,
     // a page kept mounted behind another tab (`active` false) does not poll
     if (!loggedIn || mode !== "detail" || !active) return undefined;
     refreshPending();
-    const id = setInterval(refreshPending, pending ? 2000 : 5000);
-    return () => clearInterval(id);
+    return everySeen(refreshPending, pending ? 2000 : 5000);
   }, [loggedIn, mode, pending, refreshPending, active]);
   const waitApplied = async (restarts = false) => {
     setApplying({ active: true, msg: tr("ex.applying") });
@@ -486,7 +486,6 @@ export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false,
      an apply would land in run.xml while the page said run1.xml. */
   const [fileUnsupported, setFileUnsupported] = useState(false);
   const canOperate = canOperateIn && !fileUnsupported;
-  const timer = useRef(null);
 
   /* an apply or release hands run.xml to the device's watcher, which moves it
      into place within a second or two: read the list now, and again after */
@@ -534,8 +533,7 @@ export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false,
       catch { setSessions(null); }
     };
     tick();
-    timer.current = setInterval(tick, 10000);
-    return () => clearInterval(timer.current);
+    return everySeen(tick, 10000);
   }, [loggedIn, instances, active]);
 
   // the cells and SPIDs the MEC table holds now, offered under the matching
@@ -552,8 +550,8 @@ export default function ModulesTab({ loggedIn, canOperate: canOperateIn = false,
       } catch { /* keep the last */ }
     };
     pull();
-    const h = setInterval(pull, 30000);
-    return () => { gone = true; clearInterval(h); };
+    const stop = everySeen(pull, 30000);
+    return () => { gone = true; stop(); };
   }, [loggedIn, mode, instances, active]);
 
   const moduleOf = (type) => (catalogue || []).find((m) => m.type === type);

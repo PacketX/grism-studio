@@ -10,6 +10,7 @@
    原始紀錄 is the page as it was: the text, the rotated files, the zip, clear. */
 import React from "react";
 import { apiUrl } from "./api-base.js";
+import { everySeen } from "./beside.js";
 import {
   PRIV, privAtLeast, formatFileSize, LOG_SOURCES, parseLogText, filterLogGroups,
   AUDIT_ACTION_KEYS, auditFromLog, filterAudit, auditQuery,
@@ -201,8 +202,7 @@ function LogEvents({ tr }) {
   // only log.txt grows, and only what it gained is read; a rotated file is read once
   React.useEffect(() => {
     if (!live || file !== LOG_CURRENT) return undefined;
-    const id = setInterval(refresh, 10000);
-    return () => clearInterval(id);
+    return everySeen(refresh, 10000);
   }, [live, file, refresh]);
   React.useEffect(() => { setLimit(PAGE); }, [sev, src, q, range, file]);
   const rows = win ? win.nRows : null;
@@ -335,8 +335,7 @@ function LogAudit({ tr }) {
   }, [fallback, filters, loadFirst]);
   React.useEffect(() => {
     if (!live) return undefined;
-    const id = setInterval(poll, 10000);
-    return () => clearInterval(id);
+    return everySeen(poll, 10000);
   }, [live, poll]);
 
   const older = async () => {

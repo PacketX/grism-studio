@@ -6674,9 +6674,64 @@ group("manager: the bell");
   check("how long ago", [5, 125, 7300, 180000].map((x) => MG.agoText(1e6 - x, zh, 1e6)).join(" ") === "剛剛 2 分鐘前 2 小時前 2 天前");
 }
 
+group("manager: 多節點, up to four Studios at once (2.480.0)");
+{
+  const ids = (s, n) => MG.mwShown(s, n), many = (list, n) => list.reduce((s, id) => MG.mwOpen(s, id, n), MG.mwEmpty()), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const two = many([5, 7], 2);
+  check("opened in turn, side by side, the last one is worked in", eq(ids(two, 2), [5, 7]) && two.cur === 7 && eq(ids(two, 1), [7]));
+  check("a node is open only once: opening it again shows it", eq(MG.mwOpen(two, 5, 2), { ...two, cur: 5 }));
+  const four = many([1, 2, 3, 4], 4);
+  check("four at most, each a colour of its own", four.open.length === 4 && MG.mwOpen(four, 9, 4) === four && new Set(four.open.map((o) => o.hue)).size === 4);
+  const third = many([1, 2, 3], 2);
+  check("with two shown a third takes the place worked in, the other stays put", eq(ids(third, 2), [1, 3]) && third.cur === 3 && third.slots.includes(2));
+  const back = MG.mwShow(third, 2, 2);
+  check("and picking the one behind takes the same place", eq(ids(back, 2), [1, 2]) && back.cur === 2);
+  check("picking one on screen moves nothing", eq(MG.mwShow(third, 1, 2).slots, third.slots));
+  const less = MG.mwClose(third, 1, 2);
+  check("one behind comes into the place that was closed, the other does not move", eq(ids(less, 2), [2, 3]) && less.cur === 3);
+  check("closing the one worked in goes to one on screen", MG.mwClose(two, 7, 2).cur === 5 && MG.mwClose(MG.mwClose(two, 7, 2), 5, 2).cur === null);
+  check("a colour that was given back is used again", MG.mwOpen(MG.mwClose(four, 2, 4), 9, 4).open.find((o) => o.id === 9).hue === four.open.find((o) => o.id === 2).hue);
+  check("four to two: the one worked in stays on screen", ids(MG.mwFit(four, 2), 2).includes(4) && ids(MG.mwFit({ ...four, cur: 1 }, 2), 2).includes(1));
+  check("four picked on the page: in the order of the tabs", eq(MG.mwOrder(MG.mwOpen(third, 4, 2), 4).slots, [1, 2, 3, 4]) && ids(MG.mwOrder({ ...four, cur: 4 }, 2), 2).includes(4));
+  let s = MG.mwEmpty(), bad = 0, x = 7;
+  const rnd = (n) => { x = (x * 1103515245 + 12345) % 2147483648; return x % n; };
+  for (let i = 0; i < 20000; i++) {
+    const n = [1, 2, 4][rnd(3)], id = 1 + rnd(7), was = s, on = ids(s, n);
+    s = [MG.mwOpen, MG.mwClose, MG.mwShow, (v, _, k) => MG.mwOrder(v, k)][rnd(4)](MG.mwFit(s, n), id, n); s = MG.mwFit(s, n);
+    const open = s.open.map((o) => o.id), inSlots = s.slots.filter((v) => v != null);
+    if (open.length > 4 || new Set(open).size !== open.length || new Set(s.open.map((o) => o.hue)).size !== open.length || !eq([...open].sort(), [...inSlots].sort())
+      || (open.length ? !open.includes(s.cur) || !ids(s, n).includes(s.cur) : s.cur !== null) || (n > 1 && ids(s, n).includes(null) && open.length > ids(s, n).filter((v) => v != null).length)) { bad++; if (bad < 3) console.log("  ", JSON.stringify({ was, on, n, id, s })); }
+  }
+  check("20000 steps at random: one place each, no free place while one waits, the current one on screen", bad === 0);
+  check("a reload of the page finds the same ones in the same places", eq(MG.mwRead(JSON.stringify(four)).slots, four.slots) && MG.mwRead(JSON.stringify({ ...four, cur: 2 })).cur === 2);
+  check("and believes nothing else", [null, "", "{", "[]", '{"slots":["1",-2,null,{}],"cur":"x"}', '{"slots":7}'].every((v) => MG.mwRead(v).open.length === 0) && MG.mwRead('{"slots":[1,1,2,3,4,5]}').open.length === 3);
+  check("a laptop shows one, a wide window two, a wide and high one four", MG.mwRoom(1366, 640) === 1 && MG.mwRoom(1536, 600) === 2 && MG.mwRoom(1920, 900) === 4);
+  const pane = (over, w = {}) => ({ document: { getElementById: () => ({ childElementCount: 1 }), querySelector: () => over }, ...w });
+  check("what closing a pane would lose", MG.paneLeft(pane({}, { GRISM_UNSAVED: () => false })) === "busy" && MG.paneLeft(pane(null, { GRISM_UNSAVED: () => true })) === "unsaved" && MG.paneLeft(pane(null, { GRISM_UNSAVED: () => false })) === ""
+    && MG.paneLeft(pane(null)) === "unknown" && MG.paneLeft({ document: { getElementById: () => null } }) === "" && MG.paneLeft({ get document() { throw new Error("another origin"); } }) === "unknown" && MG.paneLeft(null) === "");
+}
+group("a Studio beside others (2.480.0)");
+{
+  const { everySeen, lookOf } = await import("./beside.js"), had = globalThis.document, on = new Set();
+  globalThis.document = { hidden: false, addEventListener: (_, f) => on.add(f), removeEventListener: (_, f) => on.delete(f) };
+  let n = 0; const stop = everySeen(() => { n++; }, 5), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await wait(60); const seen = n; document.hidden = true; on.forEach((f) => f()); const at = n; await wait(60); const hid = n; document.hidden = false; on.forEach((f) => f()); const again = n; stop(); await wait(30);
+  check("read again and again while seen, not while hidden, at once when seen again", seen > 2 && hid === at && again === at + 1 && n === again && on.size === 0);
+  if (had === undefined) delete globalThis.document; else globalThis.document = had;
+  const e = (key, v) => ({ key, newValue: v });
+  check("language and theme of another page, and only what is one", JSON.stringify(lookOf(e("p", '{"lang":"en","theme":"dark"}'), "p")) === '{"lang":"en","theme":"dark"}' && lookOf(e("q", '{"lang":"en"}'), "p") === null && lookOf(e("p", "{"), "p") === null
+    && lookOf(e("p", null), "p") === null && lookOf(e("p", '{"lang":"xx"}'), "p").lang === null);
+  const read = (f) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), gs = read("GrismStudio.jsx"), ga = read("grisma/GrismA.jsx");
+  // what runs on in a pane nobody sees: only what follows an action under way (a download, a reboot, a switch restart, a capture) and a second hand
+  const timers = ["GrismStudio.jsx", "ModulesTab.jsx", "SystemLog.jsx", "SwitchGrisma.jsx", "UiState.jsx"].filter((f) => existsSync(new URL(`./${f}`, import.meta.url))).flatMap((f) => read(f).match(/setInterval\(.{0,14}/g) || []);
+  check("every reading that is only shown goes through everySeen", JSON.stringify(timers) === JSON.stringify(["setInterval gets wrong", "setInterval(poll, 1000);", "setInterval(ping, 2000);", "setInterval(tick, 1000);", "setInterval(() => setSwWai", "setInterval(() => { listFi"].filter((x) => x.includes("("))) || (console.log("  ", timers), false));
+  const gaTimers = (read("grisma/GrismA.jsx").match(/\n {2}useInterval\([^,\n]*/g) || []).map((x) => x.trim().slice(12));
+  check("GRISM-A's too: what runs on is a countdown, a change waiting to be kept, a restart, an update", gaTimers.join("|") === "() => setNow(Date.now() / 1000)|net.load|load|step|async () => {" || (console.log("  ", JSON.stringify(gaTimers)), false));
+  check("both Studios say what is unsaved and take the look of the others", [gs, ga].every((x) => /\n {2}useUnsaved\(/.test(x) && /\n {2}useSharedLook\(PREFS_KEY, setLang, setTheme\)/.test(x)));
+}
 group("manager: every word in both languages");
 {
-  const src = ["Manager", "Notices"].map((f) => readFileSync(new URL(`./manager/${f}.jsx`, import.meta.url), "utf8")).join("\n");
+  const src = ["Manager", "Notices", "Workspace"].map((f) => readFileSync(new URL(`./manager/${f}.jsx`, import.meta.url), "utf8")).join("\n");
   const keys = new Set([...src.matchAll(/\bt\("([a-zA-Z0-9_.]+)"\)/g)].map((m) => m[1]));
   // keys made up at run time: a prefix and the values it is completed with
   const dyn = { "tab.": ["nodes", "events", "accounts", "audit", "settings"], "role.": ["view", "operator", "config", "admin"],
@@ -6691,7 +6746,7 @@ group("manager: every word in both languages");
     "nt.w.": ["firmware.fail", "backup.fail", "restore.fail", "plugin.fail", "online", "firmware", "config", "engine", "login.node", "login.manager", "who"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
     "nt.r.": ["cpu", "memory", "disk", "temperature", "fan", "grism_zombie", "service_down", "in_drops", "list_load", "rx_queue", "mec_table", "psu", "link_down", "out_drops", "port_errors", "optics", "flow_table", "icmp", "certificate"],
     "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct"].flatMap((k) => [k, k + ".d"]),
-    "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
+    "mw.": ["one", "two", "four", "close", "reload", "ask.close", "ask.reload", "left.unsaved", "left.busy", "left.unknown"], "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
   for (const [p, vals] of Object.entries(dyn)) vals.forEach((v) => keys.add(p + v));
   const missEn = [...keys].filter((k) => !(k in MI18N.en)), missZh = [...keys].filter((k) => !(k in MI18N["zh-TW"]));
   if (missEn.length || missZh.length) console.log("  missing en:", missEn.join(" "), "| zh-TW:", missZh.join(" "));
@@ -6699,8 +6754,9 @@ group("manager: every word in both languages");
   const extra = Object.keys(MI18N.en).filter((k) => !(k in MI18N["zh-TW"])).concat(Object.keys(MI18N["zh-TW"]).filter((k) => !(k in MI18N.en)));
   check("the two dictionaries hold the same keys", extra.length === 0);
   // every link to a node's Studio stands behind canOpenStudio (a disabled button otherwise)
-  const links = (src.match(/\/grism-studio\/`\}/g) || []).length, guarded = (src.match(/M\.canOpenStudio\(n\) \?/g) || []).length;
-  check("every Open Studio link is behind canOpenStudio", links >= 2 && links === guarded);
+  const at = src.indexOf("function StudioLinks("), one = src.slice(at, src.indexOf("\n}", at)), addr = (x) => (x.match(/\/grism-studio\//g) || []).length;
+  check("every Open Studio link is behind canOpenStudio, in one place", at > 0 && addr(one) === 1 && one.indexOf("if (!M.canOpenStudio(n)) return") < one.indexOf("/grism-studio/")
+    && addr(src.replace(/\/\*[\s\S]*?\*\//g, "")) === 2 && /\{up \? <iframe [^\n]*\/grism-studio\//.test(src) && src.includes("if (can) setUp(true)"));
 }
 
 /* ---------- lint (catches what the suite cannot) ---------- */
