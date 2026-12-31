@@ -31,6 +31,7 @@ export const MGR_SETTINGS = [
   { s: "backups", t: "bk.jobs", need: "admin", w: "job history 工作 紀錄" },
   { s: "files", t: "fm.title", n: ["fm.lead"], w: "pcap capture file 側錄 檔案 下載" },
   { s: "files", t: "ns.title", need: "admin", n: ["ns.lead"], w: "nfs h2 storage 儲存空間 掛載", f: ["ns.dir", "ns.enable"] },
+  { s: "px:filterlist", t: "fl.title", need: "px:filterlist", n: ["fl.lead"], w: "filter list blacklist whitelist ip domain url deliver run1.xml 黑名單 白名單 名單 配送", f: [] },          // a page of its own: opened, not looked through
   { s: "bypass", t: "bp.title", need: "bypass", n: ["bp.lead"], w: "bypass heartbeat udp 3090 failover 旁路 心跳 備援 切換", f: [["bp.on", "enable 啟用"], ["bp.iface", "interface 網卡"], ["bp.target", "xtunnel data port"], ["bp.interval", "frequency 間隔"], "bp.timeout", ["bp.misses", "threshold 門檻"], ["bp.test", "try 詢問"]] },
   { s: "bypass", t: "bp.switches", need: "bypass", n: ["bp.switchesLead"], w: "grism-a switch working disable_all saved configuration 交換器 儲存的設定", f: [] },
   { s: "bypass", t: "bp.log", need: "bypass", n: ["bp.logLead"], w: "history log records count sent answered 歷史 統計 送出 收到 次數", f: ["bp.log.switch", "bp.log.count"] },
@@ -38,4 +39,4 @@ export const MGR_SETTINGS = [
 ];
 /** The cards of one page an account has, in the page's order: what its row of jump buttons shows. A page of one card needs none. */
 export const cardsOf = (s, needs = {}) => { const c = MGR_SETTINGS.filter((e) => e.s === s && !(e.need && needs[e.need] === false)); return c.length > 1 ? c : []; };
-export const MGR_SECTIONS = { settings: "tab.general", notices: "tab.notices", plugins: "tab.plugins", firmware: "tab.firmware", backups: "tab.backups", files: "tab.files", bypass: "tab.bypass", accounts: "tab.accounts" };
+export const MGR_SECTIONS = { settings: "tab.general", notices: "tab.notices", plugins: "tab.plugins", firmware: "tab.firmware", backups: "tab.backups", files: "tab.files", "px:filterlist": "tab.settings", bypass: "tab.bypass", accounts: "tab.accounts" };

@@ -999,8 +999,8 @@ export function noticeGo(n, running, priv = 15) {
 }
 
 /** The address of a plugin's page, opened at a place in it ({hash, q}). */
-export function pluginSrc(name, lang, theme, go) {
-  const q = new URLSearchParams({ lang: lang === "zh-TW" ? "zh" : "en", theme });
+export function pluginSrc(name, lang, theme, go, place = "") {
+  const q = new URLSearchParams({ lang: lang === "zh-TW" ? "zh" : "en", theme, ...(place ? { in: place } : {}) });
   for (const [k, v] of Object.entries(go?.q || {})) if (v != null && v !== "") q.set(k, v);
   return `/px/${encodeURIComponent(name)}/ui/index.html?${q}${go?.hash ? "#" + go.hash : ""}`;
 }

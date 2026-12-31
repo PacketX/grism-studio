@@ -6672,7 +6672,8 @@ group("manager: the bell");
   check("a line leads to the lines", go({ source: "syslog", data: { what: "bypass" } }) === "px:syslog#lines?range=24h&q=bypass_active%3D");
   check("with the plugin gone, the event log", ["behaviour", "threat", "matched", "syslog"].every((source) => go({ source, data: {} }, none) === "events"));
   check("a plugin's page opens at the place", MG.pluginSrc("netflow", "zh-TW", "dark", { hash: "behaviour", q: { host: "10.0.0.5", x: "" } }) === "/px/netflow/ui/index.html?lang=zh&theme=dark&host=10.0.0.5#behaviour"
-    && MG.pluginSrc("syslog", "en", "light") === "/px/syslog/ui/index.html?lang=en&theme=light");
+    && MG.pluginSrc("syslog", "en", "light") === "/px/syslog/ui/index.html?lang=en&theme=light"
+    && MG.pluginSrc("filterlist", "zh-TW", "light", null, "settings") === "/px/filterlist/ui/index.html?lang=zh&theme=light&in=settings");
   check("the bell's colour and number", JSON.stringify([{ unread: 2, worst: "critical", active_n: 5 }, { unread: 120, worst: "warning" }, { unread: 0, active_n: 3 }, {}, null].map(MG.bellState))
     === JSON.stringify([{ tone: " hot", count: "2" }, { tone: " warm", count: "99+" }, { tone: "", count: "3" }, { tone: "", count: "" }, { tone: "", count: "" }]));
   check("how long ago", [5, 125, 7300, 180000].map((x) => MG.agoText(1e6 - x, zh, 1e6)).join(" ") === "剛剛 2 分鐘前 2 小時前 2 天前");
@@ -8066,7 +8067,7 @@ group("GRISM Manager: Bypass switching");
   const pages = { settings: ["HostSettingsCards", "SignInServerCard", "FeedCard", "ProbeCard", "SettingsView", "FactoryResetCard"], plugins: ["PluginsView", "LicenseCard"], firmware: ["HostUpdateCard", "FirmwareView"], backups: ["BackupsView"], files: ["FilesView", "NodeStorageCard"], bypass: ["BypassView"], accounts: ["AccountsView"] };
   const miss = Object.entries(pages).flatMap(([s, fs]) => fs.flatMap((f) => { const body = fn(f); return body.length < 100 ? [`${f}?`] : [...body.matchAll(/(?:sys-card-title|mgr-h3)"[^>]*>\{t\("([\w.]+)"\)/g)].map((m) => m[1]).filter((k) => !MGR_SETTINGS.some((c) => c.s === s && c.t === k)).map((k) => `${s}: ${k}`); }));
   check("manager settings search: every card of its pages is in the index", miss.length === 0, miss);
-  check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS)));
+  check("manager settings search: the pages are the menu's", JSON.stringify([...src.match(/SETTINGS_PAGES = (\[.*\])\s*$/m)[1].matchAll(/\["(\w+)"/g)].map((m) => m[1])) === JSON.stringify(Object.keys(MGR_SECTIONS).filter((k) => !k.startsWith("px:"))));
   // the jump row over the cards is the same index
   const { cardsOf } = await import("./manager/mgr-settings-index.js"), row = (s, admin, config = admin) => cardsOf(s, { admin, config }).map((c) => c.t).join();
   check("manager settings: the jump row is the page's cards, none for a page of one", row("firmware", true) === "fw.host,fw.batch,fw.jobs" && row("plugins", true) === "pl.title,lic.title" && row("accounts", true) === "" && row("nodes", true) === "");
@@ -8077,7 +8078,7 @@ group("GRISM Manager: Bypass switching");
   const q = (s, needs = { admin: true, config: true }) => searchSettings(s, zh, en, needs, MGR_SETTINGS, MGR_SECTIONS), top = (s, n) => q(s, n)[0]?.t;
   check("manager settings search: finds", top("校時") === "host.ntp" && top("tacacs") === "auth.title" && top("備份時間") === "bk.daily" && top("出廠") === "fr.title" && top("password") !== undefined && q("風扇")[0].s === "notices" && q("風扇")[0].fields.some((f) => f.key === "nt.r.fan"),
     ["校時", "tacacs", "備份時間", "出廠", "風扇"].map((x) => top(x)));
-  check("manager settings search: only what the account has", q("", { admin: false, config: false, bypass: false }).map((r) => r.t).join() === "set.policy,set.about,fm.title" && !q("韌體", { admin: false, config: true }).some((r) => r.s === "firmware") && q("").length === MGR_SETTINGS.length && q("心跳", { admin: true, config: true, bypass: true }).some((r) => r.s === "bypass") && !q("心跳", { admin: true, config: true, bypass: false }).some((r) => r.s === "bypass"));
+  check("manager settings search: only what the account has", q("", { admin: false, config: false, bypass: false, "px:filterlist": false }).map((r) => r.t).join() === "set.policy,set.about,fm.title" && !q("韌體", { admin: false, config: true }).some((r) => r.s === "firmware") && q("").length === MGR_SETTINGS.length && top("過濾清單") === "fl.title" && !q("過濾清單", { admin: true, config: true, "px:filterlist": false }).some((r) => r.t === "fl.title") && q("心跳", { admin: true, config: true, bypass: true }).some((r) => r.s === "bypass") && !q("心跳", { admin: true, config: true, bypass: false }).some((r) => r.s === "bypass"));
 }
 
 /* ---------- results ---------- */

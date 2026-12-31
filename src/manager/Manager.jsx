@@ -137,11 +137,13 @@ export default function Manager() {
   // 跟收合拿掉 留著框架就好; it was titled 外掛 and folded since 2026-12-04); managing the plugins, the firmware,
   // the backups and the accounts are pages of 設定 (2026-12-04: 幫我把韌體 備分 帳號 也放到設定裡面), the files too
   // since 2026-12-16 (檔案管理放到設定裡面) -- which every level may open, so the row of pages is not only an administrator's
-  const pluginTabs = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1))
-    .map((p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label]);
+  // one whose manifest says `in: settings` has its page among the settings' instead (0.46.1; 過濾清單配送 啟用後也放入設定裡面)
+  const pluginPages = plugins.filter((p) => p.running && p.tab && (me?.priv || 0) >= (p.tab.priv || 1));
+  const pageOf = (p) => ["px:" + p.name, p.tab.priv || 1, p.tab.label];
+  const pluginTabs = pluginPages.filter((p) => p.tab.in !== "settings").map(pageOf), settingTabs = pluginPages.filter((p) => p.tab.in === "settings").map(pageOf);
   const TABS_BEFORE = [["nodes", 1], ["traffic", 1]];
   const TABS_AFTER = [["host", 1], ["events", 1], ...(canDecide && (ai.on || ai.waiting > 0 || tab === "proposals") ? [["proposals", 5]] : []), ["audit", 15], ["settings", 1]];
-  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ...(parts?.bypass ? [["bypass", 10]] : []), ["accounts", 15]]
+  const SETTINGS_PAGES = [["settings", 1, "tab.general"], ["notices", 10], ["plugins", 15], ["firmware", 15], ["backups", 15], ["files", 1], ...settingTabs, ...(parts?.bypass ? [["bypass", 10]] : []), ["accounts", 15]]
     .filter(([, p]) => (me?.priv || 0) >= p);
   const inSettings = SETTINGS_PAGES.some(([id]) => id === tab);
   // 設定 opens on the page it was left on, as a GRISM's sections do; a click on it there changes nothing
@@ -153,7 +155,7 @@ export default function Manager() {
   const [setQ, setSetQ] = useState("");
   const [seek, setSeek] = useState(null);                        // {s, t, key}: the card or field being gone to
   const [seekMiss, setSeekMiss] = useState("");
-  const needs = useMemo(() => ({ admin: (me?.priv || 0) >= 15, config: (me?.priv || 0) >= 10, bypass: (me?.priv || 0) >= 10 && !!parts?.bypass }), [me, parts]);
+  const needs = useMemo(() => ({ admin: (me?.priv || 0) >= 15, config: (me?.priv || 0) >= 10, bypass: (me?.priv || 0) >= 10 && !!parts?.bypass, "px:filterlist": plugins.some((p) => p.name === "filterlist" && p.running) }), [me, parts, plugins]);
   useEffect(() => {
     if (!inSettings) { setSearchOpen(false); return undefined; }
     const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen(true); } };
@@ -175,7 +177,7 @@ export default function Manager() {
   useEffect(() => { if (!seekMiss) return undefined; const h = setTimeout(() => setSeekMiss(""), 6000); return () => clearTimeout(h); }, [seekMiss]);
   const navBtn = ([id, , label]) => (
     <button key={id} className={"ws-btn" + (tab === id || (id === "settings" && inSettings) ? " on" : "")} aria-current={tab === id || (id === "settings" && inSettings) ? "true" : undefined}
-      onClick={() => { if (id === "nodes" && tab === "nodes") setList(true); if (id !== "settings") setTab(id); else if (!inSettings) setTab(lastSet.current); }}>
+      onClick={() => { if (id === "nodes" && tab === "nodes") setList(true); if (id !== "settings") setTab(id); else if (!inSettings) setTab(SETTINGS_PAGES.some(([x]) => x === lastSet.current) ? lastSet.current : "settings"); }}>
       {label ? (label[L] || label.en) : t("tab." + id)}
       {id === "settings" && updates > 0 && <i className="mgr-newdot" title={t("fw.newTip").replace("{n}", updates)} />}
       {id === "proposals" && ai.waiting > 0 && <span className="tab-badge" title={t("pp.tip").replace("{n}", ai.waiting)}>{ai.waiting}</span>}</button>
@@ -217,7 +219,7 @@ export default function Manager() {
               <div className="subbar">
                 <nav className="tabs ws-tabs" aria-label={t("tab.settings")}>
                   {SETTINGS_PAGES.map(([id, , key]) => (
-                    <button key={id} type="button" className={"tab" + (tab === id ? " on" : "")} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{t(key || "tab." + id)}
+                    <button key={id} type="button" className={"tab" + (tab === id ? " on" : "")} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{key && typeof key === "object" ? key[L] || key.en : t(key || "tab." + id)}
                       {id === "firmware" && updates > 0 && <span className="tab-badge" title={t("fw.newTip").replace("{n}", updates)}>{updates}</span>}</button>
                   ))}
                   <span className="tab-divider" aria-hidden="true" />
@@ -244,9 +246,9 @@ export default function Manager() {
                 </nav>
               )}
               {tab.startsWith("px:") && <LicenseStrip t={t} L={L} plugin={plugins.find((p) => "px:" + p.name === tab)} admin={admin} onGo={() => { setTab("plugins"); setSeek({ s: "plugins", t: "lic.title" }); }} />}
-              {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} />}
+              {tab.startsWith("px:") && <PluginFrame key={go?.tab === tab ? go.at : tab} name={tab.slice(3)} lang={lang} theme={theme} go={go?.tab === tab ? go : null} place={inSettings ? "settings" : ""} />}
               {searchOpen && inSettings && <SettingsSearch t={t} lang={lang === "zh-TW" ? "zh-TW" : "en"} needs={needs} query={setQ} setQuery={setSetQ} other={makeMT} list={MGR_SETTINGS} sections={MGR_SECTIONS}
-                onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); setSeek({ s: r.s, t: r.t, key }); }} />}
+                onClose={() => setSearchOpen(false)} onGo={(r, key) => { setSearchOpen(false); setSeekMiss(""); setTab(r.s); if (!r.s.startsWith("px:")) setSeek({ s: r.s, t: r.t, key }); }} />}
               {seekMiss && <div className="set-toast error" role="status">{t("ssrch.miss").replace("{x}", seekMiss)}</div>}
               {tab === "plugins" && admin && <PluginsView t={t} call={call} lang={lang} onChange={loadPlugins} onGo={setTab} />}
               {tab === "notices" && me.priv >= 10 && <NoticesView t={t} L={L} call={call} running={(x) => !!parts?.[x] || plugins.some((p) => p.name === x && p.running)} />}
@@ -3976,8 +3978,8 @@ function SettingsView({ t, call, me, onAi }) {
 }
 
 /* ---- the features with a tab of their own: NetFlow, Syslog, the filter lists (built in since 0.41.0) ---- */
-function PluginFrame({ name, lang, theme, go }) {
-  return <iframe className="mgr-plugin-frame" title={name} src={M.pluginSrc(name, lang, theme, go)} />;
+function PluginFrame({ name, lang, theme, go, place }) {
+  return <iframe className="mgr-plugin-frame" title={name} src={M.pluginSrc(name, lang, theme, go, place)} />;
 }
 
 /* The paid plugins' licences (manager 0.40.0; the user, 2026-12-28): this host's code, what is entered, and where one is entered */
@@ -4077,7 +4079,7 @@ function PluginsView({ t, call, lang, onChange, onGo }) {
         {err && <p className="mgr-bad" id="pl-err">{err}</p>}
         {!data && !err && <p className="mgr-dim">{t("app.loading")}</p>}
         {((data && data.features) || []).map((p) => {
-          const st = M.featureState(p, busy), bad = M.pluginError(p.error);
+          const st = M.featureState(p, busy), bad = M.pluginError(p.error), inSet = p.running && p.tab?.in === "settings";
           return (
             <div key={p.name} className="mgr-feature" data-feature={p.name} data-state={st}>
               <div className="mgr-feature-h">
@@ -4093,6 +4095,7 @@ function PluginsView({ t, call, lang, onChange, onGo }) {
               <p className="mgr-dim mgr-plugin-desc">{lbl(p.description)}</p>
               <LicenseTag t={t} st={p.license} />
               {p.enabled && p.page && <p className={"mgr-plugin-desc set-hint" + (p.active ? " dim" : " warn")}>{t(`pl.${p.active ? "runs" : "idle"}.${p.name}`)} <button type="button" className="link-btn" onClick={() => onGo(p.page)}>{t("pl.open")}</button></p>}
+              {inSet && <p className="mgr-plugin-desc set-hint dim">{t("pl.inSet").replace("{x}", lbl(p.tab.label))} <button type="button" className="link-btn" onClick={() => onGo("px:" + p.name)}>{t("pl.open")}</button></p>}
               {!p.installed && p.host_note && <p className="mgr-dim mgr-plugin-desc">{t("pl.first")}{lbl(p.host_note)}</p>}
               {p.error && <div className="mgr-bad mgr-plugin-err">{bad ? t(bad.key) : p.error}</div>}
               {p.installed && !p.removing && <div className="mgr-feature-more">
