@@ -966,6 +966,7 @@ function ConfigView({ ctx }) {
   const [saving, setSaving] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const sub = CFG_PAGES.includes(ctx.tab) ? ctx.tab : sub0;
+  const editing = !CFG_PAGES.includes(sub);
   const setSub = (id) => {
     ctx.setSavedNote(null);                        // said once: another page and back does not say it again
     if (CFG_PAGES.includes(id)) { ctx.setTab(id); return; }
@@ -985,6 +986,7 @@ function ConfigView({ ctx }) {
   // a file opened: from its rules on; a result of the running configuration's is not its own
   useEffect(() => { if (file) { setSub0("rules"); setResult(null); } }, [file]);
   useEffect(() => {
+    if (!editing) return undefined;                  // nor an undo nobody sees
     const k = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.target?.tagName === "TEXTAREA" || e.target?.tagName === "INPUT") return;
       if (e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
@@ -992,7 +994,7 @@ function ConfigView({ ctx }) {
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [doUndo, doRedo]);
+  }, [doUndo, doRedo, editing]);
   if (!running) return <p className="mgr-dim">{t("app.loading")}</p>;
   const ref = file ? file.cli : running.cli;             // what the changes are counted and compared against
   if (running.error && cand === null) return <p className="set-hint err">{t("cfg.unreadable", { e: running.error })}</p>;
@@ -1016,7 +1018,9 @@ function ConfigView({ ctx }) {
   return (
     <div className="ga-page ga-config">
       <PendingBanner ctx={ctx} />
-      <div className={"ga-cfgbar" + (file ? " ga-filebar" : "")}>
+      {/* what works on the text being edited: on the pages that edit it or show it, not on OpenFlow, the history and Export / Import
+          (the user: 上下一步 捨棄變更 檢查 提交 應該不用每個切換都出現); the dot beside 封包處理 says there what is not committed */}
+      {editing && <div className={"ga-cfgbar" + (file ? " ga-filebar" : "")}>
         <div className="ga-cfgstate">
           {file ? <>
             <span className="ga-file-name">{t("fe.editing")} <b>{file.name}</b></span>
@@ -1040,11 +1044,11 @@ function ConfigView({ ctx }) {
             onClick={() => { setResult(null); setCommitOpen(true); }}>{t("cfg.commit")}</button>
           </>}
         </>}
-      </div>
+      </div>}
       {file && <p className="set-hint ga-filehint">{t("fe.hint")}</p>}
-      {stale && <p className="set-hint warn">{t("cfg.staleLong", { rev: running.rev, who: running.by || running.via || "?" })}</p>}
-      {check && !check.busy && <CheckResult t={t} r={check} onLine={(n) => { setSub("text"); setJump(n); }} />}
-      {result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
+      {editing && stale && <p className="set-hint warn">{t("cfg.staleLong", { rev: running.rev, who: running.by || running.via || "?" })}</p>}
+      {editing && check && !check.busy && <CheckResult t={t} r={check} onLine={(n) => { setSub("text"); setJump(n); }} />}
+      {editing && result && <CommitResult t={t} r={result} onClose={() => setResult(null)} />}
       <SubTabs ctx={ctx} name="config" on={sub} onPick={setSub} pages={SUBS.map(([id, n]) =>
         [id, <>{t("cfg." + id)}{n ? <span className="ga-count" title={id === "compare" ? "" : t("cfg.countTip", { n })}>{n}</span> : null}</>])} />
       {sub !== "text" && sub !== "compare" && !CFG_PAGES.includes(sub) && cfg.other.length > 0 && (
