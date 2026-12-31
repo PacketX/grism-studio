@@ -419,7 +419,7 @@ every card, in n parts side by side).
 
 ## Beside other Studios: hidden, unsaved, one look (2.480.0, 2026-12-31)
 
-GRISM Manager 0.42.0 shows several nodes' Studios in one page (its CLAUDE.md, 多節點; `src/manager/Workspace.jsx`). `src/beside.js` is
+GRISM Manager shows several nodes' Studios beside its node list, in one page (0.42.1; its CLAUDE.md, "The 節點 page"; `src/manager/Workspace.jsx`). `src/beside.js` is
 what a Studio does for that, and for being one of several browser tabs:
 
 - **A reading that is only shown goes through `everySeen(fn, ms)`** (GRISM-A: `useReload`): not while the page is hidden, at once
