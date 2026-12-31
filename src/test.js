@@ -6630,6 +6630,8 @@ group("manager: the bell");
     [{ kind: "netflow.scan.ports", subject: "10.0.0.5", data: { dports: 1400, hosts: 2 } }, "10.0.0.5: 埠掃描 | 2 台主機、1,400 個埠"],
     [{ kind: "netflow.server.outbound", subject: "10.0.0.5", data: { flows: 12, dsts: 3, top_dsts: ["1.1.1.1", "8.8.8.8"] } }, "10.0.0.5: 伺服器主動對外 | 12 條連線到 3 個公網位址:1.1.1.1, 8.8.8.8"],
     [{ kind: "netflow.server.newstack", subject: "10.0.0.5", data: { app: "curl", names: [] } }, "10.0.0.5: 伺服器出現新 TLS 堆疊 | curl"],
+    [{ kind: "netflow.inbound.repeat", subject: "10.0.0.5", data: { port: 22, hosts: 121, flows: 7264, grew_n: 0 } }, "10.0.0.5: 外部反覆短連線 | 埠 22:24 小時內 121 個位址、7,264 次"],
+    [{ kind: "netflow.inbound.repeat", subject: "10.0.0.5", data: { port: 22, hosts: 121, flows: 7264, grew_n: 2 } }, "10.0.0.5: 外部反覆短連線 | 埠 22:121 個位址中有 2 個傳過大量資料,請先查這台主機的登入紀錄"],
     [{ kind: "netflow.new.kind", subject: "10.0.0.5", text: "something new" }, "something new | "],
     [{ kind: "threat.out", subject: "10.0.0.5", data: { what: "bad.example", kind: "c2", level: "high", mal: ["emotet"], count: 3, met: true } }, "10.0.0.5 連往威脅名單上的 bad.example | C2 中繼站 · 等級高 · emotet · 另有 2 項"],
     [{ kind: "threat.out", subject: "10.0.0.5", data: { what: "b.example", kind: "odd", level: "low", mal: [], count: 1 } }, "10.0.0.5 查詢威脅名單上的 b.example | odd · 等級低"],
@@ -6645,6 +6647,8 @@ group("manager: the bell");
   for (const [n, want] of cases) check(`says: ${want}`, w(n) === want, w(n));
   check("and in English without a hole", cases.every(([n]) => !/[{}]|undefined|NaN|nt\./.test(w(n, "en"))), cases.map(([n]) => w(n, "en")).find((x) => /[{}]|undefined|NaN|nt\./.test(x)));
   const all = () => true, none = () => false, go = (n, r = all) => { const g = MG.noticeGo(n, r); return g.tab + (g.node ? ":" + g.node : "") + (g.hash ? "#" + g.hash + "?" + new URLSearchParams(Object.entries(g.q).filter(([, v]) => v)) : ""); };
+  check("bell: short connections from outside lead to 外對內 with the service picked", MG.noticeGo({ source: "behaviour", kind: "netflow.inbound.repeat", subject: "10.0.0.5", data: { service: "svc:10.0.0.5|6|22" } }, all).hash === "inbound"
+    && MG.noticeGo({ source: "behaviour", kind: "netflow.inbound.repeat", subject: "10.0.0.5", data: { service: "svc:10.0.0.5|6|22" } }, all).q.svc === "svc:10.0.0.5|6|22");
   check("a node's leads to the node, this host's to its page", go({ source: "node", node_id: 4 }) === "nodes:4" && go({ source: "host" }) === "host");
   check("what the manager did leads to its page, to the event log for an account that has none", [["work.firmware.fail", 15], ["work.backup.fail", 15], ["work.plugin.fail", 15], ["work.login.manager", 15], ["work.firmware.fail", 10], ["work.config", 1]]
     .map(([kind, priv]) => MG.noticeGo({ source: "work", kind, node_id: 3 }, all, priv).tab).join() === "firmware,backups,plugins,audit,events,nodes");
@@ -6774,7 +6778,7 @@ group("manager: every word in both languages");
     "nt.set.threat.": ["high", "medium", "low"], "nt.set.syslog.": ["error", "warning"], "": MG.NOTICE_GROUPS.flatMap((g) => [`nt.grp.${g.id}`, `nt.grp.${g.id}.note`, ...(g.needs ? [`nt.need.${g.id}`] : []), ...g.items.map(MG.noticeItemKey)]),
     "nt.w.": ["firmware.fail", "backup.fail", "restore.fail", "plugin.fail", "online", "firmware", "config", "engine", "login.node", "login.manager", "who"], "nt.node.": ["offline", "cert", "auth", "error"], "nt.ti.": ["high", "medium", "low"],
     "nt.r.": ["cpu", "memory", "disk", "temperature", "fan", "grism_zombie", "service_down", "in_drops", "list_load", "rx_queue", "mec_table", "psu", "link_down", "out_drops", "port_errors", "optics", "flow_table", "icmp", "certificate"],
-    "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct"].flatMap((k) => [k, k + ".d"]),
+    "nt.b.": ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "inbound.repeat"].flatMap((k) => [k, k + ".d"]).concat("inbound.repeat.grew"),
     "mw.": ["one", "two", "four", "close", "reload", "ask.close", "ask.reload", "left.unsaved", "left.busy", "left.unknown", "has.unsaved", "has.busy", "has.unknown"], "nt.g.": ["flows", "flows6", "drops", "bypass", "msg", "why.linkdown", "why.outofmem", "why.pkofail"] };
   for (const [p, vals] of Object.entries(dyn)) vals.forEach((v) => keys.add(p + v));
   const missEn = [...keys].filter((k) => !(k in MI18N.en)), missZh = [...keys].filter((k) => !(k in MI18N["zh-TW"]));

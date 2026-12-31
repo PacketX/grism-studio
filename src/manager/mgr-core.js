@@ -806,10 +806,10 @@ export function noticeWords(n, t, kinds = {}, L = "zh") {
   if (k.startsWith("netflow.")) {
     const what = has("nt.b." + k.slice(8));
     if (!what) return own;
-    const more = has("nt.b." + k.slice(8) + ".d");
+    const more = has("nt.b." + k.slice(8) + (k === "netflow.inbound.repeat" && d.grew_n ? ".grew" : ".d"));
     const num = (x) => Number(x || 0).toLocaleString();
     return { title: `${n.subject}: ${what}`, detail: fill(more, { ports: num(d.dports), hosts: num(d.hosts), flows: num(d.flows), peakFlows: num(d.peak_flows), peakPkts: num(d.peak_pkts), noack: num(d.peak_noack),
-      dsts: num(Array.isArray(d.dsts) ? d.dsts.length : d.dsts), count: num(d.count), app: d.app || d.ja4 || "", names: (d.names || d.top_dsts || []).slice(0, 3).join(", ") }).replace(/\s*[,:·、]\s*$/, "") };
+      dsts: num(Array.isArray(d.dsts) ? d.dsts.length : d.dsts), count: num(d.count), port: d.port ?? "", grew: num(d.grew_n), app: d.app || d.ja4 || "", names: (d.names || d.top_dsts || []).slice(0, 3).join(", ") }).replace(/\s*[,:·、]\s*$/, "") };
   }
   if (k === "threat.out") {
     const kind = kinds[d.kind]?.[L] || d.kind || "";
@@ -843,7 +843,7 @@ export const NOTICE_GROUPS = [
     "port_errors", "link_down", "optics", "flow_table", "mec_table", "list_load", "icmp", "certificate", "other"].map((r) => "alert." + r)] },
   { id: "work", items: ["work.license", "work.ai", "work.firmware.fail", "work.backup.fail", "work.restore.fail", "work.plugin.fail", "work.online", "work.firmware", "work.config", "work.engine", "work.login.node", "work.login.manager"] },
   { id: "host", items: ["disk", "space", "memory", "temp", "hw", "service", "time", "card"].map((x) => "host." + x) },
-  { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "other"].map((x) => "netflow." + x) },
+  { id: "behaviour", needs: ["netflow"], items: ["scan.ports", "scan.hosts", "scan.target", "flood.flows", "flood.target", "flood.syn", "flood.pkts", "server.outbound", "server.newstack", "client.direct", "inbound.repeat", "other"].map((x) => "netflow." + x) },
   { id: "threat", needs: ["netflow", "syslog"], items: ["threat.out"], level: "threat" },
   { id: "syslog", needs: ["syslog"], items: ["matched", "syslog.line", "grism.flows", "grism.drops", "grism.bypass", "grism.msg"], level: "syslog" },
 ];
@@ -900,6 +900,7 @@ export function noticeGo(n, running, priv = 15) {
     const page = { "work.firmware.fail": "firmware", "work.backup.fail": "backups", "work.restore.fail": "backups", "work.plugin.fail": "plugins", "work.license": "plugins", "work.login.manager": "audit" }[n.kind];
     return page ? { tab: priv >= 15 ? page : "events" } : n.node_id ? { tab: "nodes", node: n.node_id } : { tab: "events" };
   }
+  if (n.kind === "netflow.inbound.repeat" && running("netflow")) return px("netflow", "inbound", { svc: d.service || "" });       // where it can be marked as expected
   if (n.source === "behaviour" && running("netflow")) return px("netflow", "behaviour", { host: n.subject });
   if (n.source === "threat") {
     if (running("netflow")) return px("netflow", "threats", { host: n.subject });
