@@ -293,8 +293,11 @@ beside its button and folded again on a second click: measured on a Q8, opening
 - 進階, the fold round 輸入 / 輸出 / 動作, is gone: there is room for them. With a
   module (MEC) the editor's pages still fold behind 編輯器, as the user asked for
   that (2026-11-19).
-- GRISM-A's 系統 has the same second row (狀態, 告警與事件, 設定, 終端機); its other
-  sections keep their pages' own switcher in the page. Its sections remember too.
+- GRISM-A's bar is 總覽 封包處理 流量統計 系統, GRISM Studio's names in its order (2.489.0; the user: 把連接埠改成流量統計 然後跟封包處理交換位置;
+  `tab.ports` and `#ports` stay the ids), and all three sections have the second row since 2.490.0 (封包處理跟流量統計裡面功能的切換也改成跟系統一樣):
+  `SubTabs` draws a view's pages into the frame's row by a portal, since the view knows their counts. 告警與事件 and 設定 keep a
+  switcher in the page, a third level. Undo, discard, check and commit are on the six pages that edit only (2.491.0). Its sections remember too.
+  `/data/release-tools/grisma-subtabs.mjs URL` checks it, `DIST=` shows a build not installed yet over a switch's own data.
 - One case still wraps: MEC with the editor open, in English, at 1100 px, where the
   document's tools take a line of their own.
 
